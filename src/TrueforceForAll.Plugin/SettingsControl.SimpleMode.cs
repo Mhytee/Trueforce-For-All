@@ -2,9 +2,9 @@
 // switch at the top of each tab, that hides the fine tuning and leaves the
 // controls most people change. On the Effects tab that is each effect's
 // on/off, gain and frequency (waveforms, pulse rates, envelopes and the
-// ducking coordinators hide). On the FFB tab it is each feature's on/off and
-// strength, plus Min force, Damping and the force-direction flips (shaping,
-// timing and threshold controls hide). Settings, Presets and the other tabs
+// ducking coordinators hide). On the FFB tab it is each feature's on/off, the
+// force-direction flips, and the sliders people measurably use (see below).
+// Settings, Presets and the other tabs
 // are not affected (owner, 2026-11-07). It hides fields and nothing else: a
 // hidden setting keeps its value and keeps applying, so switching modes never
 // changes how the wheel feels. That is deliberate: tune in Advanced, switch
@@ -17,12 +17,31 @@
 // rows) sits INSIDE a tagged wrapper, so the two gates stay independent and
 // neither undoes the other.
 //
+// On the FFB tab Simple also folds each row's help paragraph into the row's
+// tooltip (owner, 2026-11-29): the paragraphs were most of the tab's height.
+// Nothing is lost, the same words show on hover. Found by shape, not listed:
+// an unnamed HelpText TextBlock with a bound Text (or an unnamed panel holding
+// only one, for the paragraphs code shows and hides) right after a Grid,
+// CheckBox or Button row, plus any such paragraph straight after it. Named
+// lines in between (a clip warning, a status readout) are stepped over. A
+// paragraph with
+// no row above it (a section intro, a game note) stays, as does one built
+// from inlines, which may hold a link a tooltip cannot click.
+//
+// Which rows Simple keeps on the FFB tab follows measured use (telemetry,
+// 2026-11-29): a control stays if roughly one in seven of that game's users
+// change it, and every group showed a clear gap between those and the rest.
+//
 // Global (Settings.SimpleMode), Portable in backup. Fresh installs start in
 // Simple (TrueforcePlugin.Init); an existing install stays in Advanced until
 // the user switches.
 
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 
 namespace TrueforceForAll.Plugin
 {
@@ -35,6 +54,9 @@ namespace TrueforceForAll.Plugin
         // The mode last applied, so the RefreshFromPlugin timer only touches
         // the tree when the setting moved (a backup import, say).
         private bool? _simpleModeShown;
+        // FFB-tab help paragraphs folded into tooltips in Simple. Collected
+        // once, like the tagged set.
+        private List<HelpFold> _helpFolds;
 
         private void ApplySimpleMode()
         {
@@ -47,6 +69,15 @@ namespace TrueforceForAll.Plugin
             }
             var vis = simple ? Visibility.Collapsed : Visibility.Visible;
             foreach (var fe in _advancedElements) fe.Visibility = vis;
+
+            if (_helpFolds == null)
+            {
+                _helpFolds = new List<HelpFold>();
+                var helpStyle = TryFindResource("HelpText") as Style;
+                if (TelemetryFfbTab != null && helpStyle != null)
+                    CollectHelpFolds(TelemetryFfbTab, helpStyle, _helpFolds);
+            }
+            foreach (var f in _helpFolds) f.Apply(simple);
 
             var prev = _suppressEvents;
             _suppressEvents = true;
@@ -84,6 +115,194 @@ namespace TrueforceForAll.Plugin
                 }
                 CollectAdvanced(d, into);
             }
+        }
+
+        // ---- help paragraphs into tooltips (FFB tab, Simple only) ----
+
+        private static void CollectHelpFolds(DependencyObject node, Style helpStyle, List<HelpFold> into)
+        {
+            if (node is Panel panel)
+            {
+                FrameworkElement row = null;   // the last row a paragraph can belong to
+                HelpFold open = null;          // the fold the previous sibling ended
+                foreach (UIElement child in panel.Children)
+                {
+                    var fe = child as FrameworkElement;
+                    if (fe == null) { row = null; open = null; continue; }
+                    // Hidden in Simple: step over it, so a paragraph after a
+                    // hidden row still finds the visible row above that.
+                    if ((fe.Tag as string) == AdvancedTag) continue;
+
+                    var help = AsHelpParagraph(fe, helpStyle);
+                    // A named line that is not a foldable paragraph (a clip
+                    // warning, a status readout, a code-driven note) is see-
+                    // through: the paragraph after it still belongs to the row.
+                    if (help == null && fe is TextBlock && !string.IsNullOrEmpty(fe.Name)) continue;
+                    if (help != null && open != null)
+                    {
+                        open.Add(fe, help);            // a second paragraph for the same row
+                        continue;
+                    }
+                    if (help != null && row != null)
+                    {
+                        open = new HelpFold(row);
+                        open.Add(fe, help);
+                        into.Add(open);
+                        row = null;
+                        continue;
+                    }
+                    open = null;
+                    row = (fe is Grid || fe is CheckBox || fe is Button) ? fe : null;
+                    CollectHelpFolds(fe, helpStyle, into);
+                }
+                return;
+            }
+            foreach (var child in LogicalTreeHelper.GetChildren(node))
+            {
+                if (!(child is DependencyObject d)) continue;
+                if (d is FrameworkElement fe && (fe.Tag as string) == AdvancedTag) continue;
+                CollectHelpFolds(d, helpStyle, into);
+            }
+        }
+
+        // The help TextBlock an element is, or wraps, else null. A bare
+        // paragraph must be unnamed (a named one is code's to show and hide);
+        // an unnamed one-child wrapper may hold a named one, which is how the
+        // code-driven paragraphs opt in.
+        private static TextBlock AsHelpParagraph(FrameworkElement fe, Style helpStyle)
+        {
+            if (!string.IsNullOrEmpty(fe.Name) || fe.Tag != null) return null;
+            TextBlock tb = fe as TextBlock;
+            if (tb == null && fe is Panel p && p.Children.Count == 1)
+                tb = p.Children[0] as TextBlock;
+            if (tb == null || tb.Style != helpStyle) return null;
+            // Bound text only: inline content may carry a link.
+            return BindingOperations.GetBindingBase(tb, TextBlock.TextProperty) != null ? tb : null;
+        }
+
+        /// <summary>One row and the paragraph(s) under it. Apply(true) hides
+        /// the paragraphs, moves their bottom gap onto the row and adds their
+        /// text to every tooltip in the row (or gives the row one); Apply(false)
+        /// puts every value back exactly as XAML left it.</summary>
+        private sealed class HelpFold
+        {
+            private readonly FrameworkElement _row;
+            private readonly Thickness _rowMargin;
+            private readonly List<FrameworkElement> _outers = new List<FrameworkElement>();
+            private readonly List<TextBlock> _helps = new List<TextBlock>();
+            private List<TipHolder> _holders;
+            private bool? _shown;
+
+            public HelpFold(FrameworkElement row) { _row = row; _rowMargin = row.Margin; }
+
+            public void Add(FrameworkElement outer, TextBlock help) { _outers.Add(outer); _helps.Add(help); }
+
+            public void Apply(bool simple)
+            {
+                if (_shown == simple) return;
+                if (_holders == null) _holders = TipHolder.Collect(_row);
+                foreach (var o in _outers) o.Visibility = simple ? Visibility.Collapsed : Visibility.Visible;
+
+                var gap = _helps[_helps.Count - 1].Margin.Bottom;
+                _row.Margin = simple
+                    ? new Thickness(_rowMargin.Left, _rowMargin.Top, _rowMargin.Right, _rowMargin.Bottom + gap)
+                    : _rowMargin;
+
+                foreach (var h in _holders)
+                {
+                    if (simple) h.Join(_helps); else h.Restore();
+                }
+                _shown = simple;
+            }
+        }
+
+        /// <summary>An element whose ToolTip a fold changes: the row itself
+        /// always, plus anything inside it that carries its own tooltip.</summary>
+        private sealed class TipHolder
+        {
+            private readonly FrameworkElement _el;
+            private readonly BindingBase _origBinding;
+            private readonly object _origValue;
+            private readonly object _origDuration;
+
+            private TipHolder(FrameworkElement el)
+            {
+                _el = el;
+                _origBinding = BindingOperations.GetBindingBase(el, FrameworkElement.ToolTipProperty);
+                _origValue = _origBinding == null ? el.ReadLocalValue(FrameworkElement.ToolTipProperty) : null;
+                _origDuration = el.ReadLocalValue(ToolTipService.ShowDurationProperty);
+            }
+
+            // A tooltip that is already an element, not text, cannot be joined;
+            // it is left alone, and the row's own tooltip still carries the help.
+            private bool Joinable =>
+                _origBinding != null || _origValue == DependencyProperty.UnsetValue || _origValue is string;
+
+            public static List<TipHolder> Collect(FrameworkElement row)
+            {
+                var list = new List<TipHolder> { new TipHolder(row) };
+                AddOwnTips(row, list);
+                return list;
+            }
+
+            private static void AddOwnTips(DependencyObject node, List<TipHolder> into)
+            {
+                foreach (var child in LogicalTreeHelper.GetChildren(node))
+                {
+                    if (!(child is FrameworkElement fe)) continue;
+                    if (fe.ReadLocalValue(FrameworkElement.ToolTipProperty) != DependencyProperty.UnsetValue)
+                        into.Add(new TipHolder(fe));
+                    AddOwnTips(fe, into);
+                }
+            }
+
+            public void Join(List<TextBlock> helps)
+            {
+                if (!Joinable) return;
+                var mb = new MultiBinding { Converter = HelpTipConverter.Instance };
+                if (_origBinding != null) mb.Bindings.Add(_origBinding);
+                else if (_origValue is string s) mb.Bindings.Add(new Binding { Source = s });
+                foreach (var h in helps) mb.Bindings.Add(new Binding("Text") { Source = h });
+                _el.SetBinding(FrameworkElement.ToolTipProperty, mb);
+                // Help runs a sentence or two; the default 5 s closes mid-read.
+                ToolTipService.SetShowDuration(_el, 30000);
+            }
+
+            public void Restore()
+            {
+                if (!Joinable) return;
+                if (_origBinding != null) _el.SetBinding(FrameworkElement.ToolTipProperty, _origBinding);
+                else if (_origValue == DependencyProperty.UnsetValue) _el.ClearValue(FrameworkElement.ToolTipProperty);
+                else _el.SetValue(FrameworkElement.ToolTipProperty, _origValue);
+                if (_origDuration == DependencyProperty.UnsetValue) _el.ClearValue(ToolTipService.ShowDurationProperty);
+                else _el.SetValue(ToolTipService.ShowDurationProperty, _origDuration);
+            }
+        }
+
+        /// <summary>Joins the original tooltip and the help text with a blank
+        /// line, wrapped to a readable width. Every part is a live binding, so
+        /// a language change re-runs this and the tooltip follows.</summary>
+        private sealed class HelpTipConverter : IMultiValueConverter
+        {
+            public static readonly HelpTipConverter Instance = new HelpTipConverter();
+
+            public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+            {
+                var parts = new List<string>();
+                if (values != null)
+                    foreach (var v in values)
+                        if (v is string s && s.Trim().Length > 0) parts.Add(s.Trim());
+                if (parts.Count == 0) return null;
+                return new TextBlock
+                {
+                    Text = string.Join(Environment.NewLine + Environment.NewLine, parts),
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 420,
+                };
+            }
+
+            public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+                => throw new NotSupportedException();
         }
 
         // Shared by both tabs' switches; ApplySimpleMode then sets the other

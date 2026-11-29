@@ -685,6 +685,11 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Rows that only do something while a checkbox is ticked bind their
+             Visibility to it through this, so they hide with the feature they
+             tune. Never on a Tag="Advanced" element: Simple mode writes that
+             one's Visibility and would replace the binding. -->
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </UserControl.Resources>
     <!-- Root is a two-row Grid: a persistent header (title + update CTA +
          conditional banners + Game/Car/Preset context card) that stays put on
@@ -1857,6 +1862,9 @@
                                     <CheckBox x:Name="BumpsSurfaceEnabledCheck" Content="{loc:T Effects_BumpsSurfaceEnabled}" FontWeight="SemiBold" Margin="0,0,0,4"
                                               Checked="BumpsSurfaceEnabled_Changed" Unchecked="BumpsSurfaceEnabled_Changed"
                                               ToolTip="{loc:T Effects_BumpsSurfaceEnabled_Tip}"/>
+                                    <!-- The four rows follow the checkbox: the effect skips
+                                         the surface layer while it is off (Test still plays it). -->
+                                    <StackPanel Visibility="{Binding IsChecked, ElementName=BumpsSurfaceEnabledCheck, Converter={StaticResource BoolToVis}}">
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="{loc:T Effects_BumpsSurfaceGain}" Style="{StaticResource LabelText}"/>
@@ -1886,6 +1894,7 @@
                                                     TickFrequency="0.25" ValueChanged="BumpsSurfaceRumbleScaleSlider_ValueChanged" VerticalAlignment="Center"/>
                                         <Border Visibility="{Binding Visibility, ElementName=BumpsSurfaceRumbleScaleText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="BumpsSurfaceRumbleScaleText" Text="1.00"/></Border>
                                     </Grid>
+                                    </StackPanel><!-- follows Surface texture -->
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -3088,7 +3097,8 @@
             </Grid>
             <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_ModeBForzaTuningTheSmallestForceYour}"/>
 
-            <StackPanel Tag="Advanced">
+            <!-- Cornering weight shows in Simple: 23% of Telemetry FFB installs
+                 change it, level with Min force (telemetry, 2026-11-29). -->
             <TextBlock Text="{loc:T TelemetryFfb_ModeBForzaTuningSteeringFeel}" FontWeight="SemiBold" Margin="0,10,0,2"/>
 
             <Grid Margin="0,0,0,2">
@@ -3099,7 +3109,6 @@
                 <Border Visibility="{Binding Visibility, ElementName=ModeBLatText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="ModeBLatText" Text="0.60"/></Border>
             </Grid>
             <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_ModeBForzaTuningExtraWeightPerGOf}"/>
-            </StackPanel><!-- Advanced: Steering feel -->
 
             </StackPanel><!-- ModeBForzaTuningPanel (part 1) -->
 
@@ -3117,6 +3126,9 @@
                     <Border Visibility="{Binding Visibility, ElementName=SpringStrengthText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringStrengthText" Text="1.00"/></Border>
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringEssentialsOverallSteeringForceSpring}"/>
+                <!-- Min force is Advanced here, unlike the Forza one: 9% of
+                     Farming Simulator installs change it (telemetry, 2026-11-29). -->
+                <StackPanel Tag="Advanced">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringEssentialsMinForce}" Style="{StaticResource LabelText}"/>
@@ -3125,6 +3137,7 @@
                     <Border Visibility="{Binding Visibility, ElementName=SpringMinForceText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringMinForceText" Text="0.05"/></Border>
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringEssentialsTheSmallestForceYour}"/>
+                </StackPanel><!-- Advanced: Min force -->
             </StackPanel>
 
             <!-- iRacing essentials, in the same position and order as the other
@@ -3164,8 +3177,13 @@
                             Style="{StaticResource EffectTestButton}" Click="IRacingAutoMaxForce_Click"
                             ToolTip="{loc:T TelemetryFfb_IRacingAutoMaxForce_Tip}"/>
                 </Grid>
+                <!-- Unnamed wrapper: code drives the paragraph's own Visibility,
+                     so Simple mode folds the wrapper into the row's tooltip
+                     instead (SettingsControl.SimpleMode.cs). -->
+                <StackPanel>
                 <TextBlock x:Name="IRacingPeakForceHelp" Style="{StaticResource HelpText}" Margin="140,0,0,6"
                            Text="{loc:T TelemetryFfb_IRacingPeakForce}"/>
+                </StackPanel>
                 <!-- RaceRoom auto-strength (R3EFFB): the press-to-apply counterpart
                      to the iRacing Auto button. Until Apply is pressed the wheel
                      matches the game's own strength; Apply locks in this car's
@@ -3188,8 +3206,11 @@
                             Style="{StaticResource EffectTestButton}" Click="R3EApplyStrength_Click"
                             ToolTip="{loc:T TelemetryFfb_R3EApplyStrength_Tip}"/>
                 </Grid>
+                <!-- Unnamed wrapper, same reason as IRacingPeakForceHelp's. -->
+                <StackPanel>
                 <TextBlock x:Name="R3EAutoStrengthHelp" Style="{StaticResource HelpText}" Margin="140,0,0,6" Visibility="Collapsed"
                            Text="{loc:T TelemetryFfb_R3EAutoStrength}"/>
+                </StackPanel>
                 <TextBlock x:Name="IRacingAutoMaxForceStatus" Margin="140,0,0,6"
                            FontSize="11" Opacity="0.75" Text="" Visibility="Collapsed"/>
                 <Grid Margin="0,0,0,2">
@@ -3224,7 +3245,10 @@
                             TickFrequency="0.05" ValueChanged="ModeBSlider_ValueChanged" VerticalAlignment="Center"/>
                 <Border Visibility="{Binding Visibility, ElementName=ModeBDamperText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="ModeBDamperText" Text="0.07"/></Border>
             </Grid>
+            <!-- Unnamed wrapper, same reason as IRacingPeakForceHelp's. -->
+            <StackPanel>
             <TextBlock x:Name="ModeBDamperHelp" Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_ModeBDamper}"/>
+            </StackPanel>
 
             <!-- Smoothing moved up here from the old FFB tweaks section (owner,
                  2026-08-16). It belongs beside Damping: both are everyday feel
@@ -3321,22 +3345,13 @@
 
             <!-- Spring-mode enhancements. Visible only in spring-mode games
                  (Farming Simulator); each is its own toggle so they can be
-                 tested one at a time. Terrain feel is the first. -->
+                 tested one at a time. Centering comes first and sits above
+                 every toggle because it is the spring's own pull, live with
+                 all of them off; it lands where Forza's Centering sits.
+                 Each toggle is followed only by the sliders it gates, and
+                 those hide while it is off (the code checks the toggle
+                 before it reads them). -->
             <StackPanel x:Name="SpringTerrainPanel" Visibility="Collapsed">
-                <CheckBox x:Name="SpringTerrainCheck" Content="{loc:T TelemetryFfb_SpringTerrain}"
-                          Margin="0,4,0,2" Checked="SpringTerrain_Changed" Unchecked="SpringTerrain_Changed"
-                          ToolTip="{loc:T TelemetryFfb_SpringTerrain_Tip}"/>
-                <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,8"
-                           Text="{loc:T TelemetryFfb_SpringTerrainBumpsAndGroundTexture}"/>
-                <Grid Margin="0,0,0,2">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringTerrainStrength}" Style="{StaticResource LabelText}"/>
-                    <Slider     Grid.Column="1" x:Name="SpringTerrainStrengthSlider" Minimum="0" Maximum="2.0" SmallChange="0.05" LargeChange="0.1"
-                                TickFrequency="0.1" ValueChanged="SpringTerrainStrength_ValueChanged" VerticalAlignment="Center"/>
-                    <Border Visibility="{Binding Visibility, ElementName=SpringTerrainStrengthText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringTerrainStrengthText" Text="1.00"/></Border>
-                </Grid>
-                <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowHardTheGround}"/>
-
                 <Grid Margin="0,4,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringTerrainCentering}" Style="{StaticResource LabelText}"/>
@@ -3367,9 +3382,29 @@
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowMuchSpeedStrengthens}"/>
                 </StackPanel><!-- Advanced: Center firmness, Speed effect -->
 
+                <CheckBox x:Name="SpringTerrainCheck" Content="{loc:T TelemetryFfb_SpringTerrain}"
+                          Margin="0,4,0,2" Checked="SpringTerrain_Changed" Unchecked="SpringTerrain_Changed"
+                          ToolTip="{loc:T TelemetryFfb_SpringTerrain_Tip}"/>
+                <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,8"
+                           Text="{loc:T TelemetryFfb_SpringTerrainBumpsAndGroundTexture}"/>
+                <StackPanel Visibility="{Binding IsChecked, ElementName=SpringTerrainCheck, Converter={StaticResource BoolToVis}}">
+                <Grid Margin="0,0,0,2">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringTerrainStrength}" Style="{StaticResource LabelText}"/>
+                    <Slider     Grid.Column="1" x:Name="SpringTerrainStrengthSlider" Minimum="0" Maximum="2.0" SmallChange="0.05" LargeChange="0.1"
+                                TickFrequency="0.1" ValueChanged="SpringTerrainStrength_ValueChanged" VerticalAlignment="Center"/>
+                    <Border Visibility="{Binding Visibility, ElementName=SpringTerrainStrengthText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringTerrainStrengthText" Text="1.00"/></Border>
+                </Grid>
+                <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowHardTheGround}"/>
+                </StackPanel><!-- follows Terrain feel -->
+
                 <CheckBox x:Name="SpringDragCheck" Content="{loc:T TelemetryFfb_SpringDrag}"
                           Margin="0,4,0,2" Checked="SpringDrag_Changed" Unchecked="SpringDrag_Changed"
                           ToolTip="{loc:T TelemetryFfb_SpringDrag_Tip}"/>
+                <!-- Drag amount and Engine strain are Advanced: 3 of 56 Farming
+                     Simulator installs change each (telemetry, 2026-11-29). -->
+                <StackPanel Tag="Advanced">
+                <StackPanel Visibility="{Binding IsChecked, ElementName=SpringDragCheck, Converter={StaticResource BoolToVis}}">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringTerrainDragAmount}" Style="{StaticResource LabelText}"/>
@@ -3378,7 +3413,6 @@
                     <Border Visibility="{Binding Visibility, ElementName=SpringDragGainText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringDragGainText" Text="1.00"/></Border>
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowMuchWorkingEquipment}"/>
-                <StackPanel Tag="Advanced">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringTerrainEngineStrain}" Style="{StaticResource LabelText}"/>
@@ -3387,11 +3421,15 @@
                     <Border Visibility="{Binding Visibility, ElementName=SpringDragStrainText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringDragStrainText" Text="0.35"/></Border>
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowMuchOfThatWeight}"/>
-                </StackPanel><!-- Advanced: Engine strain -->
+                </StackPanel><!-- follows Drag -->
+                </StackPanel><!-- Advanced: Drag amount, Engine strain -->
 
                 <CheckBox x:Name="SpringWeightCheck" Content="{loc:T TelemetryFfb_SpringWeight}"
                           Margin="0,4,0,2" Checked="SpringWeight_Changed" Unchecked="SpringWeight_Changed"
                           ToolTip="{loc:T TelemetryFfb_SpringWeight_Tip}"/>
+                <!-- Weight amount is Advanced: 2 of 56 change it. -->
+                <StackPanel Tag="Advanced">
+                <StackPanel Visibility="{Binding IsChecked, ElementName=SpringWeightCheck, Converter={StaticResource BoolToVis}}">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_SpringTerrainWeightAmount}" Style="{StaticResource LabelText}"/>
@@ -3400,15 +3438,17 @@
                     <Border Visibility="{Binding Visibility, ElementName=SpringWeightGainText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SpringWeightGainText" Text="1.00"/></Border>
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowMuchCorneringLoad}"/>
+                </StackPanel><!-- follows Weight -->
+                </StackPanel><!-- Advanced: Weight amount -->
             </StackPanel>
 
             <StackPanel x:Name="ModeBForzaTuningPanel2">
 
-            <!-- Everything in this block is Simple-hidden except Reverse force
-                 direction, which sits after the wrapper: it fixes a wheel that
-                 pulls the wrong way, so nobody may have to find Advanced first. -->
-            <StackPanel Tag="Advanced">
-
+            <!-- Simple shows Centering (25% of Telemetry FFB installs change
+                 it, telemetry 2026-11-29) and Reverse force direction, which
+                 sits after the wrapper: it fixes a wheel that pulls the wrong
+                 way, so nobody may have to find Advanced first. Everything
+                 between them, from Look-ahead on, is Advanced (12% and under). -->
             <Grid Margin="0,0,0,2">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2Centering}" Style="{StaticResource LabelText}"/>
@@ -3418,6 +3458,7 @@
                 <Border Visibility="{Binding Visibility, ElementName=ModeBCenterText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="ModeBCenterText" Text="0.25"/></Border>
             </Grid>
             <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,2" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2CasterStylePullToward}"/>
+            <StackPanel Tag="Advanced">
             <Grid Margin="20,0,0,2">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2LookAheadMs}" Style="{StaticResource LabelText}"/>
@@ -3435,8 +3476,12 @@
             <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,8" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2SteeringWeightTopsOut}"/>
             <CheckBox x:Name="ModeBRoadKickCheck" Margin="0,0,0,2" Content="{loc:T TelemetryFfb_ModeBRoadKick}"
                       Checked="ModeBFeel_Changed" Unchecked="ModeBFeel_Changed"/>
-            <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,2" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2OneFrontWheelHitting}"/>
-            <Grid Margin="20,0,0,8">
+            <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,8" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2OneFrontWheelHitting}"/>
+            <!-- The slider follows its checkbox (the force code skips it while
+                 the box is off). Its -6 top pulls it back to 2 px under the
+                 help line, so the line keeps a full 8 px gap when it hides.
+                 Same for Reversal strength and Lead below. -->
+            <Grid Margin="20,-6,0,8" Visibility="{Binding IsChecked, ElementName=ModeBRoadKickCheck, Converter={StaticResource BoolToVis}}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2RoadKickStrength}" Style="{StaticResource LabelText}"/>
                 <Slider     Grid.Column="1" x:Name="ModeBRoadKickGainSlider" Minimum="0" Maximum="2.0" SmallChange="0.05" LargeChange="0.1"
@@ -3460,8 +3505,8 @@
 
                     <CheckBox x:Name="ModeBReversalDampCheck" Margin="0,0,0,2" Content="{loc:T TelemetryFfb_ModeBReversalDamp}"
                               Checked="ModeBFeel_Changed" Unchecked="ModeBFeel_Changed"/>
-                    <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,2" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2SoftensTheWheelAs}"/>
-                    <Grid Margin="20,0,0,8">
+                    <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,8" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2SoftensTheWheelAs}"/>
+                    <Grid Margin="20,-6,0,8" Visibility="{Binding IsChecked, ElementName=ModeBReversalDampCheck, Converter={StaticResource BoolToVis}}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2ReversalStrength}" Style="{StaticResource LabelText}"/>
                         <Slider     Grid.Column="1" x:Name="ModeBReversalGainSlider" Minimum="0" Maximum="1.0" SmallChange="0.05" LargeChange="0.1"
@@ -3471,8 +3516,8 @@
 
                     <CheckBox x:Name="ModeBPhaseLeadCheck" Margin="0,0,0,2" Content="{loc:T TelemetryFfb_ModeBPhaseLead}"
                               Checked="ModeBFeel_Changed" Unchecked="ModeBFeel_Changed"/>
-                    <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,2" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2AReleasedWheelSettles}"/>
-                    <Grid Margin="20,0,0,8">
+                    <TextBlock Style="{StaticResource HelpText}" Margin="20,0,0,8" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2AReleasedWheelSettles}"/>
+                    <Grid Margin="20,-6,0,8" Visibility="{Binding IsChecked, ElementName=ModeBPhaseLeadCheck, Converter={StaticResource BoolToVis}}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2LeadMs}" Style="{StaticResource LabelText}"
                                    ToolTip="{loc:T TelemetryFfb_ModeBForzaTuningPanel2LeadMs_Tip}"/>
@@ -3712,10 +3757,12 @@
                                   Checked="SpikeTamingEnabled_Changed" Unchecked="SpikeTamingEnabled_Changed"/>
                         <!-- Spike reduction has two mutually exclusive methods: exactly
                              one runs when the box above is on, neither when it's off.
-                             The selector and tuning stay readable even when it's off so
-                             the method can be set any time. The active method's controls
-                             show; the other method's are hidden (no graying), driven by
-                             UpdateSpikeModeUi.
+                             The selector and tuning hide while it's off, since neither
+                             method runs then (owner, 2026-11-29; until then they stayed
+                             visible so the method could be set any time); the sentence
+                             saying what the feature does stays. The active method's
+                             controls show; the other method's are hidden (no graying),
+                             driven by UpdateSpikeModeUi.
 
                              Each method owns its OWN slider and its own setting. They
                              shared one (FfbSpikeMaxLsbPerMs, read as LSB/ms under the
@@ -3737,6 +3784,7 @@
                                  sit inside this wrapper because UpdateSpikeModeUi
                                  shows and hides them too. -->
                             <StackPanel Tag="Advanced">
+                            <StackPanel Visibility="{Binding IsChecked, ElementName=SpikeTamingEnabledCheck, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{loc:T TelemetryFfb_SpikeTamingBodyMethod}" Style="{StaticResource LabelText}" Margin="0,2,0,4"
                                        ToolTip="{loc:T TelemetryFfb_SpikeTamingBodyMethod_Tip}"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
@@ -3804,6 +3852,7 @@
                                            Text="{loc:T TelemetryFfb_SpikePeakRowsHoldsTheRunningAverage}"/>
                                 <TextBlock x:Name="SpikePeakSummary" Style="{StaticResource HelpText}" Margin="150,0,0,0"/>
                             </StackPanel>
+                            </StackPanel><!-- follows spike reduction -->
                             </StackPanel><!-- Advanced: spike reduction method -->
                         </StackPanel>
                     </StackPanel>
@@ -4999,6 +5048,9 @@
                             <CheckBox x:Name="RemoteDashIdleCheck" Content="{loc:T Settings_RemoteDashIdle}" Margin="0,8,0,0"
                             ToolTip="{loc:T Settings_RemoteDashIdle_Tip}"
                             Checked="RemoteDashIdle_Changed" Unchecked="RemoteDashIdle_Changed"/>
+                            <!-- The card's settings grey out while the card is off,
+                                 like the default tab under Remember last used tab. -->
+                            <StackPanel IsEnabled="{Binding IsChecked, ElementName=RemoteDashIdleCheck}">
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <TextBlock Text="{loc:T Settings_RemoteDashParkedFor}" VerticalAlignment="Center" MinWidth="94"/>
                             <TextBox x:Name="RemoteDashIdleDelayBox" Width="60" TextAlignment="Center"
@@ -5027,6 +5079,7 @@
                             Checked="RemoteDashIdleNameAbove_Changed" Unchecked="RemoteDashIdleNameAbove_Changed"
                             ToolTip="{loc:T Settings_RemoteDashIdleNameAbove_Tip}"/>
                             </StackPanel>
+                            </StackPanel><!-- follows the idle card -->
                         </StackPanel>
                     </Expander>
                 </StackPanel>
@@ -5129,7 +5182,10 @@
                          "Forza: UDP & Data Out setup" guide carries under its own
                          steps. Filled by RenderEmbeddedGuideSteps. -->
                     <StackPanel x:Name="ForzaForwardStepsHost" Margin="0,0,0,6"/>
-                    <Grid Margin="0,0,0,4">
+                    <!-- Host and port grey out while forwarding is off: nothing is
+                         sent, so they do nothing. Greyed, not hidden, like the
+                         other Settings rows that follow a checkbox. -->
+                    <Grid Margin="0,0,0,4" IsEnabled="{Binding IsChecked, ElementName=ForzaForwardEnabledCheck}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="140"/>
                             <ColumnDefinition Width="160"/>
