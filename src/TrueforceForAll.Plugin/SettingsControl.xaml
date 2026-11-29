@@ -2275,6 +2275,53 @@
                     </StackPanel>
                 </Expander>
 
+                <!-- Engine brake (Euro Truck Simulator 2 / American Truck
+                     Simulator). Shown only while a truck game is active: no
+                     other source reports the engine brake. Global-only like
+                     Implement thud, preset-anchored for Save/Revert. -->
+                <Expander x:Name="EngineBrakeExpander" IsExpanded="False" Margin="0,0,0,4"
+                          Visibility="Collapsed" Expanded="EffectExpander_Expanded">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="EngineBrakeCheck" Content="{loc:T Effects_EngineBrake}"
+                                      FontWeight="SemiBold" VerticalAlignment="Center"
+                                      Checked="EngineBrake_Changed" Unchecked="EngineBrake_Changed"
+                                      ToolTip="{loc:T Effects_EngineBrake_Tip}"/>
+                            <Border x:Name="EngineBrakeNewBadge" Style="{StaticResource NewEffectBadge}">
+                                <TextBlock Text="{loc:T Common_New}" Foreground="White" FontSize="10" FontWeight="Bold"/>
+                            </Border>
+                            <Button x:Name="EngineBrakeTestButton" Content="{loc:T Common_Test}" Style="{StaticResource EffectTestButton}" ToolTipService.ShowOnDisabled="True" Click="EngineBrakeTest_Click"/>
+                            <Button x:Name="EngineBrakeRevertBtn" Content="↶" Tag="EngineBrake" Style="{StaticResource EffectRevertButton}" Click="EffectRevert_Click"/>
+                            <Button x:Name="EngineBrakeSaveBtn"   Content="{loc:T Common_SaveEllipsis}" Tag="EngineBrake" Style="{StaticResource EffectSaveButton}" Click="EffectSave_Click"/>
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Margin="0,8,0,0">
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{loc:T Common_Gain}" Style="{StaticResource LabelText}"/>
+                            <Slider     Grid.Column="1" x:Name="EngineBrakeGainSlider" Minimum="0" Maximum="3.0" SmallChange="0.05" LargeChange="0.1"
+                                        TickFrequency="0.1" ValueChanged="EngineBrakeGain_ValueChanged" VerticalAlignment="Center"/>
+                            <Border Visibility="{Binding Visibility, ElementName=EngineBrakeGainText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="EngineBrakeGainText" Text="1.00"/></Border>
+                        </Grid>
+                        <Grid Tag="Advanced" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{loc:T Effects_EngineBrakeBarkPitch}" Style="{StaticResource LabelText}"
+                                       ToolTip="{loc:T Effects_EngineBrakeBarkPitch_Tip}"/>
+                            <Slider     Grid.Column="1" x:Name="EngineBrakeBarkFreqSlider" Minimum="40" Maximum="160" SmallChange="1" LargeChange="5"
+                                        TickFrequency="10" ValueChanged="EngineBrakeBarkFreq_ValueChanged" VerticalAlignment="Center"/>
+                            <Border Visibility="{Binding Visibility, ElementName=EngineBrakeBarkFreqText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="EngineBrakeBarkFreqText" Text="90"/></Border>
+                        </Grid>
+                        <Grid Tag="Advanced" Margin="0,0,0,2">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{loc:T Effects_EngineBrakeRasp}" Style="{StaticResource LabelText}"
+                                       ToolTip="{loc:T Effects_EngineBrakeRasp_Tip}"/>
+                            <Slider     Grid.Column="1" x:Name="EngineBrakeRaspSlider" Minimum="0" Maximum="1.0" SmallChange="0.05" LargeChange="0.1"
+                                        TickFrequency="0.1" ValueChanged="EngineBrakeRasp_ValueChanged" VerticalAlignment="Center"/>
+                            <Border Visibility="{Binding Visibility, ElementName=EngineBrakeRaspText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="EngineBrakeRaspText" Text="0.35"/></Border>
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+
                 <!-- ABS -->
                 <Expander x:Name="AbsExpander" IsExpanded="False" Margin="0,0,0,4" Expanded="EffectExpander_Expanded">
                     <Expander.Header>

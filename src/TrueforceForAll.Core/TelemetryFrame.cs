@@ -285,6 +285,22 @@ namespace TrueforceForAll.Core
         /// speed at the stop.</summary>
         public bool? ImplementManual;
 
+        /// <summary>Session-monotonic count of HEAVY mechanism events that
+        /// land the full thud with no travel to settle first: a truck's
+        /// fifth wheel locking onto a trailer's kingpin (the SCS truck
+        /// games). Null on sources that don't report it. Each increment
+        /// lands a full-weight thud; <see cref="ImplementEvent"/> is the
+        /// light counterpart.</summary>
+        public int? ImplementLandEvent;
+
+        // ---- Truck (SCS) ----
+        /// <summary>True while the truck's engine brake (a compression-
+        /// release "jake brake") is switched on: the SCS SDK's motor-brake
+        /// flag in Euro Truck Simulator 2 and American Truck Simulator. Null
+        /// on sources that don't report it. Drives EngineBrakeEffect, which
+        /// also needs a closed throttle and braking rpm before it barks.</summary>
+        public bool? EngineBrakeActive;
+
         // ---- Collision ----
         /// <summary>Normalized collision magnitude this frame. ~0 = no
         /// impact, 1.0 = moderate hit, 2.0+ = hard wreck. Source-defined

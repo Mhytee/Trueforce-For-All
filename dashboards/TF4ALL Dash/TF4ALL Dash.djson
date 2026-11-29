@@ -3,7 +3,7 @@
                                   "Maximized":  false
                               },
     "Version":  2,
-    "Id":  "30df714b-e2d9-45e2-a0ae-28fcd8181955",
+    "Id":  "09032e2a-8e83-4808-bdfd-0b3387b07634",
     "BaseHeight":  480,
     "BaseWidth":  800,
     "BackgroundColor":  "#FF000000",
@@ -13,7 +13,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "c3cdbd5f-0c3b-4ba4-b551-4f136823495f",
+                        "ScreenId":  "5e768eb2-2cac-42be-ae5b-7fcc9e9a8a55",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,
@@ -15552,7 +15552,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "72286cd3-16e7-4f3f-8ba6-50d79cff19ee",
+                        "ScreenId":  "d9a9bf5e-d54d-4de0-b224-71b18da36cdf",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,
@@ -43725,7 +43725,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "16fb8ae6-0dbf-41d3-bb6f-5407cced77aa",
+                        "ScreenId":  "39eedb63-38c2-491c-a970-86f0fc592353",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,
@@ -53970,6 +53970,731 @@
                                                                        "Formula":  {
                                                                                        "Interpreter":  1,
                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.ImplThud.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
+                                          "BackgroundColor":  "#FF141414",
+                                          "BorderStyle":  {
+                                                              "BorderColor":  "#FF3A4150",
+                                                              "BorderTop":  1,
+                                                              "BorderBottom":  1,
+                                                              "BorderLeft":  1,
+                                                              "BorderRight":  1,
+                                                              "CornerRadius":  "6,6,6,6",
+                                                              "RadiusTopLeft":  6,
+                                                              "RadiusTopRight":  6,
+                                                              "RadiusBottomLeft":  6,
+                                                              "RadiusBottomRight":  6,
+                                                              "Bindings":  {
+                                                                               "BorderColor":  {
+                                                                                                   "Formula":  {
+                                                                                                                   "Interpreter":  1,
+                                                                                                                   "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.BtnEdge\")"
+                                                                                                               },
+                                                                                                   "Mode":  2,
+                                                                                                   "TargetPropertyName":  "BorderColor"
+                                                                                               }
+                                                                           }
+                                                          },
+                                          "Height":  50,
+                                          "Left":  818,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  170,
+                                          "BorderBottom":  1,
+                                          "BorderColor":  "#FF3A4150",
+                                          "BorderLeft":  1,
+                                          "BorderRight":  1,
+                                          "BorderTop":  1,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-bg",
+                                          "Bindings":  {
+                                                           "BackgroundColor":  {
+                                                                                   "Formula":  {
+                                                                                                   "Interpreter":  1,
+                                                                                                   "Expression":  "return $prop(\"TrueforcePlugin.Dash.Fx.EngBrake.On\")?\"#FF23503A\":\"#FF141414\""
+                                                                                               },
+                                                                                   "Mode":  2,
+                                                                                   "TargetPropertyName":  "BackgroundColor"
+                                                                               },
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+0"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.TextItem, SimHub.Plugins",
+                                          "FontWeight":  "Normal",
+                                          "TextWrapping":  1,
+                                          "FontStyle":  "Normal",
+                                          "FontSize":  16,
+                                          "Text":  "Engine brake",
+                                          "TextColor":  "#FFF4F4F4",
+                                          "HorizontalAlignment":  0,
+                                          "VerticalAlignment":  1,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  826,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  156,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-t",
+                                          "Bindings":  {
+                                                           "TextColor":  {
+                                                                             "Formula":  {
+                                                                                             "Interpreter":  1,
+                                                                                             "Expression":  "return $prop(\"TrueforcePlugin.Dash.Fx.EngBrake.On\")?\"#FFF4F4F4\":\"#FF6E6E6E\""
+                                                                                         },
+                                                                             "Mode":  2,
+                                                                             "TargetPropertyName":  "TextColor"
+                                                                         },
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+8"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.ButtonItem, SimHub.Plugins",
+                                          "SimulatedKey":  0,
+                                          "SimulatedKeyV2":  {
+                                                                 "Win":  false,
+                                                                 "Ctrl":  false,
+                                                                 "Alt":  false,
+                                                                 "Shift":  false
+                                                             },
+                                          "SimulateKey":  false,
+                                          "TriggerAction":  "TrueforcePlugin.DashFxEngBrakeToggle",
+                                          "TriggerSimHubInputName":  "",
+                                          "IsEnabled":  true,
+                                          "PressedImage":  "None",
+                                          "DisabledOpacity":  50,
+                                          "PressedOpacity":  60,
+                                          "Image":  "None",
+                                          "AutoSize":  false,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  818,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  170,
+                                          "Name":  "fx-EngBrake-tgl",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return (\"\"+$prop(\"TrueforcePlugin.Dash.Overlay\"))==\"\" \u0026\u0026 !$prop(\"TrueforcePlugin.Dash.Idle.On\") \u0026\u0026 (($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0)"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+0"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
+                                          "BackgroundColor":  "#FF141414",
+                                          "BorderStyle":  {
+                                                              "BorderColor":  "#FF3A4150",
+                                                              "BorderTop":  1,
+                                                              "BorderBottom":  1,
+                                                              "BorderLeft":  1,
+                                                              "BorderRight":  1,
+                                                              "CornerRadius":  "6,6,6,6",
+                                                              "RadiusTopLeft":  6,
+                                                              "RadiusTopRight":  6,
+                                                              "RadiusBottomLeft":  6,
+                                                              "RadiusBottomRight":  6,
+                                                              "Bindings":  {
+                                                                               "BorderColor":  {
+                                                                                                   "Formula":  {
+                                                                                                                   "Interpreter":  1,
+                                                                                                                   "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.BtnEdge\")"
+                                                                                                               },
+                                                                                                   "Mode":  2,
+                                                                                                   "TargetPropertyName":  "BorderColor"
+                                                                                               }
+                                                                           }
+                                                          },
+                                          "Height":  50,
+                                          "Left":  994,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  50,
+                                          "BorderBottom":  1,
+                                          "BorderColor":  "#FF3A4150",
+                                          "BorderLeft":  1,
+                                          "BorderRight":  1,
+                                          "BorderTop":  1,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-dn-bg",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+176"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   },
+                                                           "BackgroundColor":  {
+                                                                                   "Formula":  {
+                                                                                                   "Interpreter":  1,
+                                                                                                   "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.Tile\")"
+                                                                                               },
+                                                                                   "Mode":  2,
+                                                                                   "TargetPropertyName":  "BackgroundColor"
+                                                                               }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.TextItem, SimHub.Plugins",
+                                          "FontWeight":  "Bold",
+                                          "TextWrapping":  1,
+                                          "FontStyle":  "Normal",
+                                          "FontSize":  26,
+                                          "Text":  "-",
+                                          "TextColor":  "#FFF4F4F4",
+                                          "HorizontalAlignment":  1,
+                                          "VerticalAlignment":  1,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  994,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  50,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-dn-t",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+176"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   },
+                                                           "TextColor":  {
+                                                                             "Formula":  {
+                                                                                             "Interpreter":  1,
+                                                                                             "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.Text\")"
+                                                                                         },
+                                                                             "Mode":  2,
+                                                                             "TargetPropertyName":  "TextColor"
+                                                                         }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.ButtonItem, SimHub.Plugins",
+                                          "SimulatedKey":  0,
+                                          "SimulatedKeyV2":  {
+                                                                 "Win":  false,
+                                                                 "Ctrl":  false,
+                                                                 "Alt":  false,
+                                                                 "Shift":  false
+                                                             },
+                                          "SimulateKey":  false,
+                                          "TriggerAction":  "TrueforcePlugin.DashFxEngBrakeGainDown",
+                                          "TriggerSimHubInputName":  "",
+                                          "IsEnabled":  true,
+                                          "PressedImage":  "None",
+                                          "DisabledOpacity":  50,
+                                          "PressedOpacity":  60,
+                                          "Image":  "None",
+                                          "AutoSize":  false,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  994,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  50,
+                                          "Name":  "fx-EngBrake-dn",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return (\"\"+$prop(\"TrueforcePlugin.Dash.Overlay\"))==\"\" \u0026\u0026 !$prop(\"TrueforcePlugin.Dash.Idle.On\") \u0026\u0026 (($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0)"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+176"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "BorderStyle":  {
+                                                              "BorderColor":  "#00FFFFFF",
+                                                              "BorderTop":  0,
+                                                              "BorderBottom":  0,
+                                                              "BorderLeft":  0,
+                                                              "BorderRight":  0,
+                                                              "CornerRadius":  "0,0,0,0",
+                                                              "RadiusTopLeft":  0,
+                                                              "RadiusTopRight":  0,
+                                                              "RadiusBottomLeft":  0,
+                                                              "RadiusBottomRight":  0,
+                                                              "Bindings":  {
+
+                                                                           }
+                                                          },
+                                          "Height":  50,
+                                          "Left":  1048,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  82,
+                                          "BorderBottom":  0,
+                                          "BorderColor":  "#00FFFFFF",
+                                          "BorderLeft":  0,
+                                          "BorderRight":  0,
+                                          "BorderTop":  0,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-gain-bg",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+230"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.TextItem, SimHub.Plugins",
+                                          "FontWeight":  "Normal",
+                                          "TextWrapping":  1,
+                                          "FontStyle":  "Normal",
+                                          "FontSize":  17,
+                                          "Text":  "",
+                                          "TextColor":  "#FFF4F4F4",
+                                          "HorizontalAlignment":  1,
+                                          "VerticalAlignment":  1,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  1048,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  82,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-gain",
+                                          "Bindings":  {
+                                                           "Text":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "return (1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Gain\")).toFixed(3)"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Text"
+                                                                    },
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+230"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   },
+                                                           "TextColor":  {
+                                                                             "Formula":  {
+                                                                                             "Interpreter":  1,
+                                                                                             "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.Text\")"
+                                                                                         },
+                                                                             "Mode":  2,
+                                                                             "TargetPropertyName":  "TextColor"
+                                                                         }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.ButtonItem, SimHub.Plugins",
+                                          "SimulatedKey":  0,
+                                          "SimulatedKeyV2":  {
+                                                                 "Win":  false,
+                                                                 "Ctrl":  false,
+                                                                 "Alt":  false,
+                                                                 "Shift":  false
+                                                             },
+                                          "SimulateKey":  false,
+                                          "TriggerAction":  "TrueforcePlugin.DashFxEngBrakeGainOpen",
+                                          "TriggerSimHubInputName":  "",
+                                          "IsEnabled":  true,
+                                          "PressedImage":  "None",
+                                          "DisabledOpacity":  50,
+                                          "PressedOpacity":  60,
+                                          "Image":  "None",
+                                          "AutoSize":  false,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  1048,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  82,
+                                          "Name":  "fx-EngBrake-gain-tap",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return (\"\"+$prop(\"TrueforcePlugin.Dash.Overlay\"))==\"\" \u0026\u0026 !$prop(\"TrueforcePlugin.Dash.Idle.On\") \u0026\u0026 (($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0)"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+230"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.RectangleItem, SimHub.Plugins",
+                                          "BackgroundColor":  "#FF141414",
+                                          "BorderStyle":  {
+                                                              "BorderColor":  "#FF3A4150",
+                                                              "BorderTop":  1,
+                                                              "BorderBottom":  1,
+                                                              "BorderLeft":  1,
+                                                              "BorderRight":  1,
+                                                              "CornerRadius":  "6,6,6,6",
+                                                              "RadiusTopLeft":  6,
+                                                              "RadiusTopRight":  6,
+                                                              "RadiusBottomLeft":  6,
+                                                              "RadiusBottomRight":  6,
+                                                              "Bindings":  {
+                                                                               "BorderColor":  {
+                                                                                                   "Formula":  {
+                                                                                                                   "Interpreter":  1,
+                                                                                                                   "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.BtnEdge\")"
+                                                                                                               },
+                                                                                                   "Mode":  2,
+                                                                                                   "TargetPropertyName":  "BorderColor"
+                                                                                               }
+                                                                           }
+                                                          },
+                                          "Height":  50,
+                                          "Left":  1134,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  50,
+                                          "BorderBottom":  1,
+                                          "BorderColor":  "#FF3A4150",
+                                          "BorderLeft":  1,
+                                          "BorderRight":  1,
+                                          "BorderTop":  1,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-up-bg",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+316"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   },
+                                                           "BackgroundColor":  {
+                                                                                   "Formula":  {
+                                                                                                   "Interpreter":  1,
+                                                                                                   "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.Tile\")"
+                                                                                               },
+                                                                                   "Mode":  2,
+                                                                                   "TargetPropertyName":  "BackgroundColor"
+                                                                               }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.TextItem, SimHub.Plugins",
+                                          "FontWeight":  "Bold",
+                                          "TextWrapping":  1,
+                                          "FontStyle":  "Normal",
+                                          "FontSize":  26,
+                                          "Text":  "+",
+                                          "TextColor":  "#FFF4F4F4",
+                                          "HorizontalAlignment":  1,
+                                          "VerticalAlignment":  1,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  1134,
+                                          "Opacity":  100,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  50,
+                                          "Rotation":  0,
+                                          "RenderingSkip":  0,
+                                          "IsFreezed":  false,
+                                          "Name":  "fx-EngBrake-up-t",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return ($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+316"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
+                                                                                   },
+                                                                       "Mode":  2,
+                                                                       "TargetPropertyName":  "Top"
+                                                                   },
+                                                           "TextColor":  {
+                                                                             "Formula":  {
+                                                                                             "Interpreter":  1,
+                                                                                             "Expression":  "return \"\"+$prop(\"TrueforcePlugin.Dash.Theme.Text\")"
+                                                                                         },
+                                                                             "Mode":  2,
+                                                                             "TargetPropertyName":  "TextColor"
+                                                                         }
+                                                       }
+                                      },
+                                      {
+                                          "$type":  "SimHub.Plugins.OutputPlugins.GraphicalDash.Models.ButtonItem, SimHub.Plugins",
+                                          "SimulatedKey":  0,
+                                          "SimulatedKeyV2":  {
+                                                                 "Win":  false,
+                                                                 "Ctrl":  false,
+                                                                 "Alt":  false,
+                                                                 "Shift":  false
+                                                             },
+                                          "SimulateKey":  false,
+                                          "TriggerAction":  "TrueforcePlugin.DashFxEngBrakeGainUp",
+                                          "TriggerSimHubInputName":  "",
+                                          "IsEnabled":  true,
+                                          "PressedImage":  "None",
+                                          "DisabledOpacity":  50,
+                                          "PressedOpacity":  60,
+                                          "Image":  "None",
+                                          "AutoSize":  false,
+                                          "BackgroundColor":  "#00FFFFFF",
+                                          "Height":  50,
+                                          "Left":  1134,
+                                          "Top":  50,
+                                          "Visible":  true,
+                                          "Width":  50,
+                                          "Name":  "fx-EngBrake-up",
+                                          "Bindings":  {
+                                                           "Visible":  {
+                                                                           "Formula":  {
+                                                                                           "Interpreter":  1,
+                                                                                           "Expression":  "return (\"\"+$prop(\"TrueforcePlugin.Dash.Overlay\"))==\"\" \u0026\u0026 !$prop(\"TrueforcePlugin.Dash.Idle.On\") \u0026\u0026 (($prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\")==null)?false:(1*$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\"))\u003e=0)"
+                                                                                       },
+                                                                           "Mode":  2,
+                                                                           "TargetPropertyName":  "Visible"
+                                                                       },
+                                                           "Left":  {
+                                                                        "Formula":  {
+                                                                                        "Interpreter":  1,
+                                                                                        "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 10+c*404+316"
+                                                                                    },
+                                                                        "Mode":  2,
+                                                                        "TargetPropertyName":  "Left"
+                                                                    },
+                                                           "Top":  {
+                                                                       "Formula":  {
+                                                                                       "Interpreter":  1,
+                                                                                       "Expression":  "var s=$prop(\"TrueforcePlugin.Dash.Fx.EngBrake.Slot\");if(s==null)s=-1;s=1*s;if(s\u003c0)s=0;var c=s\u003e6?1:0;return 50+(s-c*7)*56"
                                                                                    },
                                                                        "Mode":  2,
                                                                        "TargetPropertyName":  "Top"
@@ -69204,7 +69929,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "fa6f8ee1-bbf8-49c2-919c-737a0d1cf4d4",
+                        "ScreenId":  "28fe0985-6c37-4b2b-9c46-7fc52936ba3d",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,
@@ -83691,7 +84416,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "4d64c6ac-9436-48e5-a9cd-f0627eabd85b",
+                        "ScreenId":  "a54e80e9-414d-4bf5-bde0-0ca0ec15c2f7",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,
@@ -104515,7 +105240,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "a2f2ac01-7fe2-4340-82b3-cc0e2ade2aaa",
+                        "ScreenId":  "d7bd87ac-90c3-4d7c-935f-1b7d31a78600",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,
@@ -126515,7 +127240,7 @@
                         "InGameScreen":  true,
                         "IdleScreen":  true,
                         "PitScreen":  false,
-                        "ScreenId":  "fe19336a-43a4-41d4-904d-363544369c6d",
+                        "ScreenId":  "2b918d8b-24bf-4965-80d2-28c3d09dd21f",
                         "AllowOverlays":  true,
                         "IsForegroundLayer":  false,
                         "IsOverlayLayer":  false,

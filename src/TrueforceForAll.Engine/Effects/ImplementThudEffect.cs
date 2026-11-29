@@ -4,8 +4,10 @@
 // lowered-or-powered flag); lowering lands the full thud, raising a softer
 // one (linkage catching vs releasing). Same inline synth shape as
 // GearShiftEffect, just lower and longer: implements are heavier than
-// gearboxes. Fires only on sources that report the flag (Farming Simulator),
-// inert everywhere else.
+// gearboxes. Fires only on sources that report the flag (Farming Simulator,
+// and the SCS truck games: a lift axle travelling hums and lands its settle,
+// a trailer coupling lands the full thud, uncoupling the light one), inert
+// everywhere else.
 //
 // The hydraulic hum is a living voice, not a flat tone: its pitch spools up
 // from below the set hum frequency on each motion edge (pump loading at the
@@ -144,6 +146,7 @@ namespace TrueforceForAll.Plugin.Effects
         private bool?  _lastWorking;
         private bool?  _lastMoving;
         private int?   _lastEventCount;
+        private int?   _lastLandCount;       // heavy events (truck coupling), full weight
         private bool   _testThudFired;
         private double _testSettlePhase;
         private float  _humLevel;            // 0..1 envelope, ramped in RenderAdd
@@ -335,6 +338,7 @@ namespace TrueforceForAll.Plugin.Effects
                 _lastWorking = null;
                 _lastMoving  = null;
                 _lastEventCount = null;
+                _lastLandCount  = null;
                 _lastPhaseCount = null;
                 _humTarget   = false;
                 _speedEma    = 0f;
@@ -356,6 +360,17 @@ namespace TrueforceForAll.Plugin.Effects
                 if (_lastEventCount.HasValue && evt.Value > _lastEventCount.Value)
                     TriggerThud(landing: false);
                 _lastEventCount = evt;
+            }
+
+            // Heavy events with nothing to settle (a truck's fifth wheel
+            // locking onto the kingpin): the full landing weight at once.
+            // Same seed-on-first-sight and reseed-on-decrease rules.
+            int? land = f.ImplementLandEvent;
+            if (land.HasValue)
+            {
+                if (_lastLandCount.HasValue && land.Value > _lastLandCount.Value)
+                    TriggerThud(landing: true);
+                _lastLandCount = land;
             }
 
             if (moving.HasValue)
@@ -444,6 +459,7 @@ namespace TrueforceForAll.Plugin.Effects
             _lastWorking = null;
             _lastMoving  = null;
             _lastEventCount = null;
+            _lastLandCount  = null;
             _humTarget   = false;
             _humLevel    = 0f;
             _humPhase    = 0;
@@ -468,6 +484,7 @@ namespace TrueforceForAll.Plugin.Effects
             _lastWorking    = null;
             _lastMoving     = null;
             _lastEventCount = null;
+            _lastLandCount  = null;
             _lastPhaseCount = null;
             _manualMotion   = false;
         }

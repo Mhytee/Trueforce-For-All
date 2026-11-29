@@ -1859,6 +1859,11 @@ namespace TrueforceForAll.Plugin
         // dead machinery. See ImplementThudEffect / ImplementThudSettings.
         public ImplementThudSettings ImplementThud { get; set; } = new ImplementThudSettings();
 
+        // Engine brake (Euro Truck Simulator 2 / American Truck Simulator).
+        // Global-only, same rationale as Implement thud: one game family, one
+        // context. See EngineBrakeEffect / EngineBrakeSettings.
+        public EngineBrakeSettings EngineBrake { get; set; } = new EngineBrakeSettings();
+
         // Per-machine performance tuning. Lives outside GameSettingsSnapshot
         // because ring sizes are a property of the machine (CPU, scheduler
         // load), not of the game/preset, sharing a preset shouldn't override
@@ -2818,6 +2823,9 @@ namespace TrueforceForAll.Plugin
         // Implement thud (FS linkage clunk). Null in presets saved before
         // the effect existed; apply keeps the user's current values.
         public ImplementThudSettings ImplementThud { get; set; }
+        // Engine brake (SCS trucks). Null in presets saved before the effect
+        // existed; apply keeps the user's current values.
+        public EngineBrakeSettings EngineBrake { get; set; }
 
         public Dictionary<string, CarOverride> CarOverrides { get; set; }
 
@@ -3402,6 +3410,19 @@ namespace TrueforceForAll.Plugin
         public Waveform Waveform { get; set; } = Waveform.Sine;
     }
 
+    // Engine brake (SCS truck games): the compression-release bark while the
+    // truck's engine brake is on and the throttle is closed. Global-only like
+    // Implement thud. ON by default for the test build (owner, 2026-11-29: it
+    // stays on if it feels good on the wheel).
+    public sealed class EngineBrakeSettings
+    {
+        public bool  Enabled  { get; set; } = true;
+        public float Gain     { get; set; } = 1.0f;
+        // Tone inside each crack (Hz) and how much of it is air-blast noise.
+        public float BarkFreq { get; set; } = 90.0f;
+        public float Rasp     { get; set; } = 0.35f;
+    }
+
     public sealed class AbsClickSettings
     {
         public bool  Enabled        { get; set; } = true;
@@ -3731,6 +3752,7 @@ namespace TrueforceForAll.Plugin
         public AudioCaptureSettings AudioCapture { get; set; }
         public AirborneSettings     Airborne     { get; set; }
         public ImplementThudSettings ImplementThud { get; set; }
+        public EngineBrakeSettings  EngineBrake  { get; set; }
 
         /// <summary>Server uuid of the community row this car preset
         /// override was downloaded from. Null = locally authored.
@@ -3773,7 +3795,8 @@ namespace TrueforceForAll.Plugin
             GearShift   == null && AbsClick  == null && AudioCapture == null &&
             PitLimiter  == null && Drs       == null && Collision    == null &&
             RevLimiter  == null && AxleSlip  == null && KerbThump    == null &&
-            LockupJudder == null && Airborne == null && ImplementThud == null;
+            LockupJudder == null && Airborne == null && ImplementThud == null &&
+            EngineBrake == null;
 
         /// <summary>True when this override carries community lineage (download/
         /// upload tracking) even with no effect sections. Such an override must

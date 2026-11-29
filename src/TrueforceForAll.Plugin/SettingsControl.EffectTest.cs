@@ -37,6 +37,7 @@ namespace TrueforceForAll.Plugin
         {
             EngineTestButton, BumpsTestButton, TractionTestButton, AxleSlipTestButton,
             KerbThumpTestButton, LockupJudderTestButton, ShiftTestButton, ImplementThudTestButton,
+            EngineBrakeTestButton,
             AbsTestButton, PitLimiterTestButton, DrsTestButton, CollisionTestButton, RevLimiterTestButton,
         });
 

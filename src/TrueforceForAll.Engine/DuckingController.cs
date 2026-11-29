@@ -10,7 +10,8 @@
 //   L3  ABS, gear shift, collision        (top: sharp momentary alerts;
 //                                          sources only, never sidechain-ducked)
 //   L2  rev limiter, pit limiter          (mode buzzes; duck L0/L1, ducked by L3)
-//   L1  road feel, traction loss, DRS hum (duck L0, ducked by L2/L3)
+//   L1  road feel, traction loss, DRS hum,
+//       engine brake                      (duck L0, ducked by L2/L3)
 //   L0  engine pulse, captured audio      (bottom: ducked by anything)
 //
 // The airborne stage is separate and orthogonal: it ramps toward
@@ -44,6 +45,10 @@ namespace TrueforceForAll.Core
         public LockupJudderEffect LockupJudder;  // L1 tier: a grip-state texture
         public KerbThumpEffect    KerbThump;     // L3 tier: momentary alert
         public ImplementThudEffect ImplementThud; // L3 tier: momentary alert (FS linkage clunk)
+        // L1 tier: the bark replaces the firing pulse (fuel is cut while a
+        // compression brake works), so it ducks Engine pulse; a shift above it
+        // ducks the bark the way a real brake cuts out during a gear change.
+        public EngineBrakeEffect  EngineBrake;
         public GearShiftEffect    GearShift;
         public AbsClickEffect     AbsClick;
         public PitLimiterEffect   PitLimiter;
@@ -104,6 +109,7 @@ namespace TrueforceForAll.Core
             if (AxleSlip     != null) l1 = Math.Max(l1, AxleSlip.ActivityLevel);
             if (LockupJudder != null) l1 = Math.Max(l1, LockupJudder.ActivityLevel);
             if (Drs          != null) l1 = Math.Max(l1, Drs.ActivityLevel);
+            if (EngineBrake  != null) l1 = Math.Max(l1, EngineBrake.ActivityLevel);
             if (RevLimiter   != null) l2 = Math.Max(l2, RevLimiter.ActivityLevel);
             if (PitLimiter   != null) l2 = Math.Max(l2, PitLimiter.ActivityLevel);
             if (AbsClick     != null) l3 = Math.Max(l3, AbsClick.ActivityLevel);
@@ -167,6 +173,8 @@ namespace TrueforceForAll.Core
             // kerb thump — a linkage event is ground work.
             if (ImplementThud != null) ImplementThud.DuckMultiplier = fBumps;
             if (Drs          != null) Drs.SustainedDuckMultiplier   = a1 * fDrs;
+            // Airborne opt-in rides the engine flag: the bark is an engine voice.
+            if (EngineBrake  != null) EngineBrake.DuckMultiplier    = a1 * fEngine;
             if (RevLimiter   != null) RevLimiter.DuckMultiplier     = a2 * fRev;
             if (PitLimiter   != null) PitLimiter.DuckMultiplier     = a2 * fPit;
             if (GearShift    != null) GearShift.DuckMultiplier      = fShift;
@@ -196,6 +204,7 @@ namespace TrueforceForAll.Core
                 if (Drs          != null) list.Add(Drs);
                 if (Collision    != null) list.Add(Collision);
                 if (RevLimiter   != null) list.Add(RevLimiter);
+                if (EngineBrake  != null) list.Add(EngineBrake);
                 _arbiterTargets = list.ToArray();
                 Arbiter.Bind(_arbiterTargets);
             }
@@ -228,6 +237,7 @@ namespace TrueforceForAll.Core
             if (KerbThump    != null) KerbThump.DuckMultiplier      = Arbiter.MultiplierFor(KerbThump) * fBumps;
             if (ImplementThud != null) ImplementThud.DuckMultiplier = Arbiter.MultiplierFor(ImplementThud) * fBumps;
             if (Drs          != null) Drs.SustainedDuckMultiplier   = Arbiter.MultiplierFor(Drs) * fDrs;
+            if (EngineBrake  != null) EngineBrake.DuckMultiplier    = Arbiter.MultiplierFor(EngineBrake) * fEngine;
             if (RevLimiter   != null) RevLimiter.DuckMultiplier     = Arbiter.MultiplierFor(RevLimiter) * fRev;
             if (PitLimiter   != null) PitLimiter.DuckMultiplier     = Arbiter.MultiplierFor(PitLimiter) * fPit;
             if (GearShift    != null) GearShift.DuckMultiplier      = Arbiter.MultiplierFor(GearShift) * fShift;

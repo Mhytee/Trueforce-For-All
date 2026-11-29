@@ -108,8 +108,8 @@ namespace TrueforceForAll.Plugin
         // Values mirror TrueforcePlugin.SectionKind so we can pass through.
         // Numeric values mirror TrueforcePlugin.SectionKind so we can pass
         // through with a cast.
-        private enum EffectKind { Master = 0, Ducking = 1, Audio = 2, Engine = 3, Bumps = 4, Traction = 5, Shift = 6, Abs = 7, SpikeReduction = 8, PitLimiter = 9, Drs = 10, Collision = 11, RevLimiter = 12, Airborne = 13, StationarySpring = 14, AxleSlip = 15, KerbThump = 16, LockupJudder = 17, ImplementThud = 18 }
-        private readonly bool[] _effectDirty = new bool[19];
+        private enum EffectKind { Master = 0, Ducking = 1, Audio = 2, Engine = 3, Bumps = 4, Traction = 5, Shift = 6, Abs = 7, SpikeReduction = 8, PitLimiter = 9, Drs = 10, Collision = 11, RevLimiter = 12, Airborne = 13, StationarySpring = 14, AxleSlip = 15, KerbThump = 16, LockupJudder = 17, ImplementThud = 18, EngineBrake = 19 }
+        private readonly bool[] _effectDirty = new bool[20];
         private System.Windows.Controls.Button GetEffectSaveBtn(EffectKind which)
         {
             switch (which)
@@ -133,6 +133,7 @@ namespace TrueforceForAll.Plugin
                 case EffectKind.KerbThump:      return KerbThumpSaveBtn;
                 case EffectKind.LockupJudder:   return LockupJudderSaveBtn;
                 case EffectKind.ImplementThud:  return ImplementThudSaveBtn;
+                case EffectKind.EngineBrake:    return EngineBrakeSaveBtn;
             }
             return null;
         }
@@ -159,6 +160,7 @@ namespace TrueforceForAll.Plugin
                 case EffectKind.KerbThump:      return KerbThumpRevertBtn;
                 case EffectKind.LockupJudder:   return LockupJudderRevertBtn;
                 case EffectKind.ImplementThud:  return ImplementThudRevertBtn;
+                case EffectKind.EngineBrake:    return EngineBrakeRevertBtn;
             }
             return null;
         }
@@ -185,6 +187,7 @@ namespace TrueforceForAll.Plugin
                 case EffectKind.KerbThump:      return Loc.T("Effects_KerbThumpEnabled");
                 case EffectKind.LockupJudder:   return Loc.T("Effects_LockupJudderEnabled");
                 case EffectKind.ImplementThud:  return Loc.T("Effects_ImplementThud");
+                case EffectKind.EngineBrake:    return Loc.T("Effects_EngineBrake");
             }
             return Loc.T("Settings_Section");
         }
@@ -193,7 +196,7 @@ namespace TrueforceForAll.Plugin
         private static bool SectionHasCarScope(EffectKind w)
             => w != EffectKind.Master && w != EffectKind.Ducking && w != EffectKind.SpikeReduction
                && w != EffectKind.Airborne && w != EffectKind.StationarySpring
-               && w != EffectKind.ImplementThud;
+               && w != EffectKind.ImplementThud && w != EffectKind.EngineBrake;
 
         // Sections whose EDIT handlers route through the per-car DRAFT model
         // (edits land in the car's in-memory override; explicit Save with
@@ -783,6 +786,29 @@ namespace TrueforceForAll.Plugin
                     if (Enum.IsDefined(typeof(TrueforceForAll.Core.Waveform), wave))
                         SelectWaveform(ImplementThudWaveformCombo, wave);
                 }
+                // Engine brake: global-only, read through the Active accessor
+                // for the same reason as Implement thud above.
+                var engBrake = _plugin.ActiveEngineBrake;
+                if (EngineBrakeCheck != null)
+                    EngineBrakeCheck.IsChecked = engBrake?.Enabled ?? true;
+                if (EngineBrakeGainSlider != null)
+                {
+                    EngineBrakeGainSlider.Value = engBrake?.Gain ?? 1.0f;
+                    if (EngineBrakeGainText != null)
+                        EngineBrakeGainText.Text = EngineBrakeGainSlider.Value.ToString("F2");
+                }
+                if (EngineBrakeBarkFreqSlider != null)
+                {
+                    EngineBrakeBarkFreqSlider.Value = engBrake?.BarkFreq ?? 90.0f;
+                    if (EngineBrakeBarkFreqText != null)
+                        EngineBrakeBarkFreqText.Text = ((int)EngineBrakeBarkFreqSlider.Value).ToString();
+                }
+                if (EngineBrakeRaspSlider != null)
+                {
+                    EngineBrakeRaspSlider.Value = engBrake?.Rasp ?? 0.35f;
+                    if (EngineBrakeRaspText != null)
+                        EngineBrakeRaspText.Text = EngineBrakeRaspSlider.Value.ToString("F2");
+                }
                 if (SpringWeightCheck != null)
                     SpringWeightCheck.IsChecked = _plugin.Settings?.SpringModeChassisWeightEnabled ?? false;
                 if (SpringWeightGainSlider != null)
@@ -1042,10 +1068,16 @@ namespace TrueforceForAll.Plugin
                     if (SpringEssentialsPanel != null)
                         SpringEssentialsPanel.Visibility = (showTuning && springGame)
                             ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-                    // Implement thud on the Effects tab: FS-only for the same
-                    // dead-knob reason as Surface texture being Forza-only.
+                    // Implement thud on the Effects tab: FS and the SCS truck
+                    // games only (trucks feed it trailer coupling and lift
+                    // axles), for the same dead-knob reason as Surface texture
+                    // being Forza-only. Engine brake: the truck games only.
+                    bool scsGame = TrueforcePlugin.IsScsTruckGame(mbGame);
                     if (ImplementThudExpander != null)
-                        ImplementThudExpander.Visibility = springGame
+                        ImplementThudExpander.Visibility = (springGame || scsGame)
+                            ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+                    if (EngineBrakeExpander != null)
+                        EngineBrakeExpander.Visibility = scsGame
                             ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
                     // The Road bumps "Surface texture (Forza)" section only
                     // shows while a Forza title is active: no other source
@@ -1076,10 +1108,13 @@ namespace TrueforceForAll.Plugin
                                     ? System.Windows.Visibility.Visible
                                     : System.Windows.Visibility.Collapsed;
                         }
-                        ShowEffect(AbsExpander,          !springGame && !fzGame);
+                        // The truck games: SimHub's SCS reader marks ABS, pit
+                        // limiter and DRS NotAvailable, so all three are dead
+                        // there too (the dash's DashFxSupported mirrors this).
+                        ShowEffect(AbsExpander,          !springGame && !fzGame && !scsGame);
                         // Horizon has no pits and no DRS either (owner call).
-                        ShowEffect(PitLimiterExpander,   !springGame && !fzGame);
-                        ShowEffect(DrsExpander,          !springGame && !fzGame);
+                        ShowEffect(PitLimiterExpander,   !springGame && !fzGame && !scsGame);
+                        ShowEffect(DrsExpander,          !springGame && !fzGame && !scsGame);
                         // Collision (100 Hz speed-delta surge) and Axle slip
                         // (per-axle rollups) are driven in FS and stay
                         // visible. Traction loss hides there: Axle slip is
@@ -3331,6 +3366,7 @@ namespace TrueforceForAll.Plugin
                 case "KerbThump":    return KerbThumpNewBadge;
                 case "LockupJudder": return LockupJudderNewBadge;
                 case "ImplementThud": return ImplementThudNewBadge;
+                case "EngineBrake":   return EngineBrakeNewBadge;
                 case "TrueforceEq":   return TrueforceEqNewBadge;
                 default:           return null;
             }
@@ -7965,6 +8001,53 @@ namespace TrueforceForAll.Plugin
 
         private void ImplementThudTest_Click(object sender, RoutedEventArgs e)
             => RunEffectTest(sender, _plugin?.ImplementThud);
+
+        // Engine brake (SCS trucks): global-only like Implement thud, same
+        // dirty-tracking shape.
+        private void EngineBrake_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_suppressEvents || _plugin?.Settings?.EngineBrake == null
+                || EngineBrakeCheck == null) return;
+            _plugin.ActiveEngineBrake.Enabled = EngineBrakeCheck.IsChecked == true;
+            _plugin.ApplyEngineBrakeSettings();
+            MarkEffectDirty(EffectKind.EngineBrake);
+        }
+
+        private void EngineBrakeGain_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_suppressEvents || _plugin?.Settings?.EngineBrake == null
+                || EngineBrakeGainSlider == null) return;
+            _plugin.ActiveEngineBrake.Gain = (float)EngineBrakeGainSlider.Value;
+            if (EngineBrakeGainText != null)
+                EngineBrakeGainText.Text = EngineBrakeGainSlider.Value.ToString("F2");
+            _plugin.ApplyEngineBrakeSettings();
+            MarkEffectDirty(EffectKind.EngineBrake);
+        }
+
+        private void EngineBrakeBarkFreq_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_suppressEvents || _plugin?.Settings?.EngineBrake == null
+                || EngineBrakeBarkFreqSlider == null) return;
+            _plugin.ActiveEngineBrake.BarkFreq = (float)EngineBrakeBarkFreqSlider.Value;
+            if (EngineBrakeBarkFreqText != null)
+                EngineBrakeBarkFreqText.Text = ((int)EngineBrakeBarkFreqSlider.Value).ToString();
+            _plugin.ApplyEngineBrakeSettings();
+            MarkEffectDirty(EffectKind.EngineBrake);
+        }
+
+        private void EngineBrakeRasp_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_suppressEvents || _plugin?.Settings?.EngineBrake == null
+                || EngineBrakeRaspSlider == null) return;
+            _plugin.ActiveEngineBrake.Rasp = (float)EngineBrakeRaspSlider.Value;
+            if (EngineBrakeRaspText != null)
+                EngineBrakeRaspText.Text = EngineBrakeRaspSlider.Value.ToString("F2");
+            _plugin.ApplyEngineBrakeSettings();
+            MarkEffectDirty(EffectKind.EngineBrake);
+        }
+
+        private void EngineBrakeTest_Click(object sender, RoutedEventArgs e)
+            => RunEffectTest(sender, _plugin?.EngineBrake);
 
         private void ImplementThudWaveform_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {

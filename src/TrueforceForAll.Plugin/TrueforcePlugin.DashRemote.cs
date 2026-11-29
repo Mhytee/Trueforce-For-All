@@ -1745,6 +1745,7 @@ namespace TrueforceForAll.Plugin
             new DashFx { Key = "RevLimiter", Max = 2f, Kind = SectionKind.RevLimiter,   GetOn = () => ActiveRevLimiter.Enabled,   SetOn = v => ActiveRevLimiter.Enabled = v,   GetGain = () => ActiveRevLimiter.Gain,   SetGain = v => ActiveRevLimiter.Gain = v },
             new DashFx { Key = "Airborne", Max = 0f,   Kind = SectionKind.Airborne,     GetOn = () => ActiveAirborne.Enabled,     SetOn = v => ActiveAirborne.Enabled = v,     GetGain = null,                          SetGain = null },
             new DashFx { Key = "ImplThud", Max = 3f,   Kind = SectionKind.ImplementThud, GetOn = () => ActiveImplementThud.Enabled, SetOn = v => ActiveImplementThud.Enabled = v, GetGain = () => ActiveImplementThud.Gain, SetGain = v => ActiveImplementThud.Gain = v },
+            new DashFx { Key = "EngBrake", Max = 3f,   Kind = SectionKind.EngineBrake,  GetOn = () => ActiveEngineBrake.Enabled,  SetOn = v => ActiveEngineBrake.Enabled = v,  GetGain = () => ActiveEngineBrake.Gain,  SetGain = v => ActiveEngineBrake.Gain = v },
         };
 
         // ------------------------------------------------------------------
@@ -1759,16 +1760,18 @@ namespace TrueforceForAll.Plugin
 
         // Display order of the dash Effects screen rows; MUST match the
         // djson generator's $effects list (make-tf4all-dash.ps1 screen 3).
-        // ImplThud sits last so the static fallback grid (older plugin, no
-        // slot properties) matches today's 13-row layout with it hidden.
+        // ImplThud and EngBrake sit last so the static fallback grid (older
+        // plugin, no slot properties) matches the 13-row layout with both
+        // hidden. The grid holds 14 slots (2 columns x 7), so no game may
+        // ever pack more than 14 rows.
         private static readonly string[] DashFxDisplayOrder =
             { "Engine", "Bumps", "Traction", "AxleSlip", "Kerb", "Lockup", "Shift",
-              "Abs", "Pit", "Drs", "Collision", "RevLimiter", "Audio", "ImplThud" };
+              "Abs", "Pit", "Drs", "Collision", "RevLimiter", "Audio", "ImplThud", "EngBrake" };
 
         // Per-game availability, mirroring the desktop panel-visibility
         // block in SettingsControl.RefreshFromPlugin; keep the two in sync
         // by hand. No active game = show everything except Implement thud
-        // (FS-only on the desktop too).
+        // (FS and the truck games only, on the desktop too).
         private bool DashFxSupported(string key)
         {
             string g = _activeGame;
@@ -1779,6 +1782,7 @@ namespace TrueforceForAll.Plugin
             // rotation speed, so the voices built on those have no honest input
             // and are hidden rather than shown doing nothing.
             bool ir = IsIRacingReshapeGame(g);
+            bool trucks = IsScsTruckGame(g);
             switch (key)
             {
                 // FS: Axle slip is its one slip voice, its brake model never
@@ -1802,17 +1806,23 @@ namespace TrueforceForAll.Plugin
                 // CAR, so that only proved the MX-5 has no DRS. The handful of
                 // cars that do have it publish it, SimHub maps it, and the row
                 // is correct for them.
+                // The truck games: SimHub's SCS reader marks ABS, pit limiter
+                // and DRS NotAvailable, so all three are dead rows there (and
+                // dropping them keeps a truck grid at 12 of the 14 slots).
                 case "Abs":
                 case "Pit":
                 case "Drs":
-                    return !spring && !forza;
+                    return !spring && !forza && !trucks;
                 // Axle slip needs front/rear grip rollups. Those are reachable
                 // for iRacing only through a bicycle-model estimate, which is not
                 // built yet; showing the row now would promise a dead voice.
                 case "AxleSlip":
                     return !ir;
+                // The truck games feed it too (trailer coupling, lift axles).
                 case "ImplThud":
-                    return spring;
+                    return spring || trucks;
+                case "EngBrake":
+                    return trucks;
                 default:
                     return true;
             }

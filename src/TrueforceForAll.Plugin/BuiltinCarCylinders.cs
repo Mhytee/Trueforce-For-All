@@ -2810,6 +2810,12 @@ namespace TrueforceForAll.Plugin
             // the same real machine, so wrong hits are impossible.
             ["FarmingSimulator25"] = FarmingSimulator,
             ["FarmingSimulator22"] = FarmingSimulator,
+            // SCS truck games, keyed by the SDK truck id the plugin reads from
+            // SimHub's raw sample (TrueforcePlugin.ScsTrucks.cs). Their own class
+            // and file: a static initializer in another file would run in an
+            // undefined order relative to this one.
+            ["ETS2"] = ScsTruckEngines.Ets2,
+            ["ATS"]  = ScsTruckEngines.Ats,
         };
 
         /// <summary>Display-name-only catalogs, consulted by TryGetDisplayName

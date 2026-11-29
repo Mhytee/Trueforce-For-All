@@ -36,6 +36,7 @@ namespace TrueforceForAll.Plugin
         //     values themselves are the only tell. See the class comment.
         private readonly FrozenTelemetryDetector _frozen = new FrozenTelemetryDetector();
         private bool _withheldLogged;
+        private readonly ScsTruckFrameFiller _scs = new ScsTruckFrameFiller();
 
         private void MarkWithheld(string why)
         {
@@ -204,6 +205,15 @@ namespace TrueforceForAll.Plugin
                 RedlineRpmPerGear = redlinePerGear,
             };
             LastRedlineRpm = realRedline;
+
+            // SCS truck games: the engine brake, trailer coupling and lift
+            // axles live only in the raw SDK sample (see ScsTruckTelemetry).
+            if (TrueforcePlugin.IsScsTruckGame(data.GameName))
+            {
+                object raw = null;
+                try { raw = d.GetRawDataObject(); } catch { }
+                if (raw != null) _scs.Fill(raw, ref frame, data.GameName);
+            }
 
             // Flagless pause backstop: a live sim never repeats these floats
             // exactly; a reader with no pause flag replaying one frozen

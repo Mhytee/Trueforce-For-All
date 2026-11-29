@@ -256,7 +256,7 @@ namespace TrueforceForAll.Plugin
                 "EnginePulse","RevLimiter","RoadBumps","TractionLoss",
                 "AxleSlip","KerbThump","LockupJudder",
                 "GearShift","AbsClick","PitLimiter","Drs","Collision",
-                "AudioCapture","Airborne","ImplementThud",
+                "AudioCapture","Airborne","ImplementThud","EngineBrake",
             });
             // CarOverrides on legacy snapshots is a dict, not a flat
             // field; also skip it from the headline overview.
@@ -492,6 +492,7 @@ namespace TrueforceForAll.Plugin
             AddSection(host, ovr, "AudioCapture", Loc.T("Effects_AudioEnabled"));
             AddSection(host, ovr, "Airborne",     Loc.T("Effects_AirborneEnabled"));
             AddSection(host, ovr, "ImplementThud", Loc.T("Effects_ImplementThud"));
+            AddSection(host, ovr, "EngineBrake",  Loc.T("Effects_EngineBrake"));
         }
 
         private void AddBundledEngines(StackPanel host, JArray customs)

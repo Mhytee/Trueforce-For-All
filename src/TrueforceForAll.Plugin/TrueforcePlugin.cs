@@ -272,6 +272,7 @@ namespace TrueforceForAll.Plugin
         // FS linkage clunk on implement lower/raise; inert outside FS
         // (only the FS source sets frame.ImplementWorking).
         public ImplementThudEffect ImplementThud { get; private set; }
+        public EngineBrakeEffect EngineBrake { get; private set; }
         private TelemetryEffect[] _effects;
 
         // Rim rev/shift LEDs over HID++, separate from the Trueforce stream.
@@ -1312,6 +1313,7 @@ namespace TrueforceForAll.Plugin
                     || (Collision     != null && Collision.Enabled)
                     || (RevLimiter    != null && RevLimiter.Enabled)
                     || (ImplementThud != null && ImplementThud.Enabled)
+                    || (EngineBrake   != null && EngineBrake.Enabled)
                     || (_audio        != null && _audio.Enabled);
                 if (!anyEffectOn)
                     return Loc.T("Plugin_EveryEffectChannelDisabled");
@@ -6703,13 +6705,16 @@ namespace TrueforceForAll.Plugin
             // window (SWEEP access code); telemetry never drives it.
             MotorSweep    = new MotorSweepEffect();
             ImplementThud = new ImplementThudEffect();
+            // The bark follows the same engine Engine pulse renders, so a
+            // per-truck engine override changes both voices together.
+            EngineBrake  = new EngineBrakeEffect { LayoutSource = () => EnginePulse?.EffectiveLayout ?? EngineLayout.Auto };
             Airborne     = new AirborneEffect();
             // Airborne is last: it's a coordinator, not a voice, but it still
             // needs OnTelemetry (to read frame.Airborne) and Reset, both of
             // which are fanned out over _effects (OnTelemetry by the engine
             // loop, Reset by the plugin). Its no-op RenderAdd in the mixer
             // costs nothing.
-            _effects = new TelemetryEffect[] { EnginePulse, RoadBumps, TractionLoss, AxleSlip, KerbThump, LockupJudder, GearShift, AbsClick, PitLimiter, Drs, Collision, RevLimiter, MotorSweep, ImplementThud, Airborne };
+            _effects = new TelemetryEffect[] { EnginePulse, RoadBumps, TractionLoss, AxleSlip, KerbThump, LockupJudder, GearShift, AbsClick, PitLimiter, Drs, Collision, RevLimiter, MotorSweep, ImplementThud, EngineBrake, Airborne };
             foreach (var fx in _effects) _mixer.Add(fx);
 
             // Sidechain ducker (Engine assembly): a field per ducked effect,
@@ -6730,6 +6735,7 @@ namespace TrueforceForAll.Plugin
             _ducking.Collision    = Collision;
             _ducking.RevLimiter   = RevLimiter;
             _ducking.ImplementThud = ImplementThud;
+            _ducking.EngineBrake  = EngineBrake;
             _ducking.Airborne     = Airborne;
 
             // The engine tick: effect OnTelemetry at a fixed 500 Hz on
@@ -8523,6 +8529,16 @@ namespace TrueforceForAll.Plugin
                 var arcadeCar = ArcadeCarNow();
                 if (arcadeCar != null) carId = "ID8_" + arcadeCar.Code;
                 else if (IsSimHubPlaceholderCarId(carId)) carId = null;   // no car chosen yet
+            }
+            // Euro Truck Simulator 2 / American Truck Simulator: SimHub's SCS reader reports no
+            // car at all, so this slot held the same per-session "DC__" placeholder. The truck's
+            // own SDK id (stable, never localized) replaces it; see TrueforcePlugin.ScsTrucks.cs.
+            // No truck yet (menus) or an unreadable reader layout means no car, not a placeholder.
+            if (IsScsTruckGame(_activeGame))
+            {
+                string truckId = ReadScsTruckId(data);
+                if (truckId != null) carId = truckId;
+                else if (IsSimHubPlaceholderCarId(carId)) carId = null;
             }
 
             // Runtime alias: a legacy Forza_<n> id arriving from any source
@@ -21456,6 +21472,17 @@ namespace TrueforceForAll.Plugin
             ApplyAudioCaptureSettings(ovr?.AudioCapture ?? Settings.AudioCapture);
             ApplyAirborneSettings();   // global, no per-car override
             ApplyImplementThudSettings();   // global, no per-car override
+            ApplyEngineBrakeSettings();     // global, no per-car override
+        }
+
+        public void ApplyEngineBrakeSettings()
+        {
+            var s = GetActiveCarOverride()?.EngineBrake ?? Settings?.EngineBrake;
+            if (EngineBrake == null || s == null) return;
+            EngineBrake.Enabled  = s.Enabled;
+            EngineBrake.Gain     = SafeMath.SafeFloat(s.Gain, 0.0f, 10.0f, 1.0f);
+            EngineBrake.BarkFreq = SafeMath.SafeFloat(s.BarkFreq, 40.0f, 160.0f, 90.0f);
+            EngineBrake.Rasp     = SafeMath.SafeFloat(s.Rasp, 0.0f, 1.0f, 0.35f);
         }
 
         public void ApplyImplementThudSettings()
@@ -21796,6 +21823,8 @@ namespace TrueforceForAll.Plugin
         // Global-only (SectionHasCarScope excludes it), so the override arm
         // only matters for legacy data; normally this IS Settings.ImplementThud.
         public ImplementThudSettings ActiveImplementThud => GetActiveCarOverride()?.ImplementThud ?? Settings?.ImplementThud;
+        // Global-only like Implement thud; normally this IS Settings.EngineBrake.
+        public EngineBrakeSettings  ActiveEngineBrake => GetActiveCarOverride()?.EngineBrake ?? Settings?.EngineBrake;
 
         // ----- apply settings to live effect -----
         private void ApplyEngineSettings(EnginePulseSettings s)
@@ -22050,6 +22079,8 @@ namespace TrueforceForAll.Plugin
             => new AirborneSettings     { Enabled = s.Enabled, Reduction = s.Reduction, DuckEngine = s.DuckEngine, DuckAudio = s.DuckAudio, DuckRoadBumps = s.DuckRoadBumps, DuckTractionLoss = s.DuckTractionLoss, DuckRevLimiter = s.DuckRevLimiter, DuckGearShift = s.DuckGearShift, DuckAbs = s.DuckAbs, DuckPitLimiter = s.DuckPitLimiter, DuckDrs = s.DuckDrs, DuckCollision = s.DuckCollision };
         private static ImplementThudSettings Clone(ImplementThudSettings s)
             => new ImplementThudSettings { Enabled = s.Enabled, Gain = s.Gain, Freq = s.Freq, RaiseAmp = s.RaiseAmp, HumAmp = s.HumAmp, HumFreq = s.HumFreq, BendDepth = s.BendDepth, SpeedPitch = s.SpeedPitch, HarmonicAmp = s.HarmonicAmp, SpeedVolume = s.SpeedVolume, Waveform = s.Waveform };
+        private static EngineBrakeSettings  Clone(EngineBrakeSettings s)
+            => new EngineBrakeSettings  { Enabled = s.Enabled, Gain = s.Gain, BarkFreq = s.BarkFreq, Rasp = s.Rasp };
 
         // ---------- preset library ----------
 
@@ -24145,6 +24176,7 @@ namespace TrueforceForAll.Plugin
                 AudioCapture = CloneOrNull(o.AudioCapture),
                 Airborne     = o.Airborne     == null ? null : Clone(o.Airborne),
                 ImplementThud = o.ImplementThud == null ? null : Clone(o.ImplementThud),
+                EngineBrake  = o.EngineBrake  == null ? null : Clone(o.EngineBrake),
                 // Community lineage is identity, not tuning. A single section
                 // edit + Save goes through here (SaveSectionToActiveCarOverride),
                 // so dropping these would wipe the downloaded/uploaded lineage on
@@ -25027,6 +25059,7 @@ namespace TrueforceForAll.Plugin
             if (!Eq(live?.RevLimiter   ?? snap?.RevLimiter ?? new RevLimiterSettings(),
                     saved?.RevLimiter  ?? snap?.RevLimiter ?? new RevLimiterSettings())) return true;
             if (!Eq(live?.ImplementThud ?? snap?.ImplementThud, saved?.ImplementThud ?? snap?.ImplementThud)) return true;
+            if (!Eq(live?.EngineBrake  ?? snap?.EngineBrake,  saved?.EngineBrake  ?? snap?.EngineBrake))  return true;
             return false;
         }
 
@@ -27177,6 +27210,8 @@ namespace TrueforceForAll.Plugin
                 telemetryName = _fsPipeSource?.CarDisplayName;
             else if (IsR3EGame(_activeGame))
                 telemetryName = _r3eCarDisplayName;
+            else if (IsScsTruckGame(_activeGame))
+                telemetryName = _scsTruckDisplayName;   // the SDK's brand + name, e.g. "Scania S"
             else if (ActiveGameIsArcade)
             {
                 // The game's own name for the car, read from its data files by the static analysis.
@@ -28042,7 +28077,7 @@ namespace TrueforceForAll.Plugin
                         && ov.AbsClick == null && ov.PitLimiter == null && ov.Drs == null
                         && ov.Collision == null && ov.RevLimiter == null && ov.AxleSlip == null
                         && ov.KerbThump == null && ov.LockupJudder == null && ov.AudioCapture == null
-                        && ov.Airborne == null && ov.ImplementThud == null;
+                        && ov.Airborne == null && ov.ImplementThud == null && ov.EngineBrake == null;
                     if (!othersNull) continue;
                     if (!Eq(ov.EnginePulse, Settings.EnginePulse)) continue;   // user also tuned feel: keep
                     ov.EnginePulse = null;   // same instance as the CarOverrides cache entry
@@ -31202,6 +31237,7 @@ namespace TrueforceForAll.Plugin
                     case SectionKind.Ducking:        return !DuckingEquals(snap);
                     case SectionKind.Airborne:       return !AirborneEquals(snap);
                     case SectionKind.ImplementThud:  return !ImplementThudEquals(snap);
+                    case SectionKind.EngineBrake:    return !EngineBrakeEquals(snap);
                     case SectionKind.SpikeReduction: return !SpikeReductionEquals(snap);
                     case SectionKind.StationarySpring: return !StationarySpringEquals(snap);
                     case SectionKind.Audio:    return !EffectEquals(snap, EffectField.Audio);
@@ -31280,7 +31316,8 @@ namespace TrueforceForAll.Plugin
                 || kind == SectionKind.Ducking
                 || kind == SectionKind.SpikeReduction
                 || kind == SectionKind.StationarySpring
-                || kind == SectionKind.ImplementThud) return false;
+                || kind == SectionKind.ImplementThud
+                || kind == SectionKind.EngineBrake) return false;
             if (string.IsNullOrEmpty(_activeCarId) || Settings.CarOverrides == null) return false;
             if (!Settings.CarOverrides.TryGetValue(_activeCarId, out var liveCo) || liveCo == null) return false;
             switch (kind)
@@ -31333,6 +31370,7 @@ namespace TrueforceForAll.Plugin
                 case SectionKind.RevLimiter: return snap.RevLimiter   != null;
                 case SectionKind.Airborne:   return snap.Airborne     != null;
                 case SectionKind.ImplementThud: return snap.ImplementThud != null;
+                case SectionKind.EngineBrake:   return snap.EngineBrake   != null;
             }
             return true;
         }
@@ -31417,6 +31455,13 @@ namespace TrueforceForAll.Plugin
         {
             if (snap.ImplementThud == null) return true;
             return Eq(Settings.ImplementThud, snap.ImplementThud);
+        }
+
+        // Same "no opinion when omitted" rule as Implement thud.
+        private bool EngineBrakeEquals(GameSettingsSnapshot snap)
+        {
+            if (snap.EngineBrake == null) return true;
+            return Eq(Settings.EngineBrake, snap.EngineBrake);
         }
 
         // Tolerances match the UI's display precision so that two values
@@ -31698,13 +31743,23 @@ namespace TrueforceForAll.Plugin
                 && a.Waveform == b.Waveform;
         }
 
+        private static bool Eq(EngineBrakeSettings a, EngineBrakeSettings b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null) return false;
+            return a.Enabled == b.Enabled
+                && a.Gain == b.Gain
+                && a.BarkFreq == b.BarkFreq
+                && a.Rasp == b.Rasp;
+        }
+
         // ---------- per-section revert (from active preset) ----------
 
         /// <summary>Section identifier used by <see cref="RevertSection"/>.
         /// Mirrors the per-section "Save…" / "Revert" buttons in the UI:
         /// Master and Ducking are global-only; the rest have a per-car
         /// override component that revert respects.</summary>
-        public enum SectionKind { Master, Ducking, Audio, Engine, Bumps, Traction, Shift, Abs, SpikeReduction, PitLimiter, Drs, Collision, RevLimiter, Airborne, StationarySpring, AxleSlip, KerbThump, LockupJudder, ImplementThud }
+        public enum SectionKind { Master, Ducking, Audio, Engine, Bumps, Traction, Shift, Abs, SpikeReduction, PitLimiter, Drs, Collision, RevLimiter, Airborne, StationarySpring, AxleSlip, KerbThump, LockupJudder, ImplementThud, EngineBrake }
 
         /// <summary>Revert one section to the active preset's saved snapshot.
         /// Scope-aware: if the snapshot has a per-car override for the
@@ -31785,6 +31840,12 @@ namespace TrueforceForAll.Plugin
                     // Global section, same shape as Airborne.
                     Settings.ImplementThud = Clone(snap.ImplementThud ?? new ImplementThudSettings());
                     ApplyImplementThudSettings();
+                    return true;
+
+                case SectionKind.EngineBrake:
+                    // Global section, same shape as Implement thud.
+                    Settings.EngineBrake = Clone(snap.EngineBrake ?? new EngineBrakeSettings());
+                    ApplyEngineBrakeSettings();
                     return true;
 
                 case SectionKind.Engine:
@@ -32155,6 +32216,9 @@ namespace TrueforceForAll.Plugin
                     break;
                 case SectionKind.ImplementThud:
                     snap.ImplementThud = Clone(Settings.ImplementThud);
+                    break;
+                case SectionKind.EngineBrake:
+                    snap.EngineBrake = Clone(Settings.EngineBrake);
                     break;
                 case SectionKind.Engine:     snap.EnginePulse  = Clone(Settings.EnginePulse);     break;
                 case SectionKind.Bumps:      snap.RoadBumps    = Clone(Settings.RoadBumps);       break;
@@ -32903,6 +32967,7 @@ namespace TrueforceForAll.Plugin
             if (snap.Airborne     != null) Settings.Airborne     = Clone(snap.Airborne);
             // Implement thud: same null-migration as Airborne.
             if (snap.ImplementThud != null) Settings.ImplementThud = Clone(snap.ImplementThud);
+            if (snap.EngineBrake   != null) Settings.EngineBrake   = Clone(snap.EngineBrake);
             // Per-car overrides are no longer carried by game presets (Model G):
             // they live in <plugin data>/Cars/<carId>.tfcar.json files,
             // independent of the active preset. Switching presets doesn't
@@ -32979,6 +33044,7 @@ namespace TrueforceForAll.Plugin
                 RevLimiter              = Clone(Settings.RevLimiter),
                 Airborne                = Clone(Settings.Airborne),
                 ImplementThud           = Clone(Settings.ImplementThud),
+                EngineBrake             = Clone(Settings.EngineBrake),
                 // Attribution: stamp the persistent author so the Preset
                 // Manager's Source column attributes this row to its
                 // author. Null when SharingAuthor is unset (column reads

@@ -203,7 +203,7 @@ namespace TrueforceForAll.Plugin
             // Per-effect settings blocks (all taste).
             "AudioCapture", "EnginePulse", "RoadBumps", "TractionLoss", "GearShift",
             "AbsClick", "PitLimiter", "Drs", "Collision", "RevLimiter", "Airborne",
-            "AxleSlip", "KerbThump", "LockupJudder", "ImplementThud",
+            "AxleSlip", "KerbThump", "LockupJudder", "ImplementThud", "EngineBrake",
             // Per-game/car data + the custom-engine library (lives in settings, not files).
             // (MenuHaptics and MinForcePercent used to be listed here. They are properties of
             // ArcadeSettings, never of TrueforceSettings, so the names matched nothing and the

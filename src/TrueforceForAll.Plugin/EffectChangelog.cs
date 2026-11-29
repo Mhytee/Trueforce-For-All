@@ -58,7 +58,7 @@ namespace TrueforceForAll.Plugin
             "Audio", "Engine", "Bumps", "Traction", "Shift",
             "Abs", "PitLimiter", "Drs", "Collision", "RevLimiter",
             "Airborne", "AxleSlip", "KerbThump", "LockupJudder",
-            "ImplementThud", "TrueforceEq",
+            "ImplementThud", "TrueforceEq", "EngineBrake",
         };
 
         // Append-only: add new versions at the tail. File order otherwise
@@ -695,6 +695,21 @@ namespace TrueforceForAll.Plugin
                         Group = "Bug fixes",
                         Headline = "No more mid-corner dropouts",
                         Description = "Force feedback no longer cuts out mid-corner when a game's force is clipped, such as Assetto Corsa with its in-game gain above 100%.",
+                    },
+                },
+            },
+            new ChangelogVersion {
+                // Offline-fallback mirror of the v0.5.1 notes' new effect only;
+                // the GitHub release body stays the canonical What's-new.
+                Version = new Version(0, 5, 1),
+                Title = "Euro Truck Simulator 2 and American Truck Simulator",
+                Entries = new List<ChangelogEntry>
+                {
+                    new ChangelogEntry {
+                        Group = "New features",
+                        EffectId = "EngineBrake",
+                        Headline = "Engine brake",
+                        Description = "With the engine brake on and your foot off the throttle, you feel its hard, rattling bark in the wheel, in the rhythm of your engine. It fades out as the revs drop toward idle. Euro Truck Simulator 2 and American Truck Simulator; on by default.",
                     },
                 },
             },

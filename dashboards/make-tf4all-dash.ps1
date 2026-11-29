@@ -3269,7 +3269,8 @@ ToastBar $P | ForEach-Object { $s2.Add($_) }
 # mirrors it via Dash.Fx.<Key>.Slot, the row's packed index (-1 = hidden
 # here). Every row item binds Visible + Left/Top to its slot; an older
 # plugin without the property falls back to the static index, which is
-# the fixed 13-row grid with Implement thud (last, FS-only) hidden.
+# the fixed 13-row grid with the game-specific rows (last: Implement thud,
+# Engine brake) hidden.
 # =====================================================================
 $s3 = [System.Collections.Generic.List[object]]::new()
 $s3.Add((New-Text 'fx-title' 16 14 400 34 22 'EFFECTS' $WHITE 0 $null 'Bold'))
@@ -3288,8 +3289,14 @@ $effects = @(
     @('Collision',  'Collision',     $true),
     @('RevLimiter', 'Redline buzz',  $true),
     @('Audio',      'Audio haptics', $true),
-    @('ImplThud',   'Implement thud', $true)
+    @('ImplThud',   'Implement thud', $true),
+    @('EngBrake',   'Engine brake',  $true)
 )
+# Rows an older plugin cannot pack, hidden in the static fallback: each is
+# game-specific (Implement thud: Farming Simulator and the truck games;
+# Engine brake: the truck games), so showing them unpacked would put dead
+# rows on every other game's grid.
+$fxPackedOnly = @('ImplThud', 'EngBrake')
 # Stamps one row item with its slot bindings. Visible stays a SINGLE
 # expression: Hide-ButtonsUnderOverlay wraps button Visible formulas in
 # "closed && (...)", and a var/if statement inside those parens is a
@@ -3319,9 +3326,9 @@ for ($i = 0; $i -lt $effects.Count; $i++) {
     $open = if ($key -eq 'Audio') { 'DashAudioGainOpen' } else { "DashFx${key}GainOpen" }
     $onProp = $P + '.Fx.' + $key + '.On'
     $slotProp = $P + '.Fx.' + $key + '.Slot'
-    # Static fallback: ImplThud hides (an older plugin cannot pack the
-    # grid, and its FS gating is the whole reason the row exists).
-    $fb = if ($key -eq 'ImplThud') { -1 } else { $i }
+    # Static fallback: the packed-only rows hide (an older plugin cannot
+    # pack the grid, and their per-game gating is why the rows exist).
+    $fb = if ($fxPackedOnly -contains $key) { -1 } else { $i }
     $s3.Add((Add-FxSlotBindings (New-Rect "fx-$key-bg" $x $y 170 50 $TILE @{
         BackgroundColor = BindJS 'BackgroundColor' ('return $prop("' + $onProp + '")?"' + $TILEON + '":"' + $TILE + '"')
     }) $fb 0 $slotProp))
@@ -4631,12 +4638,12 @@ $pvGains = @{
     Pit = '0.300'; Drs = '0.250'; Collision = '0.800'; RevLimiter = '0.650'; Audio = '0.550'
 }
 # Every row item is Visible-bound to its slot now, so the preview must
-# Show each one it wants drawn. ImplThud stays hidden: the preview game
-# is Assetto Corsa and the row is FS-only, so the thumbnail shows the
-# packed 13-row layout a non-FS session actually gets.
+# Show each one it wants drawn. The packed-only rows stay hidden: the
+# preview game is Assetto Corsa and those rows are FS / truck-only, so the
+# thumbnail shows the packed 13-row layout that session actually gets.
 foreach ($e in $effects) {
     $key = $e[0]
-    if ($key -eq 'ImplThud') { continue }
+    if ($fxPackedOnly -contains $key) { continue }
     $ovFx["fx-$key-bg"]      = @{ Show = $true; BackgroundColor = $TILEON }
     $ovFx["fx-$key-t"]       = @{ Show = $true }
     $ovFx["fx-$key-dn-bg"]   = @{ Show = $true }
