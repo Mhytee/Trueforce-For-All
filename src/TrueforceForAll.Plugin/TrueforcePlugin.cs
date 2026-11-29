@@ -1374,22 +1374,44 @@ namespace TrueforceForAll.Plugin
             _trueforceEq.Enabled = s.TrueforceEqEnabled;
         }
 
-        /// <summary>One-time seed of the Flat preset (end cuts parked, six flat
-        /// bells). The list must default EMPTY in TrueforceSettings (SimHub's
+        /// <summary>One-time seed of the default curve, Clean bass (Flat before
+        /// 0.5.1). The list must default EMPTY in TrueforceSettings (SimHub's
         /// loader appends stored arrays onto initialisers), so the factory
         /// content lives here behind a latch, the DashTabOrder pattern. An
-        /// empty list AFTER the latch is the user's own choice and stays empty.</summary>
+        /// empty list AFTER the latch is the user's own choice and stays empty.
+        ///
+        /// Then, once per install, an EQ still exactly as 0.5.0 seeded it
+        /// (on, the Flat curve, tracked as Flat or untracked, no saved presets)
+        /// moves to Clean bass too (owner, 2026-11-29: on and Clean bass by
+        /// default, never touching an EQ the user changed). A fresh seed above
+        /// is already Clean bass, so the check finds nothing to move. Known
+        /// limit: someone who tried Clean bass and picked Flat again looks
+        /// the same as an untouched seed and moves as well.</summary>
         private void SeedTrueforceEqIfNeeded()
         {
             var s = Settings;
-            if (s == null || s.TrueforceEqSeededV1) return;
+            if (s == null) return;
             if (s.TrueforceEqBands == null) s.TrueforceEqBands = new List<EqBand>();
-            if (s.TrueforceEqBands.Count == 0)
+            if (!s.TrueforceEqSeededV1)
             {
-                s.TrueforceEqBands.AddRange(EqCurves.Flat());
-                s.TrueforceEqPresetId = EqPresetIdFlat;
+                if (s.TrueforceEqBands.Count == 0)
+                {
+                    s.TrueforceEqBands.AddRange(EqCurves.CleanBass());
+                    s.TrueforceEqPresetId = EqPresetIdCleanBass;
+                }
+                s.TrueforceEqSeededV1 = true;
             }
-            s.TrueforceEqSeededV1 = true;
+            if (s.TrueforceEqCleanBassDefaultV1) return;
+            s.TrueforceEqCleanBassDefaultV1 = true;
+            bool untouched = s.TrueforceEqEnabled
+                && (s.TrueforceEqUserPresets == null || s.TrueforceEqUserPresets.Count == 0)
+                && (string.IsNullOrEmpty(s.TrueforceEqPresetId) || s.TrueforceEqPresetId == EqPresetIdFlat)
+                && ParametricEq.BandsEqual(s.TrueforceEqBands, EqCurves.Flat());
+            if (!untouched) return;
+            s.TrueforceEqBands.Clear();
+            s.TrueforceEqBands.AddRange(EqCurves.CleanBass());
+            s.TrueforceEqPresetId = EqPresetIdCleanBass;
+            SimHub.Logging.Current.Info("[TF4ALL] Trueforce EQ: untouched Flat curve moved to the new default, Clean bass.");
         }
 
         // Built-in EQ preset ids. Stable: they are persisted in

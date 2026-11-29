@@ -750,11 +750,15 @@ namespace TrueforceForAll.Plugin
         //
         // TrueforceEqBands MUST default EMPTY: SimHub's settings loader appends
         // a stored array onto a non-empty initializer (see DashTabOrder). The
-        // factory eight-band flat layout is seeded once by the plugin behind
-        // TrueforceEqSeededV1 (a latch, Excluded from backup).
+        // factory curve (Clean bass since 0.5.1, Flat before) is seeded once by
+        // the plugin behind TrueforceEqSeededV1 (a latch, Excluded from backup).
         public bool TrueforceEqEnabled { get; set; } = true;
         public List<EqBand> TrueforceEqBands { get; set; } = new List<EqBand>();
         public bool TrueforceEqSeededV1 { get; set; } = false;
+        // One-time latch (0.5.1): an install still on the untouched Flat seed
+        // moves to Clean bass, the new default. Any sign of a user edit (EQ off,
+        // a shaped curve, a saved preset) leaves it alone. Excluded from backup.
+        public bool TrueforceEqCleanBassDefaultV1 { get; set; } = false;
 
         // The EQ preset the curve was last picked or saved from: a built-in id
         // ("builtin:flat", "builtin:cleanbass") or "user:" + a saved preset's

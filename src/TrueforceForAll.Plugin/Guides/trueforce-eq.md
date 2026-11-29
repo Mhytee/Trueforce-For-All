@@ -4,7 +4,7 @@ Some frequencies make a rig rattle, a button buzz or a mount ring, and others yo
 
 On the **Effects** tab, open **Trueforce EQ** under **Master gain**. It shows in both Simple and Advanced.
 
-It is one curve for your wheel and rig rather than part of a preset, so it follows you into every game and car. It shapes only the plugin's vibration; the game's own force feedback is untouched. It starts flat, which changes nothing.
+It is one curve for your wheel and rig rather than part of a preset, so it follows you into every game and car. It shapes only the plugin's vibration; the game's own force feedback is untouched. It starts on **Clean bass** (see Presets below). Pick **Flat** for no change.
 
 ## Taming a rattle
 
@@ -20,7 +20,7 @@ Lifting works the same way, dragging up, for a range your wheel renders faintly.
 
 - **Bell** lifts or cuts around one frequency. Most fixes are a bell.
 - **Low shelf** and **High shelf** lift or lower everything below or above a point.
-- **Low cut** and **High cut** remove everything below or above a point. They sit parked at the edges of the graph and stay off until you drag them in. **Slope** sets how steeply they fall away.
+- **Low cut** and **High cut** remove everything below or above a point. A cut parked at the edge of the graph is off until you drag it in. **Slope** sets how steeply they fall away.
 
 The table under the graph lists every point with its numbers, if you would rather type than drag. Each one can be switched off there without losing its values.
 

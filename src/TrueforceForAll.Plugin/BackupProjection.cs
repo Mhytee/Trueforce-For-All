@@ -325,7 +325,7 @@ namespace TrueforceForAll.Plugin
             "CarPresetOrdinalNamesMigratedV1", "CarPresetOrdinalNamesMigratedV2", "ForzaCarIdsNormalizedV1",
             "CommunityDefaultOnRepitchedV1", "EngineChoiceMovedToCarFactsV1", "EngineOnlyOverridesPrunedV1",
             "MasterModeMigratedV1", "FfbConditionInertiaSpecMigrated", "FfbConditionDefaultsGeneration",
-            "TrueforceEqSeededV1",
+            "TrueforceEqSeededV1", "TrueforceEqCleanBassDefaultV1",
             // (Backend config and the two testing gates moved to MachineLocal: being
             // Excluded kept them out of the cloud envelope but let a file import adopt
             // them wholesale, which is the one path where it matters.)
