@@ -958,6 +958,9 @@ namespace TrueforceForAll.Plugin
                     // It leaves a control on screen that cannot be operated, which
                     // invites the reader to work out why, and the answer is only
                     // that this section does not apply to a cabinet at all.
+                    // The same goes for Telemetry Based FFB and spring mode, where
+                    // nothing passes through and the device's flip is fixed
+                    // (PluginBuildsForce, owner 2026-11-29).
                     if (FfbPassthroughExpanderSection != null)
                         FfbPassthroughExpanderSection.Visibility =
                             _plugin.InvertIsDead

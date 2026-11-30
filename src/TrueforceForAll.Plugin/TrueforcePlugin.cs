@@ -2437,8 +2437,8 @@ namespace TrueforceForAll.Plugin
 
         public void SetFfbInvertSign(bool v)
         {
-            if (_device != null) _device.FfbInvertSign = v;
             if (Settings != null) Settings.FfbInvertSign = v;
+            AssertFfbInvertSign();
         }
 
         public void SetFfbSmoothMs(float v)
@@ -2579,6 +2579,8 @@ namespace TrueforceForAll.Plugin
             // device re-attach must not leave the flag behind. The scale still
             // applies, which is why this is not FfbBypassTapCorrections.
             if (devTf != null) devTf.FfbBypassInvert = _telemetrySource is IArcadeForceSource;
+            // The flip itself, fixed while the plugin builds the force.
+            AssertFfbInvertSign();
             // Farming Simulator arms by GAME, not by bus dynamics: on every
             // wheel we have traced, FS streams no force values at all (G923:
             // parametric springs; G PRO: a constant heartbeat that only
@@ -2603,6 +2605,7 @@ namespace TrueforceForAll.Plugin
                 {
                     _forceMode = ForceModeOff;
                     AssertSpringModeStandDown();
+                    AssertFfbInvertSign();
                     _springArmCandidateSinceTicks = 0;
                     // Anything the tap captured while armed was IGNORED (the
                     // spring path replaces the target), so it must not be
@@ -2647,6 +2650,7 @@ namespace TrueforceForAll.Plugin
             _springRampPrevTicks = 0;
             _forceMode = ForceModeSpring;
             AssertSpringModeStandDown();
+            AssertFfbInvertSign();
             SimHub.Logging.Current.Info(fsGame
                 ? "[TF4ALL] Spring mode armed for Farming Simulator: the plugin's steering model "
                   + "replaces the game's force feedback on every wheel, rendered at the wheel's "
@@ -6426,7 +6430,7 @@ namespace TrueforceForAll.Plugin
                     return finalOut;
                 };
                 _device.FfbScale                 = Settings.FfbScale;
-                _device.FfbInvertSign            = Settings.FfbInvertSign;
+                _device.FfbInvertSign            = EffectiveFfbInvertSign;
                 _device.FfbSmoothTimeConstantMs  = EffectiveSmoothingMs();
                 _device.FfbSpikeTamingEnabled    = Settings.FfbSpikeTamingEnabled;
                 _device.FfbSpikeUseSlewLimiter   = Settings.FfbSpikeUseSlewLimiter;
@@ -8309,6 +8313,7 @@ namespace TrueforceForAll.Plugin
                 if (_forceMode == ForceModeSpring)
                 {
                     _forceMode = ForceModeOff;
+                    AssertFfbInvertSign();
                     _springArmCandidateSinceTicks = 0;
                     // Same stale-capture hygiene as the arming machine's
                     // disarm: pass-through resumes and must find nothing.
@@ -10289,8 +10294,41 @@ namespace TrueforceForAll.Plugin
         /// <summary>True where the Invert control cannot do anything, so a
         /// surface can hide it. On an arcade cabinet the force is authored rather
         /// than tapped and the device skips the inversion, which leaves the
-        /// checkbox showing a state it no longer has any effect on.</summary>
-        public bool InvertIsDead => TapCorrectionsBypassed || ActiveGameIsArcade;
+        /// checkbox showing a state it no longer has any effect on. While the
+        /// plugin builds the force (PluginBuildsForce) the device's flip is
+        /// fixed, so the checkbox does nothing there either.</summary>
+        public bool InvertIsDead => TapCorrectionsBypassed || ActiveGameIsArcade || PluginBuildsForce;
+
+        /// <summary>True while the plugin builds the whole force itself:
+        /// Telemetry Based FFB in Forza (the synthesis) and spring mode
+        /// (Farming Simulator, and the games that only command springs).
+        /// Everything those routes add is written in the game's sign space
+        /// for the device to flip, so the flip is part of the plugin's own
+        /// math there, not a fact about the game. Invert FFB describes which
+        /// way a GAME sends its force, and no game force reaches the wheel on
+        /// these routes (owner, 2026-11-29). The one exception is Forza's
+        /// slip-starved fallback, which passes Forza's own force through;
+        /// Forza sends the common direction, so the fixed flip suits it too.
+        /// Telemetry, 2026-11-29: all 184 Forza installs with Telemetry FFB
+        /// on, and 56 of 57 Farming Simulator installs, had Invert on. The
+        /// one off was a G923 on spring mode, where it turned the plugin's
+        /// spring outward.</summary>
+        public bool PluginBuildsForce => _forceMode == ForceModeModeB || _forceMode == ForceModeSpring;
+
+        /// <summary>The flip the device applies: the user's Invert FFB, or
+        /// always on while the plugin builds the force. Every write of the
+        /// device's FfbInvertSign goes through here, so what reads it back
+        /// (the steering stop, the dash's force readout) sees what the wheel
+        /// gets.</summary>
+        public bool EffectiveFfbInvertSign => PluginBuildsForce || (Settings?.FfbInvertSign ?? true);
+
+        // Asserted wherever _forceMode changes, and on every DataUpdate pass
+        // beside the bypass flags as the device re-attach backstop.
+        private void AssertFfbInvertSign()
+        {
+            var dv = _device;
+            if (dv != null) dv.FfbInvertSign = EffectiveFfbInvertSign;
+        }
 
         // ONE answer for the force path and the FFB tab. They used to ask two
         // different questions (this one, and ActiveSourceSupportsStationarySpring
@@ -10458,6 +10496,9 @@ namespace TrueforceForAll.Plugin
             // 2026-09-13). The per-pass assertion stays as the re-attach backstop.
             var devMode = _device;
             if (devMode != null) devMode.FfbBypassTapCorrections = _forceMode == ForceModeIRacing;
+            // And the flip, for the same window: a synthesis packet must not
+            // leave unflipped because the user's Invert is off.
+            AssertFfbInvertSign();
             // Same window, same fix: leaving spring mode here would otherwise
             // keep the engine's copy of the game's classic spring stood down
             // until the next DataUpdate pass.
@@ -30611,7 +30652,7 @@ namespace TrueforceForAll.Plugin
                 if (_device != null)
                 {
                     _device.FfbScale                = Settings.FfbScale;
-                    _device.FfbInvertSign           = Settings.FfbInvertSign;
+                    _device.FfbInvertSign           = EffectiveFfbInvertSign;
                     _device.FfbSmoothTimeConstantMs = EffectiveSmoothingMs();
                     _device.FfbSpikeTamingEnabled   = Settings.FfbSpikeTamingEnabled;
                     _device.FfbSpikeUseSlewLimiter  = Settings.FfbSpikeUseSlewLimiter;
@@ -31691,7 +31732,7 @@ namespace TrueforceForAll.Plugin
                     if (_device != null)
                     {
                         _device.FfbScale                = Settings.FfbScale;
-                        _device.FfbInvertSign           = Settings.FfbInvertSign;
+                        _device.FfbInvertSign           = EffectiveFfbInvertSign;
                         _device.FfbSmoothTimeConstantMs = EffectiveSmoothingMs();
                     }
                     return true;
@@ -32875,7 +32916,7 @@ namespace TrueforceForAll.Plugin
             if (_device != null)
             {
                 _device.FfbScale                = Settings.FfbScale;
-                _device.FfbInvertSign           = Settings.FfbInvertSign;
+                _device.FfbInvertSign           = EffectiveFfbInvertSign;
                 _device.FfbSmoothTimeConstantMs = EffectiveSmoothingMs();
                 _device.FfbSpikeTamingEnabled   = Settings.FfbSpikeTamingEnabled;
                 _device.FfbSpikeUseSlewLimiter  = Settings.FfbSpikeUseSlewLimiter;
