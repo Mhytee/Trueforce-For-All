@@ -1,24 +1,33 @@
-// Simple mode on the Effects and Telemetry FFB tabs: one setting, shown as a
-// switch at the top of each tab, that hides the fine tuning and leaves the
-// controls most people change. On the Effects tab that is each effect's
-// on/off, gain and frequency (waveforms, pulse rates, envelopes and the
-// ducking coordinators hide). On the FFB tab it is each feature's on/off, the
-// force-direction flips, and the sliders people measurably use (see below).
+// Simple mode on the Effects, Telemetry FFB and LIGHTSYNC & OLED tabs: one
+// setting, shown as a switch at the top of each tab, that hides the fine
+// tuning and leaves the controls most people change. On the Effects tab that
+// is each effect's on/off, gain and frequency (waveforms, pulse rates,
+// envelopes and the ducking coordinators hide). On the FFB tab it is each
+// feature's on/off, the force-direction flips, and the sliders people
+// measurably use (see below); Farming Simulator's Implement drag and Cornering
+// weight checkboxes hide too, since nobody turns them off (owner, 2026-11-29).
+// For the lights and the screen it is brightness, the on/off switches, the
+// pattern, matching the car, and what the screen shows in which units (owner,
+// 2026-11-29). The lights and screen blocks carry their tags with them when
+// ApplyLightsyncTabVisibility moves them between that tab and the FFB tab.
 // Settings, Presets and the other tabs
 // are not affected (owner, 2026-11-07). It hides fields and nothing else: a
 // hidden setting keeps its value and keeps applying, so switching modes never
 // changes how the wheel feels. That is deliberate: tune in Advanced, switch
 // back, and the tuning stays.
 //
-// What hides is marked in the XAML, not listed here: any element on either
-// tab with Tag="Advanced" collapses in Simple mode. Nothing else may set a
+// What hides is marked in the XAML, not listed here: any element on these
+// tabs with Tag="Advanced" collapses in Simple mode. Nothing else may set a
 // tagged element's Visibility. A row that other code also shows and hides (the
 // per-game panels, the Noise-only filter rows, the spike reduction method
 // rows) sits INSIDE a tagged wrapper, so the two gates stay independent and
 // neither undoes the other.
 //
-// On the FFB tab Simple also folds each row's help paragraph into the row's
-// tooltip (owner, 2026-11-29): the paragraphs were most of the tab's height.
+// On the FFB and LIGHTSYNC tabs Simple also folds each row's help paragraph
+// into the row's tooltip (owner, 2026-11-29): the paragraphs were most of the
+// FFB tab's height, and the lights read the same on either tab. LIGHTSYNC's
+// editors, such as the pattern editor, keep theirs: those are instructions
+// for the editor below, not help for the row above.
 // Nothing is lost, the same words show on hover. Found by shape, not listed:
 // an unnamed HelpText TextBlock with a bound Text (or an unnamed panel holding
 // only one, for the paragraphs code shows and hides) right after a Grid,
@@ -65,7 +74,11 @@ namespace TrueforceForAll.Plugin
             {
                 _advancedElements = new List<FrameworkElement>();
                 if (EffectsTab != null) CollectAdvanced(EffectsTab, _advancedElements);
+                // The lights and screen blocks sit on exactly one of these two
+                // at a time, so walking both finds them once wherever they are,
+                // and the list keeps them after a later move.
                 if (TelemetryFfbTab != null) CollectAdvanced(TelemetryFfbTab, _advancedElements);
+                if (LightsyncTab != null) CollectAdvanced(LightsyncTab, _advancedElements);
             }
             var vis = simple ? Visibility.Collapsed : Visibility.Visible;
             foreach (var fe in _advancedElements) fe.Visibility = vis;
@@ -75,7 +88,9 @@ namespace TrueforceForAll.Plugin
                 _helpFolds = new List<HelpFold>();
                 var helpStyle = TryFindResource("HelpText") as Style;
                 if (TelemetryFfbTab != null && helpStyle != null)
-                    CollectHelpFolds(TelemetryFfbTab, helpStyle, _helpFolds);
+                    CollectHelpFolds(TelemetryFfbTab, helpStyle, _helpFolds, null);
+                if (LightsyncTab != null && helpStyle != null)
+                    CollectHelpFolds(LightsyncTab, helpStyle, _helpFolds, LightsyncEditors());
             }
             foreach (var f in _helpFolds) f.Apply(simple);
 
@@ -87,6 +102,8 @@ namespace TrueforceForAll.Plugin
                 if (EffectsModeAdvancedButton != null) EffectsModeAdvancedButton.IsChecked = !simple;
                 if (FfbModeSimpleButton != null) FfbModeSimpleButton.IsChecked = simple;
                 if (FfbModeAdvancedButton != null) FfbModeAdvancedButton.IsChecked = !simple;
+                if (LightsyncModeSimpleButton != null) LightsyncModeSimpleButton.IsChecked = simple;
+                if (LightsyncModeAdvancedButton != null) LightsyncModeAdvancedButton.IsChecked = !simple;
             }
             finally { _suppressEvents = prev; }
             _simpleModeShown = simple;
@@ -117,9 +134,24 @@ namespace TrueforceForAll.Plugin
             }
         }
 
-        // ---- help paragraphs into tooltips (FFB tab, Simple only) ----
+        // ---- help paragraphs into tooltips (FFB and LIGHTSYNC tabs, Simple only) ----
 
-        private static void CollectHelpFolds(DependencyObject node, Style helpStyle, List<HelpFold> into)
+        // The LIGHTSYNC tab's editors are its top-level expanders (the pattern
+        // editor and the like), all but the one that holds the screen block.
+        // Their paragraphs tell you how to use the editor below them, so none
+        // of them folds. Color Trim is one too, and Advanced besides.
+        private HashSet<DependencyObject> LightsyncEditors()
+        {
+            var editors = new HashSet<DependencyObject>();
+            if ((LightsyncTab?.Content as ScrollViewer)?.Content is Panel root)
+                foreach (UIElement c in root.Children)
+                    if (c is Expander x && !ReferenceEquals(x, LightsyncScreenExpander)) editors.Add(x);
+            return editors;
+        }
+
+        // skip: sections left out whole (null for none), with everything in them.
+        private static void CollectHelpFolds(DependencyObject node, Style helpStyle, List<HelpFold> into,
+                                             HashSet<DependencyObject> skip)
         {
             if (node is Panel panel)
             {
@@ -128,7 +160,7 @@ namespace TrueforceForAll.Plugin
                 foreach (UIElement child in panel.Children)
                 {
                     var fe = child as FrameworkElement;
-                    if (fe == null) { row = null; open = null; continue; }
+                    if (fe == null || (skip != null && skip.Contains(fe))) { row = null; open = null; continue; }
                     // Hidden in Simple: step over it, so a paragraph after a
                     // hidden row still finds the visible row above that.
                     if ((fe.Tag as string) == AdvancedTag) continue;
@@ -153,7 +185,7 @@ namespace TrueforceForAll.Plugin
                     }
                     open = null;
                     row = (fe is Grid || fe is CheckBox || fe is Button) ? fe : null;
-                    CollectHelpFolds(fe, helpStyle, into);
+                    CollectHelpFolds(fe, helpStyle, into, skip);
                 }
                 return;
             }
@@ -161,7 +193,8 @@ namespace TrueforceForAll.Plugin
             {
                 if (!(child is DependencyObject d)) continue;
                 if (d is FrameworkElement fe && (fe.Tag as string) == AdvancedTag) continue;
-                CollectHelpFolds(d, helpStyle, into);
+                if (skip != null && skip.Contains(d)) continue;
+                CollectHelpFolds(d, helpStyle, into, skip);
             }
         }
 
@@ -305,14 +338,27 @@ namespace TrueforceForAll.Plugin
                 => throw new NotSupportedException();
         }
 
-        // Shared by both tabs' switches; ApplySimpleMode then sets the other
-        // pair to match.
+        // Shared by all three tabs' switches; ApplySimpleMode then sets the
+        // other pairs to match.
         private void EffectsMode_Checked(object sender, RoutedEventArgs e)
         {
             if (_suppressEvents || _plugin?.Settings == null) return;
-            bool simple = sender == EffectsModeSimpleButton || sender == FfbModeSimpleButton;
+            bool simple = sender == EffectsModeSimpleButton || sender == FfbModeSimpleButton
+                       || sender == LightsyncModeSimpleButton;
             if (_plugin.Settings.SimpleMode == simple) return;
             _plugin.Settings.SimpleMode = simple;
+            ApplySimpleMode();
+            SchedulePersistDebounced();
+        }
+
+        /// <summary>For a link that lands on an Advanced section (a guide's
+        /// Color Trim link): switch to Advanced, so the link reaches something.
+        /// The switch at the top of the tab shows the change, and one click
+        /// puts Simple back.</summary>
+        private void ShowAdvancedMode()
+        {
+            if (_plugin?.Settings == null || !_plugin.Settings.SimpleMode) return;
+            _plugin.Settings.SimpleMode = false;
             ApplySimpleMode();
             SchedulePersistDebounced();
         }

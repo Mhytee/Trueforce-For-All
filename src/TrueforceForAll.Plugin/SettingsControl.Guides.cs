@@ -74,6 +74,9 @@ namespace TrueforceForAll.Plugin
                     // A section rather than a tab: LIGHTSYNC forward, the Color
                     // Trim expander open, and the scroll deferred until the tab
                     // has laid out (the JumpToForzaTelemetrySetup pattern).
+                    // Color Trim is Advanced, so a link from Simple switches
+                    // modes on the way, or it would land on nothing.
+                    ShowAdvancedMode();
                     SelectTab(LightsyncTab);
                     if (LedTrimExpander != null)
                     {

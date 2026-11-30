@@ -904,16 +904,16 @@ namespace TrueforceForAll.Plugin
                     // is set with IRacingTuningPanel above rather than here.
                     if (R3EAutoStrengthRow   != null) R3EAutoStrengthRow.Visibility   = r3eAutoVis;
                     if (R3EAutoStrengthHelp  != null) R3EAutoStrengthHelp.Visibility  = r3eAutoVis;
-                    // Advanced lives outside that panel now, so Damping and
+                    // Feel lives outside that panel now, so Damping and
                     // Smoothing can sit above it while staying visible in every
-                    // game. Its contents are still iRacing-only, so it follows
-                    // the same flag by hand.
+                    // game. It is still iRacing-only, so it follows the same
+                    // flag by hand.
                     // Its Feel combo (Filled, Detailed, predicted) rides iRacing's
                     // six force samples per update; the shared-memory handovers
                     // carry one value per update, so only Plain ever runs there
                     // and the combo would be three dead choices (owner, 2026-09-20).
-                    if (IRacingAdvancedExpander != null)
-                        IRacingAdvancedExpander.Visibility = (showTuning && reshapeGame && !smHere)
+                    if (IRacingFeelPanel != null)
+                        IRacingFeelPanel.Visibility = (showTuning && reshapeGame && !smHere)
                             ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
                     // The tapped-path corrections are switched off under the

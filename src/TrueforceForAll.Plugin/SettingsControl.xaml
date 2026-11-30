@@ -3398,12 +3398,15 @@
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowHardTheGround}"/>
                 </StackPanel><!-- follows Terrain feel -->
 
+                <!-- Implement drag and Cornering weight are Advanced, checkboxes
+                     and sliders (owner, 2026-11-29). Both ship on, and of 56
+                     Farming Simulator installs 1 turned drag off and none turned
+                     weight off; Drag amount, Engine strain and Weight amount were
+                     changed by 3, 3 and 2 (telemetry, 2026-11-29). -->
+                <StackPanel Tag="Advanced">
                 <CheckBox x:Name="SpringDragCheck" Content="{loc:T TelemetryFfb_SpringDrag}"
                           Margin="0,4,0,2" Checked="SpringDrag_Changed" Unchecked="SpringDrag_Changed"
                           ToolTip="{loc:T TelemetryFfb_SpringDrag_Tip}"/>
-                <!-- Drag amount and Engine strain are Advanced: 3 of 56 Farming
-                     Simulator installs change each (telemetry, 2026-11-29). -->
-                <StackPanel Tag="Advanced">
                 <StackPanel Visibility="{Binding IsChecked, ElementName=SpringDragCheck, Converter={StaticResource BoolToVis}}">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
@@ -3422,13 +3425,10 @@
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowMuchOfThatWeight}"/>
                 </StackPanel><!-- follows Drag -->
-                </StackPanel><!-- Advanced: Drag amount, Engine strain -->
 
                 <CheckBox x:Name="SpringWeightCheck" Content="{loc:T TelemetryFfb_SpringWeight}"
                           Margin="0,4,0,2" Checked="SpringWeight_Changed" Unchecked="SpringWeight_Changed"
                           ToolTip="{loc:T TelemetryFfb_SpringWeight_Tip}"/>
-                <!-- Weight amount is Advanced: 2 of 56 change it. -->
-                <StackPanel Tag="Advanced">
                 <StackPanel Visibility="{Binding IsChecked, ElementName=SpringWeightCheck, Converter={StaticResource BoolToVis}}">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
@@ -3439,7 +3439,7 @@
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8" Text="{loc:T TelemetryFfb_SpringTerrainHowMuchCorneringLoad}"/>
                 </StackPanel><!-- follows Weight -->
-                </StackPanel><!-- Advanced: Weight amount -->
+                </StackPanel><!-- Advanced: Implement drag, Cornering weight -->
             </StackPanel>
 
             <StackPanel x:Name="ModeBForzaTuningPanel2">
@@ -3565,7 +3565,10 @@
 
             <Expander IsExpanded="False" Margin="0,0,0,4">
                 <Expander.Header>
-                    <TextBlock Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2Advanced}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <!-- Named for what is in it (owner, 2026-11-29): this whole
+                         block is Advanced already, so "Advanced" here read as a
+                         second level of it. -->
+                    <TextBlock Text="{loc:T TelemetryFfb_ModeBForzaTuningPanel2ForceShaping}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </Expander.Header>
                 <StackPanel Margin="0,8,0,0">
                     <TextBlock Style="{StaticResource HelpText}" Margin="0,0,0,8"
@@ -3866,13 +3869,12 @@
                      needs Strength day to day and Auto once per car, and burying
                      the rest is the difference between a tab someone can use and
                      one they scroll past. Simple hides it through the tagged
-                     wrapper, so its own code-driven Visibility stays separate. -->
+                     wrapper, so its own code-driven Visibility stays separate.
+                     Out of its "Advanced" expander since 2026-11-29 (owner): a
+                     second Advanced inside Advanced mode read wrong, and Simple
+                     already hides it. -->
                 <StackPanel Tag="Advanced">
-                <Expander x:Name="IRacingAdvancedExpander" IsExpanded="False" Margin="0,12,0,4" Visibility="Collapsed">
-                        <Expander.Header>
-                            <TextBlock Text="{loc:T TelemetryFfb_IRacingAdvanced}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        </Expander.Header>
-                        <StackPanel Margin="0,8,0,0">
+                <StackPanel x:Name="IRacingFeelPanel" Margin="0,12,0,4" Visibility="Collapsed">
                     <!-- The section reads top-down: the situation, then the choice
                          that follows from it, then the choices that only exist
                          inside that one. The 360 Hz checkbox used to sit LAST,
@@ -3902,9 +3904,8 @@
                          so it belongs in Smooth's sentence rather than in a knob.
                          IRacingPredictGain survives as a file-level escape hatch. -->
                     <TextBlock x:Name="IRacingFeelHelp" Style="{StaticResource HelpText}" Margin="140,0,0,8" Text=""/>
-                        </StackPanel>
-                    </Expander>
-                </StackPanel><!-- Advanced: iRacing Advanced -->
+                </StackPanel><!-- IRacingFeelPanel -->
+                </StackPanel><!-- Advanced: iRacing Feel -->
 
             <!-- WheelLightsBlock is ONE movable unit, and it is deliberately the
                  LAST child of ModeBSupportedPanel so both directions of the move
@@ -3965,6 +3966,9 @@
                  the slider edits that game's own value. The car line under the
                  help says where this car's lights fill, or that the car brings
                  its own published timing and the slider does not reach it. -->
+            <!-- Advanced, all four rows (owner, 2026-11-29): the start ships
+                 where the lights always started, and moving it is fine tuning. -->
+            <StackPanel Tag="Advanced">
             <Grid x:Name="RevLightStartRow" Margin="22,0,0,2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/>
@@ -3984,6 +3988,7 @@
             <CheckBox x:Name="RevLightStartPerGameCheck" Margin="22,4,0,12" Visibility="Collapsed"
                       Checked="RevLightStartPerGame_Changed" Unchecked="RevLightStartPerGame_Changed"
                       ToolTip="{loc:T TelemetryFfb_RevLightStartPerGame_Tip}"/>
+            </StackPanel><!-- Advanced: Lights start at -->
 
             <!-- Hidden on wheels whose strip has a fixed look (G923): a
                  pattern picker there reads as a feature the owner is
@@ -4010,6 +4015,13 @@
                  decision covering both halves, and a second control here would
                  split it in two. Sits where the pattern row above hides itself,
                  so the space that row leaves is the space this fills. -->
+            <!-- Advanced, from here to the pickers' color note (owner,
+                 2026-11-29): the car's own fill timing on a fixed strip, and what
+                 the strip does when the revs are not driving it. Changed by 4% of
+                 G923s, 8% (idle) and 5.5% (no revs) of installs, and Sweep time,
+                 which shows only under a picker set to Sweep, by 3% (telemetry,
+                 2026-11-29). -->
+            <StackPanel Tag="Advanced">
             <StackPanel x:Name="LovelyFillBlock" Visibility="Collapsed" Margin="0,0,0,12">
                 <CheckBox x:Name="LovelyFillCheck" Content="{loc:T TelemetryFfb_LovelyFill}"
                           Margin="0,0,0,2" Checked="LovelyFill_Changed" Unchecked="LovelyFill_Changed"
@@ -4067,6 +4079,7 @@
 
             <TextBlock Style="{StaticResource HelpText}" Margin="170,0,0,12" TextWrapping="Wrap"
                        Text="{loc:T TelemetryFfb_WheelLightsBlockColorsComeFromThe}"/>
+            </StackPanel><!-- Advanced: car fill timing, idle and no-revs lights -->
 
             <!-- Parked here as a starting home; RefreshAmbientLedRows moves each
                  into the host for the picker that wants it, or leaves it hidden
@@ -4134,6 +4147,9 @@
             <TextBlock x:Name="OledNoScreenText" Visibility="Collapsed"
                        Style="{StaticResource HelpText}" Margin="22,0,0,6" TextWrapping="Wrap"
                        Text="{loc:T TelemetryFfb_OledNoScreen}"/>
+            <!-- Advanced (owner, 2026-11-29): all ship on, and 2 to 3% of
+                 installs with a screen changed any of them (telemetry). -->
+            <StackPanel Tag="Advanced">
             <StackPanel Orientation="Horizontal" Margin="22,0,0,6">
                 <CheckBox x:Name="OledShiftFlashCheck" Content="{loc:T TelemetryFfb_OledShiftFlash}"
                           VerticalAlignment="Center"
@@ -4162,6 +4178,7 @@
                          IsEnabled="{Binding IsChecked, ElementName=OledGreetingCheck}"
                          ToolTip="{loc:T TelemetryFfb_OledGreetingText_Tip}"/>
             </StackPanel>
+            </StackPanel><!-- Advanced: shift flash, lap result, greeting -->
 
             <!-- The custom screen editor. Only visible for "Build my own"; the
                  wheel's firmware fixes the size and position of every slot, so
@@ -4344,6 +4361,22 @@
             <sh:SHTabItem x:Name="LightsyncTab" Header="{loc:T Lightsync_LightsyncTab_Header}" Visibility="Collapsed">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14,12,14,14">
+                        <!-- The same Simple / Advanced switch as the Effects and
+                             FFB tabs', writing the same one setting
+                             (SettingsControl.SimpleMode.cs). Its own GroupName, for
+                             the reason given at the FFB tab's. Simple keeps the
+                             on/off switches, the pattern, the car matching and what
+                             the screen shows; Tag="Advanced" marks the rest, here
+                             and in the lights and screen blocks wherever they sit. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <RadioButton x:Name="LightsyncModeSimpleButton" Content="{loc:T Effects_ModeSimple}" GroupName="LightsyncMode"
+                                         Style="{StaticResource SegmentButton}" Checked="EffectsMode_Checked"
+                                         ToolTip="{loc:T Lightsync_ModeSimple_Tip}"/>
+                            <RadioButton x:Name="LightsyncModeAdvancedButton" Content="{loc:T Effects_ModeAdvanced}" GroupName="LightsyncMode"
+                                         Style="{StaticResource SegmentButton}" Checked="EffectsMode_Checked"
+                                         ToolTip="{loc:T Lightsync_ModeAdvanced_Tip}"/>
+                        </StackPanel>
+
                         <!-- One-time hint about the cycle binding. The library's whole
                              promise is more patterns than the wheel's five slots, and
                              the only way to STEP through them while driving is a bound
@@ -4405,11 +4438,15 @@
                         <!-- Sits with the other per-car lighting behaviour rather than
                              beside the pattern list, because it is about what happens
                              when you PICK a pattern, not about the library itself. -->
+                        <!-- Advanced (owner, 2026-11-29): 8% of installs turned it
+                             on (telemetry). -->
+                        <StackPanel Tag="Advanced">
                         <CheckBox x:Name="AlwaysRememberPatternCheck" Content="{loc:T Lightsync_AlwaysRememberPattern}"
                                   Margin="0,0,0,2" Checked="AlwaysRememberPattern_Changed" Unchecked="AlwaysRememberPattern_Changed"
                                   ToolTip="{loc:T Lightsync_AlwaysRememberPattern_Tip}"/>
                         <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,10" TextWrapping="Wrap"
                                    Text="{loc:T Lightsync_PickAPatternWhile}"/>
+                        </StackPanel><!-- Advanced: Remember my pick -->
                         <CheckBox x:Name="LovelyCarDataCheck" Content="{loc:T Lightsync_LovelyCarData}"
                                   Margin="0,0,0,2" Checked="LovelyCarData_Changed" Unchecked="LovelyCarData_Changed"
                                   ToolTip="{loc:T Lightsync_LovelyCarData_Tip}"/>
@@ -4513,7 +4550,8 @@
                                               ToolTip="{loc:T Lightsync_PatternDirection_Tip}"/>
                                 </Grid>
 
-                                <CheckBox x:Name="PatternApplyTrimBox" Margin="0,0,0,6"
+                                <!-- Advanced, with the Color Trim it switches. -->
+                                <CheckBox x:Name="PatternApplyTrimBox" Margin="0,0,0,6" Tag="Advanced"
                                           Content="{loc:T Lightsync_PatternApplyTrim}"
                                           Checked="PatternApplyTrim_Changed" Unchecked="PatternApplyTrim_Changed"
                                           ToolTip="{loc:T Lightsync_PatternApplyTrim_Tip}"/>
@@ -4601,7 +4639,11 @@
                                      that meaning. Red is the weak die on the wheels
                                      we have measured, so it stays at 100 and the
                                      other two come down to meet it. -->
-                        <Expander x:Name="LedTrimExpander" IsExpanded="False" Margin="0,10,0,0">
+                        <!-- Advanced (owner, 2026-11-29): it ships tuned, and about
+                             3 of 945 installs moved it (telemetry). The guides'
+                             Color Trim link switches to Advanced to reach it
+                             (GoToPanelTab). -->
+                        <Expander x:Name="LedTrimExpander" IsExpanded="False" Margin="0,10,0,0" Tag="Advanced">
                             <Expander.Header>
                                 <TextBlock Text="{loc:T Lightsync_LedTrimColorTrim}" Style="{StaticResource SectionHeaderText}" VerticalAlignment="Center"/>
                             </Expander.Header>
