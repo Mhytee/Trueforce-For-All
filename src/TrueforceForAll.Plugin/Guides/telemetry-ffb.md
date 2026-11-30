@@ -16,4 +16,4 @@ Set that game's own force feedback and vibration to **0**, so the plugin is the 
 
 ## Simple and Advanced
 
-The plugin's **Simple** and **Advanced** switch ([how it works](guide:tuning-effects)) applies here too. Simple shows the settings most people change in your game and moves each setting's explanation into its tooltip. In either mode, a slider that tunes one feature appears once that feature is on.
+The plugin's **Simple** and **Advanced** switch ([how it works](guide:tuning-effects)) applies here too. Simple shows the settings most people change in your game. In either mode, each setting's explanation is in its tooltip, and a slider that tunes one feature appears once that feature is on.

@@ -23,19 +23,20 @@
 // rows) sits INSIDE a tagged wrapper, so the two gates stay independent and
 // neither undoes the other.
 //
-// On the FFB and LIGHTSYNC tabs Simple also folds each row's help paragraph
-// into the row's tooltip (owner, 2026-11-29): the paragraphs were most of the
-// FFB tab's height, and the lights read the same on either tab. LIGHTSYNC's
-// editors, such as the pattern editor, keep theirs: those are instructions
-// for the editor below, not help for the row above.
+// On the FFB and LIGHTSYNC tabs each row's help paragraph lives in the row's
+// tooltip, in both modes (owner, 2026-11-29): the paragraphs were most of the
+// FFB tab's height, and a paragraph in Advanced but a tooltip in Simple read
+// as two designs. That is separate from Simple mode and never changes with
+// it. LIGHTSYNC's editors, such as the pattern editor, keep theirs: those
+// are instructions for the editor below, not help for the row above.
 // Nothing is lost, the same words show on hover. Found by shape, not listed:
 // an unnamed HelpText TextBlock with a bound Text (or an unnamed panel holding
 // only one, for the paragraphs code shows and hides) right after a Grid,
 // CheckBox or Button row, plus any such paragraph straight after it. Named
-// lines in between (a clip warning, a status readout) are stepped over. A
-// paragraph with
-// no row above it (a section intro, a game note) stays, as does one built
-// from inlines, which may hold a link a tooltip cannot click.
+// lines in between (a clip warning, a status readout) are stepped over, and
+// so is a row code shows only some of the time (FoldSeeThrough). A paragraph
+// with no row above it (a section intro, a game note) stays, as does one
+// built from inlines, which may hold a link a tooltip cannot click.
 //
 // Which rows Simple keeps on the FFB tab follows measured use (telemetry,
 // 2026-11-29): a control stays if roughly one in seven of that game's users
@@ -63,8 +64,8 @@ namespace TrueforceForAll.Plugin
         // The mode last applied, so the RefreshFromPlugin timer only touches
         // the tree when the setting moved (a backup import, say).
         private bool? _simpleModeShown;
-        // FFB-tab help paragraphs folded into tooltips in Simple. Collected
-        // once, like the tagged set.
+        // Help paragraphs folded into tooltips: collected and folded once, in
+        // either mode.
         private List<HelpFold> _helpFolds;
 
         private void ApplySimpleMode()
@@ -83,16 +84,7 @@ namespace TrueforceForAll.Plugin
             var vis = simple ? Visibility.Collapsed : Visibility.Visible;
             foreach (var fe in _advancedElements) fe.Visibility = vis;
 
-            if (_helpFolds == null)
-            {
-                _helpFolds = new List<HelpFold>();
-                var helpStyle = TryFindResource("HelpText") as Style;
-                if (TelemetryFfbTab != null && helpStyle != null)
-                    CollectHelpFolds(TelemetryFfbTab, helpStyle, _helpFolds, null);
-                if (LightsyncTab != null && helpStyle != null)
-                    CollectHelpFolds(LightsyncTab, helpStyle, _helpFolds, LightsyncEditors());
-            }
-            foreach (var f in _helpFolds) f.Apply(simple);
+            EnsureHelpFolds();
 
             var prev = _suppressEvents;
             _suppressEvents = true;
@@ -134,7 +126,35 @@ namespace TrueforceForAll.Plugin
             }
         }
 
-        // ---- help paragraphs into tooltips (FFB and LIGHTSYNC tabs, Simple only) ----
+        // ---- help paragraphs into tooltips (FFB and LIGHTSYNC tabs, both modes) ----
+
+        // Runs from the first ApplySimpleMode, which the panel makes as it
+        // loads; after that it is done. The tooltips are bindings, so a
+        // language change still reaches them.
+        private void EnsureHelpFolds()
+        {
+            if (_helpFolds != null) return;
+            _helpFolds = new List<HelpFold>();
+            var helpStyle = TryFindResource("HelpText") as Style;
+            if (helpStyle == null) return;
+            var seeThrough = FoldSeeThrough();
+            if (TelemetryFfbTab != null)
+                CollectHelpFolds(TelemetryFfbTab, helpStyle, _helpFolds, null, seeThrough);
+            if (LightsyncTab != null)
+                CollectHelpFolds(LightsyncTab, helpStyle, _helpFolds, LightsyncEditors(), seeThrough);
+            foreach (var f in _helpFolds) f.Fold();
+        }
+
+        // Rows that code shows only some of the time and that sit between a
+        // row and its help, so the help belongs to the row above them. The
+        // Lights start at slider's "Only for" a game box hides while no game
+        // is known, and would otherwise take the slider's help with it.
+        private HashSet<DependencyObject> FoldSeeThrough()
+        {
+            var set = new HashSet<DependencyObject>();
+            if (RevLightStartPerGameCheck != null) set.Add(RevLightStartPerGameCheck);
+            return set;
+        }
 
         // The LIGHTSYNC tab's editors are its top-level expanders (the pattern
         // editor and the like), all but the one that holds the screen block.
@@ -150,8 +170,11 @@ namespace TrueforceForAll.Plugin
         }
 
         // skip: sections left out whole (null for none), with everything in them.
+        // seeThrough: rows passed over as if absent (FoldSeeThrough).
+        // Advanced rows fold like any other: their help hides with them in
+        // Simple, and both modes fold the same way.
         private static void CollectHelpFolds(DependencyObject node, Style helpStyle, List<HelpFold> into,
-                                             HashSet<DependencyObject> skip)
+                                             HashSet<DependencyObject> skip, HashSet<DependencyObject> seeThrough)
         {
             if (node is Panel panel)
             {
@@ -161,9 +184,7 @@ namespace TrueforceForAll.Plugin
                 {
                     var fe = child as FrameworkElement;
                     if (fe == null || (skip != null && skip.Contains(fe))) { row = null; open = null; continue; }
-                    // Hidden in Simple: step over it, so a paragraph after a
-                    // hidden row still finds the visible row above that.
-                    if ((fe.Tag as string) == AdvancedTag) continue;
+                    if (seeThrough != null && seeThrough.Contains(fe)) continue;
 
                     var help = AsHelpParagraph(fe, helpStyle);
                     // A named line that is not a foldable paragraph (a clip
@@ -185,23 +206,23 @@ namespace TrueforceForAll.Plugin
                     }
                     open = null;
                     row = (fe is Grid || fe is CheckBox || fe is Button) ? fe : null;
-                    CollectHelpFolds(fe, helpStyle, into, skip);
+                    CollectHelpFolds(fe, helpStyle, into, skip, seeThrough);
                 }
                 return;
             }
             foreach (var child in LogicalTreeHelper.GetChildren(node))
             {
                 if (!(child is DependencyObject d)) continue;
-                if (d is FrameworkElement fe && (fe.Tag as string) == AdvancedTag) continue;
                 if (skip != null && skip.Contains(d)) continue;
-                CollectHelpFolds(d, helpStyle, into, skip);
+                CollectHelpFolds(d, helpStyle, into, skip, seeThrough);
             }
         }
 
         // The help TextBlock an element is, or wraps, else null. A bare
         // paragraph must be unnamed (a named one is code's to show and hide);
         // an unnamed one-child wrapper may hold a named one, which is how the
-        // code-driven paragraphs opt in.
+        // code-driven paragraphs opt in. Untagged too: Simple mode owns a
+        // tagged element's Visibility, and a fold must not write it.
         private static TextBlock AsHelpParagraph(FrameworkElement fe, Style helpStyle)
         {
             if (!string.IsNullOrEmpty(fe.Name) || fe.Tag != null) return null;
@@ -213,39 +234,25 @@ namespace TrueforceForAll.Plugin
             return BindingOperations.GetBindingBase(tb, TextBlock.TextProperty) != null ? tb : null;
         }
 
-        /// <summary>One row and the paragraph(s) under it. Apply(true) hides
-        /// the paragraphs, moves their bottom gap onto the row and adds their
-        /// text to every tooltip in the row (or gives the row one); Apply(false)
-        /// puts every value back exactly as XAML left it.</summary>
+        /// <summary>One row and the paragraph(s) under it. Fold hides the
+        /// paragraphs, moves their bottom gap onto the row and adds their text
+        /// to every tooltip in the row (or gives the row one).</summary>
         private sealed class HelpFold
         {
             private readonly FrameworkElement _row;
-            private readonly Thickness _rowMargin;
             private readonly List<FrameworkElement> _outers = new List<FrameworkElement>();
             private readonly List<TextBlock> _helps = new List<TextBlock>();
-            private List<TipHolder> _holders;
-            private bool? _shown;
 
-            public HelpFold(FrameworkElement row) { _row = row; _rowMargin = row.Margin; }
+            public HelpFold(FrameworkElement row) { _row = row; }
 
             public void Add(FrameworkElement outer, TextBlock help) { _outers.Add(outer); _helps.Add(help); }
 
-            public void Apply(bool simple)
+            public void Fold()
             {
-                if (_shown == simple) return;
-                if (_holders == null) _holders = TipHolder.Collect(_row);
-                foreach (var o in _outers) o.Visibility = simple ? Visibility.Collapsed : Visibility.Visible;
-
-                var gap = _helps[_helps.Count - 1].Margin.Bottom;
-                _row.Margin = simple
-                    ? new Thickness(_rowMargin.Left, _rowMargin.Top, _rowMargin.Right, _rowMargin.Bottom + gap)
-                    : _rowMargin;
-
-                foreach (var h in _holders)
-                {
-                    if (simple) h.Join(_helps); else h.Restore();
-                }
-                _shown = simple;
+                foreach (var o in _outers) o.Visibility = Visibility.Collapsed;
+                var m = _row.Margin;
+                _row.Margin = new Thickness(m.Left, m.Top, m.Right, m.Bottom + _helps[_helps.Count - 1].Margin.Bottom);
+                foreach (var h in TipHolder.Collect(_row)) h.Join(_helps);
             }
         }
 
@@ -256,14 +263,12 @@ namespace TrueforceForAll.Plugin
             private readonly FrameworkElement _el;
             private readonly BindingBase _origBinding;
             private readonly object _origValue;
-            private readonly object _origDuration;
 
             private TipHolder(FrameworkElement el)
             {
                 _el = el;
                 _origBinding = BindingOperations.GetBindingBase(el, FrameworkElement.ToolTipProperty);
                 _origValue = _origBinding == null ? el.ReadLocalValue(FrameworkElement.ToolTipProperty) : null;
-                _origDuration = el.ReadLocalValue(ToolTipService.ShowDurationProperty);
             }
 
             // A tooltip that is already an element, not text, cannot be joined;
@@ -299,16 +304,6 @@ namespace TrueforceForAll.Plugin
                 _el.SetBinding(FrameworkElement.ToolTipProperty, mb);
                 // Help runs a sentence or two; the default 5 s closes mid-read.
                 ToolTipService.SetShowDuration(_el, 30000);
-            }
-
-            public void Restore()
-            {
-                if (!Joinable) return;
-                if (_origBinding != null) _el.SetBinding(FrameworkElement.ToolTipProperty, _origBinding);
-                else if (_origValue == DependencyProperty.UnsetValue) _el.ClearValue(FrameworkElement.ToolTipProperty);
-                else _el.SetValue(FrameworkElement.ToolTipProperty, _origValue);
-                if (_origDuration == DependencyProperty.UnsetValue) _el.ClearValue(ToolTipService.ShowDurationProperty);
-                else _el.SetValue(ToolTipService.ShowDurationProperty, _origDuration);
             }
         }
 
