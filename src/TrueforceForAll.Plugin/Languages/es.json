@@ -492,7 +492,7 @@
   "Effects_ModeAdvanced": "Avanzado",
   "Effects_ModeAdvanced_Tip": "Muestra todos los controles de ajuste de cada efecto.",
   "Effects_ModeSimple": "Sencillo",
-  "Effects_ModeSimple_Tip": "Muestra los controles principales de cada efecto: activado o desactivado, ganancia y frecuencia. Los ajustes que no ves siguen funcionando como están.",
+  "Effects_ModeSimpleGainOnly_Tip": "Muestra los controles principales de cada efecto: activado o desactivado y la ganancia. Los ajustes que no ves siguen funcionando como están.",
   "Effects_PitLimiterActiveAmp": "Amplitud activa:",
   "Effects_PitLimiterActiveAmp_Tip": "Amplitud máxima mientras el limitador está puesto.",
   "Effects_PitLimiterEnabled": "Limitador de boxes",

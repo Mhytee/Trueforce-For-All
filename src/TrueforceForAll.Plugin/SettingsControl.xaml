@@ -1510,12 +1510,15 @@
             <!-- Simple / Advanced view (SettingsControl.SimpleMode.cs). The FFB
                  tab carries a second switch for the same setting. Simple
                  collapses every element on this tab tagged Tag="Advanced",
-                 leaving each effect's on/off, gain and frequency. Display
-                 only: hidden settings keep their values and keep applying. -->
+                 leaving each effect's on/off and gain. Frequency joined the
+                 Advanced rows on 2026-11-29 (owner): 0.3 to 5.6% of installs
+                 had changed it, against 4.5 to 17.7% for gain (telemetry).
+                 Display only: hidden settings keep their values and keep
+                 applying. -->
             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                 <RadioButton x:Name="EffectsModeSimpleButton" Content="{loc:T Effects_ModeSimple}" GroupName="EffectsMode"
                              Style="{StaticResource SegmentButton}" Checked="EffectsMode_Checked"
-                             ToolTip="{loc:T Effects_ModeSimple_Tip}"/>
+                             ToolTip="{loc:T Effects_ModeSimpleGainOnly_Tip}"/>
                 <RadioButton x:Name="EffectsModeAdvancedButton" Content="{loc:T Effects_ModeAdvanced}" GroupName="EffectsMode"
                              Style="{StaticResource SegmentButton}" Checked="EffectsMode_Checked"
                              ToolTip="{loc:T Effects_ModeAdvanced_Tip}"/>
@@ -1823,7 +1826,7 @@
                                 <ComboBoxItem Content="{loc:T Common_Sine}"/><ComboBoxItem Content="{loc:T Common_Square}"/><ComboBoxItem Content="{loc:T Common_Saw}"/><ComboBoxItem Content="{loc:T Common_Triangle}"/><ComboBoxItem Content="{loc:T Common_Noise}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid x:Name="BumpsFreqRow" Margin="0,0,0,8">
+                        <Grid Tag="Advanced" x:Name="BumpsFreqRow" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"/>
                             <Slider     Grid.Column="1" x:Name="BumpsFreqSlider" Minimum="20" Maximum="300" SmallChange="1" LargeChange="10"
@@ -1939,7 +1942,7 @@
                                 <ComboBoxItem Content="{loc:T Common_Sine}"/><ComboBoxItem Content="{loc:T Common_Square}"/><ComboBoxItem Content="{loc:T Common_Saw}"/><ComboBoxItem Content="{loc:T Common_Triangle}"/><ComboBoxItem Content="{loc:T Common_Noise}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid x:Name="TractionFreqRow" Margin="0,0,0,8">
+                        <Grid Tag="Advanced" x:Name="TractionFreqRow" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"/>
                             <Slider     Grid.Column="1" x:Name="TractionFreqSlider" Minimum="20" Maximum="300" SmallChange="1" LargeChange="10"
@@ -2091,7 +2094,7 @@
                                         TickFrequency="0.25" ValueChanged="KerbThumpGainSlider_ValueChanged" VerticalAlignment="Center"/>
                             <Border Visibility="{Binding Visibility, ElementName=KerbThumpGainText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="KerbThumpGainText" Text="1.60"/></Border>
                         </Grid>
-                        <Grid Margin="0,0,0,0">
+                        <Grid Tag="Advanced" Margin="0,0,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"
                                        ToolTip="{loc:T Effects_KerbThumpFrequencyHz_Tip}"/>
@@ -2163,7 +2166,7 @@
                                 <ComboBoxItem Content="{loc:T Common_Sine}"/><ComboBoxItem Content="{loc:T Common_Square}"/><ComboBoxItem Content="{loc:T Common_Saw}"/><ComboBoxItem Content="{loc:T Common_Triangle}"/><ComboBoxItem Content="{loc:T Common_Noise}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid Margin="0,0,0,0">
+                        <Grid Tag="Advanced" Margin="0,0,0,0">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"/>
                             <Slider     Grid.Column="1" x:Name="ShiftFreqSlider" Minimum="20" Maximum="100" SmallChange="1" LargeChange="5"
@@ -2209,7 +2212,7 @@
                                 <ComboBoxItem Content="{loc:T Common_Sine}"/><ComboBoxItem Content="{loc:T Common_Square}"/><ComboBoxItem Content="{loc:T Common_Saw}"/><ComboBoxItem Content="{loc:T Common_Triangle}"/><ComboBoxItem Content="{loc:T Common_Noise}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Tag="Advanced" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"/>
                             <Slider     Grid.Column="1" x:Name="ImplementThudFreqSlider" Minimum="20" Maximum="100" SmallChange="1" LargeChange="5"
@@ -2364,7 +2367,7 @@
                                 <ComboBoxItem Content="{loc:T Effects_AbsModePerTickOneClickPer}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Tag="Advanced" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"/>
                             <Slider     Grid.Column="1" x:Name="AbsFreqSlider" Minimum="30" Maximum="150" SmallChange="1" LargeChange="5"
@@ -2428,7 +2431,7 @@
                                 <ComboBoxItem Content="{loc:T Common_Sine}"/><ComboBoxItem Content="{loc:T Common_Square}"/><ComboBoxItem Content="{loc:T Common_Saw}"/><ComboBoxItem Content="{loc:T Common_Triangle}"/><ComboBoxItem Content="{loc:T Common_Noise}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Tag="Advanced" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"
                                        ToolTip="{loc:T Effects_PitLimiterFrequencyHz_Tip}"/>
@@ -2699,7 +2702,7 @@
                                 <ComboBoxItem Content="{loc:T Common_Sine}"/><ComboBoxItem Content="{loc:T Common_Square}"/><ComboBoxItem Content="{loc:T Common_Saw}"/><ComboBoxItem Content="{loc:T Common_Triangle}"/><ComboBoxItem Content="{loc:T Common_Noise}"/>
                             </ComboBox>
                         </Grid>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Tag="Advanced" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{loc:T Common_FrequencyHz}" Style="{StaticResource LabelText}"
                                        ToolTip="{loc:T Effects_RevLimiterFrequencyHz_Tip}"/>
@@ -2998,6 +3001,10 @@
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8"
                            Text="{loc:T TelemetryFfb_ArcadeTuningPercentTheBuzzAnd}"/>
 
+                <!-- Advanced (owner, 2026-11-29): the three hold times are timing,
+                     which is Advanced on this tab; the lift and the waveform
+                     strength stay. -->
+                <StackPanel Tag="Advanced">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_ArcadeTuningForceLinger}" Style="{StaticResource LabelText}"
@@ -3034,6 +3041,7 @@
                 </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8"
                            Text="{loc:T TelemetryFfb_ArcadeTuningMillisecondsBuzzOnly0}"/>
+                </StackPanel><!-- Advanced: the arcade hold times -->
 
                 <TextBlock x:Name="ArcadeTuningFooter" Style="{StaticResource HelpText}" Margin="0,0,0,4"
                            Text="{loc:T TelemetryFfb_ArcadeTuningFooter}"/>

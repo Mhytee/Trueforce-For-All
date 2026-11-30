@@ -8,7 +8,7 @@ Every effect ships tuned, so gain is all you may want to move. Going through the
 
 One switch, **Simple** or **Advanced**, sets how much of the plugin you see; it sits at the top of the **Effects**, **Telemetry FFB** and **LIGHTSYNC & OLED** tabs. Simple shows the settings most people change, and Advanced shows everything. A fresh install starts in Simple.
 
-On the **Effects** tab, Simple shows each effect's on and off, its gain and its frequency, which is all most people move. Advanced shows every control below as well.
+On the **Effects** tab, Simple shows each effect's on and off and its gain, which is all most people move. Advanced shows every control below as well.
 
 Switching never changes how the wheel feels. A control you cannot see keeps its value and keeps applying, so anything tuned in Advanced stays exactly as it was.
 
@@ -23,8 +23,9 @@ Turn them all back on at the end.
 
 ## The other controls
 
-Gain is how loud an effect is, and **Frequency** is its pitch: low feels like weight and thump, high feels like texture and buzz. Both are in Simple. The rest are in **Advanced**:
+Gain is how loud an effect is, and it is in Simple. The rest are in **Advanced**:
 
+- **Frequency** is its pitch: low feels like weight and thump, high feels like texture and buzz. It changes an effect's feel the most, so it is the one to try first.
 - **Waveform** is the character, and most effects have one. Sine is round and smooth, Square and Saw are hard edged and rasp, Triangle sits between them, and Noise is a rough churn with no pitch to it.
 - **Lowpass** cuts the high frequencies out, leaving the body of the effect.
 - **Highpass** cuts the low frequencies out.

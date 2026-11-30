@@ -492,7 +492,7 @@
   "Effects_ModeAdvanced": "Advanced",
   "Effects_ModeAdvanced_Tip": "Shows every tuning control for every effect.",
   "Effects_ModeSimple": "Simple",
-  "Effects_ModeSimple_Tip": "Shows the main controls for each effect: on or off, gain and frequency. Settings you don't see keep working as they are.",
+  "Effects_ModeSimpleGainOnly_Tip": "Shows the main controls for each effect: on or off and gain. Settings you don't see keep working as they are.",
   "Effects_PitLimiterActiveAmp": "Active amp:",
   "Effects_PitLimiterActiveAmp_Tip": "Peak amplitude while the limiter is engaged.",
   "Effects_PitLimiterEnabled": "Pit limiter",

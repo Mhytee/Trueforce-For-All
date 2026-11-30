@@ -492,7 +492,7 @@
   "Effects_ModeAdvanced": "Erweitert",
   "Effects_ModeAdvanced_Tip": "Zeigt jeden Einstellregler für jeden Effekt.",
   "Effects_ModeSimple": "Einfach",
-  "Effects_ModeSimple_Tip": "Zeigt die wichtigsten Regler für jeden Effekt: ein oder aus, Verstärkung und Frequenz. Einstellungen, die du nicht siehst, arbeiten weiter wie bisher.",
+  "Effects_ModeSimpleGainOnly_Tip": "Zeigt die wichtigsten Regler für jeden Effekt: ein oder aus und die Verstärkung. Einstellungen, die du nicht siehst, arbeiten weiter wie bisher.",
   "Effects_PitLimiterActiveAmp": "Amplitude aktiv:",
   "Effects_PitLimiterActiveAmp_Tip": "Spitzenamplitude, solange der Limiter eingeschaltet ist.",
   "Effects_PitLimiterEnabled": "Boxenlimiter",

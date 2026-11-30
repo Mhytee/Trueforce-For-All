@@ -488,7 +488,7 @@
   "Effects_ModeAdvanced": "高级",
   "Effects_ModeAdvanced_Tip": "显示每个效果的全部调节项。",
   "Effects_ModeSimple": "简单",
-  "Effects_ModeSimple_Tip": "只显示每个效果的主要控制项：开关、增益和频率。你看不到的那些设置照原样继续起作用。",
+  "Effects_ModeSimpleGainOnly_Tip": "只显示每个效果的主要控制项：开关和增益。你看不到的那些设置照原样继续起作用。",
   "Effects_PitLimiterActiveAmp": "启用振幅：",
   "Effects_PitLimiterActiveAmp_Tip": "限速器介入期间的峰值振幅。",
   "Effects_PitLimiterEnabled": "进站限速器",

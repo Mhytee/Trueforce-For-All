@@ -1,8 +1,9 @@
 // Simple mode on the Effects, Telemetry FFB and LIGHTSYNC & OLED tabs: one
 // setting, shown as a switch at the top of each tab, that hides the fine
 // tuning and leaves the controls most people change. On the Effects tab that
-// is each effect's on/off, gain and frequency (waveforms, pulse rates,
-// envelopes and the ducking coordinators hide). On the FFB tab it is each
+// is each effect's on/off and gain (frequency, waveforms, pulse rates,
+// envelopes and the ducking coordinators hide; frequency since 2026-11-29,
+// when 0.3 to 5.6% of installs had changed it). On the FFB tab it is each
 // feature's on/off, the force-direction flips, and the sliders people
 // measurably use (see below); Farming Simulator's Implement drag and Cornering
 // weight checkboxes hide too, since nobody turns them off (owner, 2026-11-29).

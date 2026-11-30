@@ -388,7 +388,7 @@ namespace TrueforceForAll.Plugin
         private FrameworkElement ViewPage()
         {
             var page = Page(Loc.T("Setup_ViewHeading"), Loc.T("Setup_ViewIntroTwoTabs"));
-            page.Children.Add(Choice("SetupView", Loc.T("Effects_ModeSimple"), Loc.T("Effects_ModeSimple_Tip"),
+            page.Children.Add(Choice("SetupView", Loc.T("Effects_ModeSimple"), Loc.T("Effects_ModeSimpleGainOnly_Tip"),
                 _simple, () => { _simple = true; _setSimpleMode?.Invoke(true); }));
             page.Children.Add(Choice("SetupView", Loc.T("Effects_ModeAdvanced"), Loc.T("Effects_ModeAdvanced_Tip"),
                 !_simple, () => { _simple = false; _setSimpleMode?.Invoke(false); }));
