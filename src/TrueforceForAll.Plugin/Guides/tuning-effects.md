@@ -2,9 +2,9 @@ Every effect ships tuned, so gain is all you may want to move. Going through the
 
 ## Simple and Advanced
 
-The switch at the top of the **Effects** tab sets how much of each effect you see. **Simple** shows each effect's on and off, its gain and its frequency, which is all most people move. **Advanced** shows every control below as well. A fresh install starts in Simple.
+One switch, **Simple** or **Advanced**, sets how much of the plugin you see; it sits at the top of the **Effects**, **Telemetry FFB** and **LIGHTSYNC & OLED** tabs. Simple shows the settings most people change, and Advanced shows everything. A fresh install starts in Simple.
 
-The **Telemetry FFB** tab has the same switch, and the two always match: change one and the other follows. There, Simple shows each feature's on and off and its strength, and Advanced adds the shaping, timing and threshold controls. See [Telemetry Based FFB](guide:telemetry-ffb).
+On the **Effects** tab, Simple shows each effect's on and off, its gain and its frequency, which is all most people move. Advanced shows every control below as well.
 
 Switching never changes how the wheel feels. A control you cannot see keeps its value and keeps applying, so anything tuned in Advanced stays exactly as it was.
 

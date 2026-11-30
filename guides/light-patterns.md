@@ -16,7 +16,7 @@ Tick **Match my wheel to the car I'm driving** and, for covered cars, your wheel
 
 ## Getting the colors right on the rim
 
-The three colors inside an LED are not equally bright, so a color that looks right on screen can arrive on the rim looking like something else. The plugin corrects that using the Color Trim section. It is pretuned but can be adjusted manually for your wheel. It works by dimming color channels rather than boosting, so the accuracy costs some brightness.
+The three colors inside an LED are not equally bright, so a color that looks right on screen can arrive on the rim looking like something else. The plugin corrects that using the Color Trim section, in Advanced. It is pretuned but can be adjusted manually for your wheel. It works by dimming color channels rather than boosting, so the accuracy costs some brightness.
 
 ## Tuning it for your wheel
 

@@ -20,6 +20,8 @@ Whatever is up, the screen steps aside for things worth catching:
 - **A finished lap** as you cross the line. A personal best gets the time to itself; any other lap gets the time with the delta under it.
 - **A greeting** of your own wording the first time the screen comes up each time SimHub runs.
 
+All three are on to start with. In Advanced, each can be turned off, and the greeting reworded.
+
 It reports the plugin too: a preset loading, a gain nudged from a bound button, Auto strength settling on a car. Each takes the screen for a moment and hands it straight back.
 
 **Wheel OLED next** and **back** step through the pages from any control you bind them to. ([What you can bind](bindings.md))
