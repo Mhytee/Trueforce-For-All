@@ -2906,7 +2906,6 @@
   "TelemetryFfb_R3EStationaryDamperFadesOutBy_Tip": "Die Fahrzeuggeschwindigkeit, bei der die Standreibung auf nichts abgefallen ist. Darunter lässt die Reibung nach, während du schneller wirst; darüber bleibt nur die eigene Kraft der Sim.",
   "TelemetryFfb_R3EStationaryDamperFirmWhenParkedEasing": "Fest im Stand, lässt mit der Geschwindigkeit nach und ist bei dieser Geschwindigkeit (km/h) weg.",
   "TelemetryFfb_R3EStationaryDamperFrictionStrength": "Stärke der Reibung:",
-  "TelemetryFfb_R3EStationaryDamperFrictionStrength_Tip": "Wie fest der Widerstand im Stand ist, als Anteil der vollen Lenkradkraft.",
   "TelemetryFfb_R3EStationaryDamper_Tip": "Fügt den Parkwiderstand des Spiels bei langsamer Fahrt wieder hinzu, den die übernommenen, telemetriebasierten und Farming-Simulator-Wege sonst weglassen. Fest im Stand, auf nichts abfallend, während du Geschwindigkeit aufnimmst.",
   "TelemetryFfb_RestoresTheDefaultsFor": "Stellt die Vorgaben für das Spiel wieder her, in dem du bist, samt Spitzenreduzierung, und lässt deine anderen Spiele unberührt.",
   "TelemetryFfb_RevLightEffect_Tip": "Farben und Richtung kommen aus dem Muster selbst, eingestellt in G HUB.",

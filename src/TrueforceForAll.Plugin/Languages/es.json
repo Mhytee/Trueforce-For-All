@@ -2906,7 +2906,6 @@
   "TelemetryFfb_R3EStationaryDamperFadesOutBy_Tip": "La velocidad del auto a la que la fricción en parado ha desaparecido del todo. Por debajo, la fricción se va soltando a medida que aceleras; por encima solo queda la fuerza del propio simulador.",
   "TelemetryFfb_R3EStationaryDamperFirmWhenParkedEasing": "Firme con el auto parado, soltándose a medida que ganas velocidad y desaparecida a esta velocidad (km/h).",
   "TelemetryFfb_R3EStationaryDamperFrictionStrength": "Intensidad de la fricción:",
-  "TelemetryFfb_R3EStationaryDamperFrictionStrength_Tip": "Lo firme que es la resistencia con el auto parado, como parte de la fuerza total del volante.",
   "TelemetryFfb_R3EStationaryDamper_Tip": "Devuelve la resistencia a baja velocidad del juego, que las rutas de control tomado, de telemetría y de Farming Simulator pierden. Firme con el auto parado y desapareciendo a medida que ganas velocidad.",
   "TelemetryFfb_RestoresTheDefaultsFor": "Recupera los valores por defecto del juego en el que estás, más la reducción de picos, y deja en paz tus otros juegos.",
   "TelemetryFfb_RevLightEffect_Tip": "Los colores y la dirección vienen del propio patrón, que se define en G HUB.",

@@ -1882,9 +1882,12 @@ namespace TrueforceForAll.Plugin
         private static DashModeBKnob[] BuildDashModeBTable() => new[]
         {
             new DashModeBKnob { Key = "Strength", Label = "STRENGTH",         Min = 0.05f, Max = 1.5f, Step = 0.05f, Fmt = "0.00", Get = s => s.ModeBSatGain,         Set = (s, v) => s.ModeBSatGain = v },
-            new DashModeBKnob { Key = "MinForce", Label = "MIN FORCE",        Min = 0f,    Max = 0.5f, Step = 0.01f, Fmt = "0.00", Get = s => s.ModeBMinForce,        Set = (s, v) => s.ModeBMinForce = v },
-            new DashModeBKnob { Key = "Damper",   Label = "DAMPING",          Min = 0f,    Max = 0.6f, Step = 0.02f, Fmt = "0.00", Get = s => s.ModeBDamper,          Set = (s, v) => s.ModeBDamper = v },
-            new DashModeBKnob { Key = "Center",   Label = "CENTERING",        Min = 0f,    Max = 0.5f, Step = 0.02f, Fmt = "0.00", Get = s => s.ModeBCenter,          Set = (s, v) => s.ModeBCenter = v },
+            // Min force, damping and centering read as a share of the desktop
+            // slider's top, as the panel shows them: 1.00 is 0.5 or 0.6 of
+            // full force raw (owner, 2026-11-29). The setting stays raw.
+            new DashModeBKnob { Key = "MinForce", Label = "MIN FORCE",        Min = 0f,    Max = 1f,   Step = 0.02f, Fmt = "0.00", Get = s => s.ModeBMinForce / 0.5f, Set = (s, v) => s.ModeBMinForce = v * 0.5f },
+            new DashModeBKnob { Key = "Damper",   Label = "DAMPING",          Min = 0f,    Max = 1f,   Step = 0.05f, Fmt = "0.00", Get = s => s.ModeBDamper / 0.6f,   Set = (s, v) => s.ModeBDamper = v * 0.6f },
+            new DashModeBKnob { Key = "Center",   Label = "CENTERING",        Min = 0f,    Max = 1f,   Step = 0.05f, Fmt = "0.00", Get = s => s.ModeBCenter / 0.5f,   Set = (s, v) => s.ModeBCenter = v * 0.5f },
             new DashModeBKnob { Key = "Lat",      Label = "CORNERING WEIGHT", Min = 0f,    Max = 2f,   Step = 0.05f, Fmt = "0.00", Get = s => s.ModeBLatGain,         Set = (s, v) => s.ModeBLatGain = v },
             new DashModeBKnob { Key = "Rise",     Label = "WEIGHT BUILDUP",   Min = 0.2f,  Max = 2f,   Step = 0.05f, Fmt = "0.00", Get = s => s.ModeBRiseGamma,       Set = (s, v) => s.ModeBRiseGamma = v },
             new DashModeBKnob { Key = "Reversal", Label = "REVERSAL DAMPING", Min = 0f,    Max = 1f,   Step = 0.05f, Fmt = "0.00", Get = s => s.ModeBReversalDampGain, Set = (s, v) => s.ModeBReversalDampGain = v },
@@ -1896,7 +1899,7 @@ namespace TrueforceForAll.Plugin
             // "Damper" knob above and none is added here. Ranges mirror the
             // desktop spring sliders (same clamp rationale as the Forza set).
             new DashModeBKnob { Key = "FsStrength", Label = "STRENGTH",         Min = 0.05f, Max = 2f,   Step = 0.05f, Fmt = "0.00", Get = s => (float)s.SpringModeStrength,          Set = (s, v) => s.SpringModeStrength = v },
-            new DashModeBKnob { Key = "FsMinForce", Label = "MIN FORCE",        Min = 0f,    Max = 0.5f, Step = 0.01f, Fmt = "0.00", Get = s => (float)s.SpringModeMinForce,          Set = (s, v) => s.SpringModeMinForce = v },
+            new DashModeBKnob { Key = "FsMinForce", Label = "MIN FORCE",        Min = 0f,    Max = 1f,   Step = 0.02f, Fmt = "0.00", Get = s => (float)s.SpringModeMinForce / 0.5f,   Set = (s, v) => s.SpringModeMinForce = v * 0.5 },
             new DashModeBKnob { Key = "FsCenter",   Label = "CENTERING",        Min = 0f,    Max = 2f,   Step = 0.05f, Fmt = "0.00", Get = s => (float)s.SpringModeCenterGain,        Set = (s, v) => s.SpringModeCenterGain = v },
             new DashModeBKnob { Key = "FsTerrain",  Label = "TERRAIN STRENGTH", Min = 0f,    Max = 2f,   Step = 0.05f, Fmt = "0.00", Get = s => (float)s.SpringModeTerrainGain,       Set = (s, v) => s.SpringModeTerrainGain = v },
             new DashModeBKnob { Key = "FsDrag",     Label = "IMPLEMENT DRAG",   Min = 0f,    Max = 3f,   Step = 0.05f, Fmt = "0.00", Get = s => (float)s.SpringModeDragGain,          Set = (s, v) => s.SpringModeDragGain = v },

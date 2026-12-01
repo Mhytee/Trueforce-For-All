@@ -711,7 +711,7 @@ namespace TrueforceForAll.Plugin
                 {
                     SpringMinForceSlider.Value = _plugin.Settings?.SpringModeMinForce ?? 0.05;
                     if (SpringMinForceText != null)
-                        SpringMinForceText.Text = SpringMinForceSlider.Value.ToString("F2");
+                        SpringMinForceText.Text = EditableReadout.ShareOfTopText(SpringMinForceSlider, SpringMinForceSlider.Value);
                 }
                 // ActiveImplementThud, not Settings.ImplementThud: the section
                 // is global-only, but legacy data could carry a car override
@@ -1350,18 +1350,18 @@ namespace TrueforceForAll.Plugin
                     // Center feel (ModeBDirSoft) is code-only now (BDIRK): Direct
                     // centering + damping own center calm, so the slider left the UI.
                     ModeBDamperSlider.Value     = mbs.ModeBDamper;
-                    ModeBDamperText.Text        = mbs.ModeBDamper.ToString("F2");
+                    ModeBDamperText.Text        = EditableReadout.ShareOfTopText(ModeBDamperSlider, mbs.ModeBDamper);
                     R3EStationaryDamperCheck.IsChecked = mbs.R3EStationaryDamper;
                     R3EDamperStrengthSlider.Value = mbs.R3EStationaryDamperStrength;
-                    R3EDamperStrengthText.Text    = mbs.R3EStationaryDamperStrength.ToString("F2");
+                    R3EDamperStrengthText.Text    = EditableReadout.ShareOfTopText(R3EDamperStrengthSlider, mbs.R3EStationaryDamperStrength);
                     R3EDamperFadeSlider.Value     = mbs.R3EStationaryDamperFadeKmh;
                     R3EDamperFadeText.Text        = mbs.R3EStationaryDamperFadeKmh.ToString("F0");
                     ModeBMinForceSlider.Value   = mbs.ModeBMinForce;
-                    ModeBMinForceText.Text      = mbs.ModeBMinForce.ToString("F2");
+                    ModeBMinForceText.Text      = EditableReadout.ShareOfTopText(ModeBMinForceSlider, mbs.ModeBMinForce);
                     ModeBRecoverSlider.Value    = mbs.ModeBLockupRecoverMs;
                     ModeBRecoverText.Text       = mbs.ModeBLockupRecoverMs.ToString("F0");
                     ModeBCenterSlider.Value     = mbs.ModeBCenter;
-                    ModeBCenterText.Text        = mbs.ModeBCenter.ToString("F2");
+                    ModeBCenterText.Text        = EditableReadout.ShareOfTopText(ModeBCenterSlider, mbs.ModeBCenter);
                     ModeBLatSlider.Value        = mbs.ModeBLatGain;
                     ModeBLatText.Text           = mbs.ModeBLatGain.ToString("F2");
                     ModeBPeakSlider.Value       = mbs.ModeBPeakUtil;
@@ -5967,15 +5967,15 @@ namespace TrueforceForAll.Plugin
             else if (ReferenceEquals(sender, ModeBRecoverSlider))  s.ModeBLockupRecoverMs = (float)ModeBRecoverSlider.Value;
             else if (ReferenceEquals(sender, ModeBMinForceSlider)) s.ModeBMinForce        = (float)ModeBMinForceSlider.Value;
             ModeBStrengthText.Text = s.ModeBSatGain.ToString("F2");
-            ModeBDamperText.Text   = s.ModeBDamper.ToString("F2");
-            ModeBCenterText.Text   = s.ModeBCenter.ToString("F2");
+            ModeBDamperText.Text   = EditableReadout.ShareOfTopText(ModeBDamperSlider, s.ModeBDamper);
+            ModeBCenterText.Text   = EditableReadout.ShareOfTopText(ModeBCenterSlider, s.ModeBCenter);
             ModeBLatText.Text      = s.ModeBLatGain.ToString("F2");
             ModeBPeakText.Text     = s.ModeBPeakUtil.ToString("F2");
             ModeBFloorText.Text    = s.ModeBDropFloor.ToString("F2");
             ModeBRiseText.Text     = s.ModeBRiseGamma.ToString("F2");
             ModeBSmoothText.Text   = s.ModeBEmaMs.ToString("F0");
             ModeBRecoverText.Text  = s.ModeBLockupRecoverMs.ToString("F0");
-            ModeBMinForceText.Text = s.ModeBMinForce.ToString("F2");
+            ModeBMinForceText.Text = EditableReadout.ShareOfTopText(ModeBMinForceSlider, s.ModeBMinForce);
             _plugin.ApplyModeBFromSettings();
             SchedulePersistDebounced();
         }
@@ -5997,7 +5997,7 @@ namespace TrueforceForAll.Plugin
             var s = _plugin.Settings;
             s.R3EStationaryDamperStrength = R3EDamperStrengthSlider.Value;
             s.R3EStationaryDamperFadeKmh  = R3EDamperFadeSlider.Value;
-            R3EDamperStrengthText.Text = s.R3EStationaryDamperStrength.ToString("F2");
+            R3EDamperStrengthText.Text = EditableReadout.ShareOfTopText(R3EDamperStrengthSlider, s.R3EStationaryDamperStrength);
             R3EDamperFadeText.Text     = s.R3EStationaryDamperFadeKmh.ToString("F0");
             SchedulePersistDebounced();
             RefreshStationarySpringBadge();
@@ -7966,7 +7966,7 @@ namespace TrueforceForAll.Plugin
                 || SpringMinForceSlider == null) return;
             _plugin.Settings.SpringModeMinForce = SpringMinForceSlider.Value;
             if (SpringMinForceText != null)
-                SpringMinForceText.Text = SpringMinForceSlider.Value.ToString("F2");
+                SpringMinForceText.Text = EditableReadout.ShareOfTopText(SpringMinForceSlider, SpringMinForceSlider.Value);
             _plugin.PersistSettings();
         }
 

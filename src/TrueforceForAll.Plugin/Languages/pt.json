@@ -2906,7 +2906,6 @@
   "TelemetryFfb_R3EStationaryDamperFadesOutBy_Tip": "A velocidade do carro em que o atrito parado já sumiu por completo. Abaixo dela o atrito vai cedendo conforme você ganha velocidade; acima, sobra apenas a força do próprio simulador.",
   "TelemetryFfb_R3EStationaryDamperFirmWhenParkedEasing": "Firme com o carro parado, cedendo conforme você ganha velocidade e sumindo nesta velocidade (km/h).",
   "TelemetryFfb_R3EStationaryDamperFrictionStrength": "Intensidade do atrito:",
-  "TelemetryFfb_R3EStationaryDamperFrictionStrength_Tip": "Quão firme é a resistência com o carro parado, como parte da força total do volante.",
   "TelemetryFfb_R3EStationaryDamper_Tip": "Devolve a resistência de manobra em baixa velocidade do jogo, que os caminhos assumido, baseado em telemetria e do Farming Simulator deixam de fora. Firme com o carro parado, sumindo por completo conforme você ganha velocidade.",
   "TelemetryFfb_RestoresTheDefaultsFor": "Restaura os padrões do jogo em que você está, mais a redução de picos, e deixa os seus outros jogos em paz.",
   "TelemetryFfb_RevLightEffect_Tip": "As cores e o sentido vêm do próprio padrão, definido no G HUB.",

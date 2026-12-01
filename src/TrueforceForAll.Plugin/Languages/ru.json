@@ -2944,7 +2944,6 @@
   "TelemetryFfb_R3EStationaryDamperFadesOutBy_Tip": "Скорость машины, при которой трение на месте сходит на нет. Ниже неё трение ослабевает по мере разгона; выше остаётся только собственное усилие симулятора.",
   "TelemetryFfb_R3EStationaryDamperFirmWhenParkedEasing": "Плотно на стоянке, ослабевает с разгоном и исчезает к этой скорости (км/ч).",
   "TelemetryFfb_R3EStationaryDamperFrictionStrength": "Сила трения:",
-  "TelemetryFfb_R3EStationaryDamperFrictionStrength_Tip": "Насколько плотное сопротивление на стоянке, в долях полного усилия руля.",
   "TelemetryFfb_R3EStationaryDamper_Tip": "Возвращает низкоскоростное парковочное сопротивление игры, которое иначе теряется на путях с перехватом усилия, телеметрийном и для Farming Simulator. Плотно на стоянке, сходит на нет по мере разгона.",
   "TelemetryFfb_RestoresTheDefaultsFor": "Восстанавливает значения по умолчанию для той игры, в которой вы находитесь, плюс снижение пиков, а другие ваши игры не трогает.",
   "TelemetryFfb_RevLightEffect_Tip": "Цвета и направление берутся из самой схемы, заданной в G HUB.",

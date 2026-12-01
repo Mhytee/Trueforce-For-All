@@ -2887,7 +2887,6 @@
   "TelemetryFfb_R3EStationaryDamperFadesOutBy_Tip": "静止摩擦完全消失时的车速。在这个速度以下，摩擦随着你加速逐渐减弱；在它以上，就只剩模拟器自己的力了。",
   "TelemetryFfb_R3EStationaryDamperFirmWhenParkedEasing": "停着时紧实，随着你加速逐渐减弱，到这个速度（km/h）时完全消失。",
   "TelemetryFfb_R3EStationaryDamperFrictionStrength": "摩擦强度：",
-  "TelemetryFfb_R3EStationaryDamperFrictionStrength_Tip": "停着时的阻力有多紧实，按方向盘满力的比例算。",
   "TelemetryFfb_R3EStationaryDamper_Tip": "把游戏那种低速停车时的阻力补回来，而接管、遥测驱动和 Farming Simulator 这几条路本来会把它丢掉。停着时紧实，随着你加速完全消失。",
   "TelemetryFfb_RestoresTheDefaultsFor": "恢复你当前所在那个游戏的默认值，加上尖峰削减，而不动你其他的游戏。",
   "TelemetryFfb_RevLightEffect_Tip": "颜色和方向来自方案本身，在 G HUB 里设置。",

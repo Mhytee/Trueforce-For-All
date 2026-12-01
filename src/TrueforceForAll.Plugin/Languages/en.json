@@ -2906,7 +2906,6 @@
   "TelemetryFfb_R3EStationaryDamperFadesOutBy_Tip": "The car speed at which the stationary friction has faded to nothing. Below it the friction eases off as you speed up; above it, only the sim's own force remains.",
   "TelemetryFfb_R3EStationaryDamperFirmWhenParkedEasing": "Firm when parked, easing off as you gain speed and gone by this speed (km/h).",
   "TelemetryFfb_R3EStationaryDamperFrictionStrength": "Friction strength:",
-  "TelemetryFfb_R3EStationaryDamperFrictionStrength_Tip": "How firm the parked resistance is, as a share of full wheel force.",
   "TelemetryFfb_R3EStationaryDamper_Tip": "Adds back the game's low-speed parking resistance, which the handed-over, Telemetry Based and Farming Simulator routes otherwise drop. Firm when parked, fading to nothing as you gain speed.",
   "TelemetryFfb_RestoresTheDefaultsFor": "Restores the defaults for the game you are in, plus spike reduction, and leaves your other games alone.",
   "TelemetryFfb_RevLightEffect_Tip": "Colors and direction come from the pattern itself, set in G HUB.",

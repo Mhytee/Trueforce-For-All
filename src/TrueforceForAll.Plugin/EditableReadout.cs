@@ -54,6 +54,24 @@ namespace TrueforceForAll.Plugin
         // TrueforceSettings so the table stays a plain literal map.
         private const double SpikePercentScale = 100.0 / 32767.0;
 
+        // FFB tab sliders that stop short of full force, at the point where
+        // the force still settles. A top that reads 0.60 confused people
+        // (owner, 2026-11-29), so these readouts show the setting as a share
+        // of the slider's own top and full right reads 1.00. The slider and
+        // the saved setting keep the raw value the engine uses, so nothing a
+        // user already set moves. The slider's Maximum is the divisor.
+        private static readonly HashSet<string> ShareOfTop = new HashSet<string>
+        {
+            "ModeBMinForceText", "SpringMinForceText", "ModeBDamperText",
+            "ModeBCenterText", "R3EDamperStrengthText",
+        };
+
+        /// <summary>The readout for a slider shown as a share of its top
+        /// (<see cref="ShareOfTop"/>): the raw setting over the slider's
+        /// Maximum, two decimals.</summary>
+        internal static string ShareOfTopText(Slider slider, double raw)
+            => (slider != null && slider.Maximum > 0 ? raw / slider.Maximum : raw).ToString("F2");
+
         /// <summary>Wire every slider-and-readout pair on a window or control.
         /// Each box writes back to its OWN slider and its own range, and that
         /// slider's existing ValueChanged still formats the display, so values
@@ -82,7 +100,9 @@ namespace TrueforceForAll.Plugin
         internal static void Attach(TextBox box, Slider slider, string readoutName)
         {
             if (box == null || slider == null) return;
-            double scale = Scale.TryGetValue(readoutName ?? "", out var sc) ? sc : 1.0;
+            double scale = Scale.TryGetValue(readoutName ?? "", out var sc) ? sc
+                         : ShareOfTop.Contains(readoutName ?? "") && slider.Maximum > 0 ? 1.0 / slider.Maximum
+                         : 1.0;
 
             // Flat readout look (no border or background), but focusable and
             // typeable, so nothing moves when a plain label becomes one of these.
