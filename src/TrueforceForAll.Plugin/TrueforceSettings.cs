@@ -1737,6 +1737,33 @@ namespace TrueforceForAll.Plugin
         // lets a determined push through.
         public float IRacingSoftLockStrength { get; set; } = 1.0f;
 
+        // Steering rotation: the wheel's own lock-to-lock range, set on the
+        // wheel by the plugin per game, with an optional per-car override
+        // (key "Game|carId", the R3EStrengthByCar convention). Asked for by a
+        // PlayStation G923 owner playing Forza, which has no rotation setting
+        // of its own (2026-11-28). Degrees lock-to-lock. G HUB's model (owner,
+        // 2026-11-29): a game's rotation is set when that game starts and is
+        // never put back; a game with no entry gets SteeringRangeOtherGames,
+        // or, with that at 0, the wheel is left exactly as it is. Nothing
+        // changes for anyone who never opens the section. Collections empty by
+        // default (a collection that defaults non-empty is appended to on
+        // every load).
+        public Dictionary<string, int> SteeringRangeByGame { get; set; } = new Dictionary<string, int>();
+        public Dictionary<string, int> SteeringRangeByCar  { get; set; } = new Dictionary<string, int>();
+        public int SteeringRangeOtherGames { get; set; } = 0;
+        // The rotation the plugin last set on each wheel, keyed "PID|product".
+        // A PlayStation G923 cannot say what range it is at, and since nothing
+        // is put back, a range set in one session is still on the wheel in the
+        // next. Without this the G923's drawn stop would be off in a game with
+        // no entry of its own. Machine-local (it describes this PC's hardware).
+        public Dictionary<string, int> SteeringRangeLastSetByWheel { get; set; } = new Dictionary<string, int>();
+        // The stop the plugin draws at the range's edge on a wheel that does
+        // not hold its own while our stream runs (the G923). Always drawn, set
+        // here or in G HUB (owner, 2026-11-29: it is what a rotation limit is
+        // expected to do). Force at the wall as a share of full scale; 1 is a
+        // wall.
+        public float SteeringRangeStopStrength { get; set; } = 1.0f;
+
         // Kerb strike softening for the iRacing takeover. iRacing publishes
         // each corner's shock velocity six times a frame beside the torque
         // sub-samples, and a kerb strike is a burst on one wheel. The torque

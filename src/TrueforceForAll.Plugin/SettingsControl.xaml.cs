@@ -367,6 +367,9 @@ namespace TrueforceForAll.Plugin
                     // the visible sliders so a change synced from another PC shows live, not only
                     // after navigating away and back.
                     _plugin.LibraryReloaded += OnLibraryReloadedRefreshUi;
+                    // The wheel's range was written, read or changed on the
+                    // wheel: refresh the steering-rotation section.
+                    _plugin.SteeringRangeApplied += OnSteeringRangeApplied;
                 }
                 // SimHub caches this control, so navigating away and back does NOT
                 // rebuild it. Re-pull values on every (re)load so edits made
@@ -389,6 +392,7 @@ namespace TrueforceForAll.Plugin
                     _plugin.MasterGainChangedExternally -= OnMasterGainChangedExternally;
                     _plugin.DashRemoteChanged -= OnDashRemoteChanged;
                     _plugin.LibraryReloaded -= OnLibraryReloadedRefreshUi;
+                    _plugin.SteeringRangeApplied -= OnSteeringRangeApplied;
                 }
             };
         }
@@ -696,6 +700,7 @@ namespace TrueforceForAll.Plugin
                     if (IRacingSoftLockText != null)
                         IRacingSoftLockText.Text = IRacingSoftLockSlider.Value.ToString("F2");
                 }
+                RefreshSteeringRangeUi();
                 if (IRacingKerbCheck != null)
                     IRacingKerbCheck.IsChecked = _plugin.Settings?.IRacingKerbSofteningEnabled ?? true;
                 if (IRacingKerbSlider != null)
@@ -2237,7 +2242,8 @@ namespace TrueforceForAll.Plugin
             var win = Window.GetWindow(this);
             bool minimized = win != null && win.WindowState == WindowState.Minimized;
             bool want = IsLoaded && !minimized
-                && (AudioLevelMeter?.IsVisible == true || AmbientLedPreviewBar?.IsVisible == true);
+                && (AudioLevelMeter?.IsVisible == true || AmbientLedPreviewBar?.IsVisible == true
+                    || SteeringRangeGauge?.IsVisible == true);
             if (want && !_meterTimer.IsEnabled)
             {
                 _meterLastTs = 0;
@@ -2308,6 +2314,9 @@ namespace TrueforceForAll.Plugin
             // The rim-LED audio meter's own readout. Cheap while it is off:
             // one bool and one visibility compare.
             if (_plugin != null) RefreshAudioLedsStatus();
+            // The steering-rotation gauge's marker and angle. One visibility
+            // check while its section is shut.
+            UpdateSteeringRangeGauge();
         }
 
         /// <summary>The status tick (4 Hz, Background priority): banners, the
@@ -2325,6 +2334,7 @@ namespace TrueforceForAll.Plugin
                 return;
 
             FollowExternalLightSelection();
+            SteeringRangeStatusTick();
 
             // (Was: per-tick variant-prompt recompute. Now silent
             // auto-create happens at the end of every CarFacts resolve
@@ -11041,6 +11051,10 @@ namespace TrueforceForAll.Plugin
 
             ApplyTelemetryFfbTabHeader();
             if (_plugin.ActiveGameIsArcade) ApplyArcadeTuningHeader();
+            // The steering-rotation section writes its "leave as it is" item
+            // and status line in code. Its refresh reads settings and fields
+            // only, so it is safe here.
+            RefreshSteeringRangeUi();
 
             if (FfbPassthroughHeader != null)
                 FfbPassthroughHeader.Text = FfbPassthroughLabel(_plugin.TapCorrectionsBypassed);

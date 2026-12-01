@@ -89,7 +89,9 @@ namespace TrueforceForAll.Core
 
         private const byte DevWired   = 0xFF;  // HID++ device index for a wired device
         private const byte RootIndex  = 0x00;  // HID++ IRoot feature is always index 0
-        private const byte RootGetFn  = 0x0B;  // root getFeature: fn0 | sw-id 0x0B
+        // root getFeature: fn0 | sw-id 0x0B. Instance, not const: the
+        // settings-only channel (see the ctor) answers to its own sw-id.
+        private readonly byte RootGetFn = 0x0B;
 
         private const ushort PageRevLights = 0x807A; // LIGHTSYNC effect / rev level
         // Per-slot RGB config (Logitech: RPM_LED_PATTERN). Where a custom
@@ -102,7 +104,7 @@ namespace TrueforceForAll.Core
         // writing it during slot applies (his issue #29), which is why our slot
         // writes never touch it and this lives on its own.
         private const ushort PageBrightness = 0x8040;
-        private const byte SwId            = 0x0D;   // fn-byte sw-id nibble of the captured host
+        private readonly byte SwId         = 0x0D;   // fn-byte sw-id nibble of the captured host
 
         /// <summary>Default / maximum strip length. The real per-wheel length
         /// comes from fn0 at resolve time (10 on G PRO/RS50, 5 on a G923);
@@ -209,6 +211,225 @@ namespace TrueforceForAll.Core
         public WheelLedChannel(Action<string> log)
         {
             _log = log ?? (_ => { });
+        }
+
+        // ---- Settings-only channel ------------------------------------------
+        //
+        // The same discovery and transport, opened for the wheel's settings
+        // (today: its rotation range) by someone who is NOT driving the lights.
+        // It resolves no 0x807A, never wakes a dark panel and never arms, so a
+        // user with the lights off gets nothing written to them. It answers to
+        // its own sw-id (0x0C, beside the lights' 0x0D and the screen's 0x0A),
+        // because every open handle on a collection sees every reply and only
+        // the full function byte tells whose reply it is.
+        private readonly bool _settingsOnly;
+        private const byte SettingsSwId = 0x0C;
+
+        public WheelLedChannel(Action<string> log, bool settingsOnly) : this(log)
+        {
+            _settingsOnly = settingsOnly;
+            if (settingsOnly) { SwId = SettingsSwId; RootGetFn = SettingsSwId; }
+        }
+
+        private byte _idxRange;      // 0x8138 Rotation Range (G PRO, RS50), 0 = absent
+        private byte _idxAperture;   // 0x8123 force feedback, for its aperture (G923 Xbox)
+        private volatile int _knownRangeDeg;
+
+        /// <summary>True when the wheel exposes a range this channel can read
+        /// and write (settings-only channels, once open).</summary>
+        public bool HasRotationRange => _ready && (_idxRange != 0 || _idxAperture != 0);
+
+        /// <summary>True when the wheel has the Rotation Range feature (G PRO,
+        /// RS50), which announces every change, the base's own menu included.
+        /// The G923 Xbox keeps its range in 0x8123 and announces nothing.</summary>
+        public bool AnnouncesRotationRange => _ready && _idxRange != 0;
+
+        /// <summary>The range the wheel last told us, whichever came last: a
+        /// reply to a read or write, or a change it announced on its own (0x8138
+        /// broadcasts the new value whenever it changes). 0 until it has said
+        /// anything on this connection.</summary>
+        public int LastKnownRangeDeg => _knownRangeDeg;
+
+        // The range listener: a handle of its own on the reply collection, read
+        // by HidSharp's input receiver (the steering reader's pattern). It waits
+        // with no timeout, so a quiet wheel costs nothing and throws nothing; a
+        // timed read throws a TimeoutException on every empty pass, which
+        // SimHub logs (first chance) as an error with a stack trace. Passive:
+        // it writes nothing, so it adds no traffic to the pipe the game's force
+        // shares. Every handle gets its own copy of every input report, so it
+        // takes nothing from the replies the queries read.
+        private HidStream _listenStream;
+        private HidSharp.Reports.Input.HidDeviceInputReceiver _listenReceiver;
+        private readonly object _listenGate = new object();
+        private byte[] _listenBuf;
+        private bool _announceLogged;
+
+        /// <summary>True while the range listener runs.</summary>
+        public bool IsListeningForRange
+        {
+            get { var r = _listenReceiver; return r != null && r.IsRunning; }
+        }
+
+        /// <summary>Start hearing the wheel's range announcements as they
+        /// arrive (0x8138 wheels). A change shows in
+        /// <see cref="LastKnownRangeDeg"/>. Opens a handle, so call it off the
+        /// telemetry thread. False when it will not open.</summary>
+        public bool StartRangeListener()
+        {
+            lock (_io)
+            {
+                if (!AnnouncesRotationRange) return false;
+                if (IsListeningForRange) return true;
+                StopRangeListenerLocked();
+                var dev = _replyStream?.Device;
+                if (dev == null) return false;
+                try
+                {
+                    var rd = dev.GetReportDescriptor();
+                    if (!dev.TryOpen(out HidStream s)) return false;
+                    _listenStream = s;
+                    _listenBuf = new byte[Math.Max(LenVeryLong, dev.GetMaxInputReportLength())];
+                    _listenReceiver = rd.CreateHidDeviceInputReceiver();
+                    _listenReceiver.Received += OnRangeListenReceived;
+                    _listenReceiver.Start(s);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    _log($"[RANGE] could not listen for range changes: {ex.Message}");
+                    StopRangeListenerLocked();
+                    return false;
+                }
+            }
+        }
+
+        public void StopRangeListener()
+        {
+            lock (_io) StopRangeListenerLocked();
+        }
+
+        private void StopRangeListenerLocked()
+        {
+            var r = _listenReceiver;
+            var s = _listenStream;
+            _listenReceiver = null;
+            _listenStream = null;
+            try { if (r != null) r.Received -= OnRangeListenReceived; } catch { }
+            try { s?.Close(); } catch { }
+            try { s?.Dispose(); } catch { }
+        }
+
+        private void OnRangeListenReceived(object sender, EventArgs e)
+        {
+            var r = sender as HidSharp.Reports.Input.HidDeviceInputReceiver;
+            if (r == null) return;
+            lock (_listenGate)
+            {
+                var buf = _listenBuf;
+                if (buf == null) return;
+                try
+                {
+                    while (r.TryRead(buf, 0, out HidSharp.Reports.Report report))
+                        NoteRangeBroadcast(buf, report != null ? Math.Min(report.Length, buf.Length) : buf.Length);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>Settings-only open: streams, then the range feature. 0x8138
+        /// first (G PRO, RS50); the G923 Xbox has none and keeps its range in
+        /// 0x8123. Called under the probe gate from TryGroup.</summary>
+        private bool ResolveSettingsFeatures(string stem)
+        {
+            _idxRange = TryGetFeature(WheelRotationRange.PageRotationRange);
+            if (_idxRange == 0)
+                _idxAperture = TryGetFeature(WheelRotationRange.PageForceFeedback);
+            if (_idxRange == 0 && _idxAperture == 0)
+            {
+                _log($"[RANGE] no rotation-range feature answered in group {stem}");
+                return false;
+            }
+            _log(_idxRange != 0
+                ? $"[RANGE] rotation range at feature 0x{_idxRange:X2} (0x8138) via {_devName}"
+                : $"[RANGE] rotation range in the force-feedback feature 0x{_idxAperture:X2} (0x8123) via {_devName}");
+            return true;
+        }
+
+        /// <summary>Read the wheel's rotation range in degrees, or -1.</summary>
+        public int TryReadRotationRange()
+        {
+            lock (_io)
+            {
+                if (!HasRotationRange) return -1;
+                byte idx = _idxRange != 0 ? _idxRange : _idxAperture;
+                byte fn  = _idxRange != 0 ? Fn(1) : Fn(5);   // 0x8138 GET / 0x8123 GET_APERTURE
+                var resp = new byte[LenVeryLong];
+                // No drain first: a drain ends on a read timeout, which SimHub
+                // logs as an error with a stack trace, and this read repeats
+                // while sync runs. TryMatchReply steps over whatever queued up
+                // since, and a late reply to an earlier read still carries a
+                // range the wheel really had, which the next read corrects.
+                if (!TryQueryOn(idx, fn, 0x00, resp, drain: false)) return -1;
+                int deg = WheelRotationRange.ParseDegrees(resp, _lastReplyLength);
+                if (deg > 0) _knownRangeDeg = deg;
+                return deg;
+            }
+        }
+
+        /// <summary>Write the wheel's rotation range and read it back. Returns
+        /// what the wheel then reports (which may differ from the request: a
+        /// direct-drive wheel on an onboard profile can keep that profile's own
+        /// range), or -1 when the write was refused or not acknowledged.</summary>
+        public int TryWriteRotationRange(int degrees)
+        {
+            lock (_io)
+            {
+                if (!HasRotationRange) return -1;
+                byte idx = _idxRange != 0 ? _idxRange : _idxAperture;
+                byte fn  = _idxRange != 0 ? Fn(2) : Fn(6);   // 0x8138 SET / 0x8123 SET_APERTURE
+                var resp = new byte[LenVeryLong];
+                try
+                {
+                    DrainReplies(_replyStream);
+                    WriteShort(WheelRotationRange.BuildHidppSet(RepShort, idx, fn, degrees));
+                    if (!TryMatchReply(_replyStream, idx, fn, resp, maxTimeouts: 2))
+                    {
+                        _log($"[RANGE] write of {degrees} degrees was not acknowledged");
+                        return -1;
+                    }
+                    // Acknowledged: the wheel took it, even if the read below
+                    // fails. Without this a stale value could pass for a change
+                    // made on the wheel.
+                    _knownRangeDeg = degrees;
+                }
+                catch (Exception ex) { _log($"[RANGE] write failed: {ex.Message}"); return -1; }
+                byte getFn = _idxRange != 0 ? Fn(1) : Fn(5);
+                if (!TryQueryOn(idx, getFn, 0x00, resp)) return degrees;   // acknowledged, unread
+                int now = WheelRotationRange.ParseDegrees(resp, _lastReplyLength);
+                if (now > 0) _knownRangeDeg = now;
+                return now > 0 ? now : degrees;
+            }
+        }
+
+        /// <summary>Learn a range change the wheel announced itself: 0x8138's
+        /// broadcast is [rep, FF, idx, 00, hi, lo, ..] with a ZERO function
+        /// byte, which is what makes it a notification rather than a reply.</summary>
+        private void NoteRangeBroadcast(byte[] frame, int n)
+        {
+            if (frame == null || n < 6 || _idxRange == 0) return;
+            if (frame[1] != DevWired || frame[2] != _idxRange || frame[3] != 0x00) return;
+            int deg = WheelRotationRange.ParseDegrees(frame, n);
+            if (deg > 0 && deg != _knownRangeDeg)
+            {
+                _knownRangeDeg = deg;
+                // Once per connection: a knob being turned announces every
+                // 10 degree step. The plugin logs where it settles.
+                if (!_announceLogged)
+                {
+                    _announceLogged = true;
+                    _log($"[RANGE] wheel announces its rotation range changes (first heard: {deg} degrees)");
+                }
+            }
         }
 
         // ---- Discovery + feature resolution ---------------------------------
@@ -336,6 +557,19 @@ namespace TrueforceForAll.Core
                 if (shortS != null) { _cmdShort = shortS; _cmdShortLen = LenShort; _cmdShortRepId = RepShort; }
                 else                { _cmdShort = longS;  _cmdShortLen = LenLong;  _cmdShortRepId = RepLong;  }
 
+                if (_settingsOnly)
+                {
+                    // Nothing below is ours: no rev-light index, no strip
+                    // length, no panel wake. Just the settings feature.
+                    // getFeature replies set _replyStream as a side effect.
+                    if (!ResolveSettingsFeatures(stem)) { DisposeAll(opened); ClearStreams(); return false; }
+                    _ready = true;
+                    foreach (var s in opened)
+                        if (s != _short && s != _long && s != _veryLong)
+                            try { s.Dispose(); } catch { }
+                    return true;
+                }
+
                 byte idx = TryGetFeature(PageRevLights);
                 if (idx == 0)
                 {
@@ -423,6 +657,8 @@ namespace TrueforceForAll.Core
 
         private void ClearStreams()
         {
+            StopRangeListenerLocked();
+            _announceLogged = false;
             _short = _long = _veryLong = _cmdShort = _replyStream = null;
             _stripLen = LedCount;
             _wokeDarkPanel = false;
@@ -433,6 +669,9 @@ namespace TrueforceForAll.Core
             // 32-byte slot write to whatever feature now sits at the old index.
             _idxSlot = 0;
             _idxBrightness = 0;
+            _idxRange = 0;
+            _idxAperture = 0;
+            _knownRangeDeg = 0;
         }
 
         private static void DisposeAll(List<HidStream> streams)
@@ -606,6 +845,7 @@ namespace TrueforceForAll.Core
                     // own change notifications out of them costs nothing and adds
                     // no traffic; see NoteEffectBroadcast.
                     NoteEffectBroadcast(buf, n);
+                    NoteRangeBroadcast(buf, n);
                 }
             }
             finally { try { s.ReadTimeout = old; } catch { } }
@@ -1377,6 +1617,7 @@ namespace TrueforceForAll.Core
                     // Foreign frames are skipped below; a notification among them
                     // still tells us what the wheel is showing.
                     NoteEffectBroadcast(resp, n);
+                    NoteRangeBroadcast(resp, n);
 
                     switch (ClassifyFnReply(resp, n, featureIdx, fnByte))
                     {

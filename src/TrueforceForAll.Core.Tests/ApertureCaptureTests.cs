@@ -140,5 +140,45 @@ namespace TrueforceForAll.Core.Tests
             var tap = Run(Record(SetAperture(720, rid: 0x12)));
             Assert.Equal(720, tap.ObservedRotationRangeDeg);
         }
+
+        // The PlayStation G923 (lg4ff family) takes its range as the classic
+        // extended command F8 81 lo hi, LE16 degrees, on the interrupt OUT
+        // endpoint. G HUB sends it when a profile's rotation applies, and the
+        // wheel cannot report its range, so this write is the only way to
+        // learn what G HUB set.
+        private static byte[] ClassicSetRange(int degrees)
+            => new byte[] { 0xF8, 0x81, (byte)(degrees & 0xff), (byte)(degrees >> 8), 0x00, 0x00, 0x00 };
+
+        [Fact]
+        public void ClassicSetRange_PublishesTheRange()
+        {
+            var tap = Run(Record(ClassicSetRange(360)));
+            Assert.Equal(360, tap.ObservedRotationRangeDeg);
+        }
+
+        [Fact]
+        public void ClassicSetRange_LaterWriteWins_AcrossDialects()
+        {
+            var tap = Run(Record(SetAperture(900)), Record(ClassicSetRange(540)));
+            Assert.Equal(540, tap.ObservedRotationRangeDeg);
+        }
+
+        [Fact]
+        public void ClassicRevLeds_AreNotARange()
+        {
+            // F8 12 is the rev-light bar; its bytes must never read as degrees.
+            var tap = Run(Record(new byte[] { 0xF8, 0x12, 0x1F, 0x01, 0x00, 0x00, 0x00 }));
+            Assert.Null(tap.ObservedRotationRangeDeg);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(39)]
+        [InlineData(1081)]
+        public void ClassicSetRange_ImplausibleValue_IsRejected(int degrees)
+        {
+            var tap = Run(Record(ClassicSetRange(degrees)));
+            Assert.Null(tap.ObservedRotationRangeDeg);
+        }
     }
 }

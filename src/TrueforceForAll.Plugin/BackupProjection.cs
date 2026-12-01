@@ -89,6 +89,12 @@ namespace TrueforceForAll.Plugin
             // iRacing soft lock. Travels: normalised to the car's own lock,
             // nothing wheel-specific in it.
             "IRacingSoftLockEnabled", "IRacingSoftLockStrength",
+            // Steering rotation per game and car, and its stop. Travels: a
+            // preference about how the person likes each game to steer. Each
+            // value is clamped to whatever wheel it lands on, so a 1080 set on
+            // a G PRO becomes 900 on a G923 rather than a refused write.
+            "SteeringRangeByGame", "SteeringRangeByCar", "SteeringRangeStopStrength",
+            "SteeringRangeOtherGames",
             // iRacing kerb strike softening. Travels: it reads the sim's own
             // shock speeds and torque, nothing wheel-specific in it.
             "IRacingKerbSofteningEnabled", "IRacingKerbSoftening", "IRacingKerbSensitivity",
@@ -245,6 +251,10 @@ namespace TrueforceForAll.Plugin
             "RememberSignInEmail", "LastSignInEmail",
             // Last wheel detected on this PC (Account session list display); per-PC hardware.
             "LastUsedWheel",
+            // The rotation the plugin last set on each wheel plugged into this PC:
+            // a fact about that hardware (a PlayStation G923 cannot report it), not
+            // a preference.
+            "SteeringRangeLastSetByWheel",
             // TF4ALL Enhanced Telemetry game-mod install state: the mod lives in THIS
             // PC's Farming Simulator folders, and consent was given here.
             "FsModInstallDeclined", "FsModInstalledVersions",

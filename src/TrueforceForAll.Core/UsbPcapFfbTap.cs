@@ -1755,6 +1755,8 @@ namespace TrueforceForAll.Core
         private const byte ClassicCmdStop            = 0x3;
         private const byte ClassicCmdRefreshForce    = 0xc;
         private const byte ClassicExtendedCommand    = 0xf8;
+        private const byte ClassicExtRevLeds         = 0x12;   // F8 12: rev LEDs
+        private const byte ClassicExtSetRange        = 0x81;   // F8 81 lo hi: rotation range, LE16 degrees
 
         // Parser-thread only. Per slot: the last decoded force, whether we
         // could decode it at all, and whether the slot is currently playing.
@@ -1995,7 +1997,14 @@ namespace TrueforceForAll.Core
         // Why it is worth having: every steering value in the plugin is
         // normalized to -1..1 across THIS range, so it is the missing unit on
         // the condition engine's velocity metric and on any damper gain
-        // measured against it. Diagnostics for now, not wired into force.
+        // measured against it. It also sizes the G923's drawn stop and tells
+        // the panel what G HUB set (SteeringRangeStop): a PlayStation G923
+        // cannot report its range, so the write is the only place to learn it.
+        //
+        // The PlayStation G923 (and the rest of the lg4ff family) takes the
+        // range as the classic extended command F8 81 lo hi, LE16 degrees, on
+        // the interrupt OUT endpoint, so HandleClassicFfbCommand records that
+        // one here too.
         //
         // Bounds of a real Logitech rotation range: 40 degrees was the
         // narrowest the old Profiler would set, 1080 the widest any supported
@@ -2012,6 +2021,22 @@ namespace TrueforceForAll.Core
         {
             get { int d = _observedRangeDeg; return d > 0 ? d : (int?)null; }
         }
+
+        // Record a range write seen on the bus, from either dialect. A value
+        // outside what any Logitech wheel accepts is not a range write.
+        private void NoteObservedRange(int deg, string how)
+        {
+            if (deg < MinPlausibleRangeDeg || deg > MaxPlausibleRangeDeg || deg == _observedRangeDeg) return;
+            _observedRangeDeg = deg;
+            Log($"FFB tap: wheel rotation range set to {deg} degrees ({how}).");
+        }
+
+        // The classic extended commands (F8 xx) seen this capture, each logged
+        // once. Diagnostics for the G923 rotation work: it shows what G HUB
+        // sends a PlayStation G923 when a profile's rotation applies. F8 12 is
+        // the rev LEDs, which the plugin itself writes many times a second, so
+        // it is not logged.
+        private readonly bool[] _classicExtendedSeen = new bool[256];
 
         /// <summary>The decoded DirectInput effect table (conditions,
         /// periodics, ramps). Counters and gain are diagnostics; evaluation
@@ -2209,15 +2234,7 @@ namespace TrueforceForAll.Core
                     // dialect reusing fn6, or a short report whose params are
                     // padding), so drop it rather than publish a wrong unit.
                     if (len >= 6)
-                    {
-                        int deg = (payload[off + 4] << 8) | payload[off + 5];
-                        if (deg >= MinPlausibleRangeDeg && deg <= MaxPlausibleRangeDeg
-                            && deg != _observedRangeDeg)
-                        {
-                            _observedRangeDeg = deg;
-                            Log($"FFB tap: wheel rotation range set to {deg} degrees.");
-                        }
-                    }
+                        NoteObservedRange((payload[off + 4] << 8) | payload[off + 5], "HID++ 0x8123");
                     return;
                 case 0x80:   // SET_GLOBAL_GAINS [gain u16, boost u16]
                     if (len >= 6)
@@ -2706,7 +2723,21 @@ namespace TrueforceForAll.Core
             if (len < 2) return;
 
             byte b0 = payload[off];
-            if (b0 == ClassicExtendedCommand) return;   // rev LEDs and friends
+            if (b0 == ClassicExtendedCommand)   // rev LEDs, the range and friends
+            {
+                byte ext = payload[off + 1];
+                if (ext == ClassicExtSetRange && len >= 4)
+                    NoteObservedRange(payload[off + 2] | (payload[off + 3] << 8), "classic F8 81");
+                if (ext != ClassicExtRevLeds && !_classicExtendedSeen[ext])
+                {
+                    _classicExtendedSeen[ext] = true;
+                    int n = Math.Min(len, 7);
+                    var hex = new System.Text.StringBuilder(n * 3);
+                    for (int i = 0; i < n; i++) hex.Append(i == 0 ? "" : " ").Append(payload[off + i].ToString("X2"));
+                    Log($"FFB tap: classic extended command seen: {hex}.");
+                }
+                return;
+            }
 
             int slots = (b0 >> 4) & 0x0f;
             int cmd   = b0 & 0x0f;

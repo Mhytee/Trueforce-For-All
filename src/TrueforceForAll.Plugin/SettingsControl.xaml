@@ -2935,6 +2935,102 @@
                 <Border Visibility="{Binding Visibility, ElementName=FfbScaleText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="FfbScaleText" Text="1.00"/></Border>
             </Grid>
 
+            <!-- Steering rotation: the wheel's own lock-to-lock range, set by
+                 the plugin per game (and optionally per car), for games with
+                 no rotation setting of their own (Forza). On a G923 the
+                 plugin also draws the stop at its edge, because that wheel
+                 does not hold its own while the stream runs; the strength row
+                 shows only there. Visible whenever the wheel supports it; the
+                 code-behind (SettingsControl.SteeringRange.cs) owns it. Sits
+                 above the Telemetry Based FFB section because it works with or
+                 without it, the game's own FFB included (owner, 2026-11-29). -->
+            <Expander x:Name="SteeringRangeExpander" IsExpanded="False" Visibility="Collapsed" Margin="0,0,0,10">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox x:Name="SteeringRangeCheck" Content="{loc:T SteeringRange_Header}"
+                                  FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
+                                  Checked="SteeringRange_Changed" Unchecked="SteeringRange_Changed"
+                                  ToolTip="{loc:T SteeringRange_Header_Tip}"/>
+                        <!-- The game's rotation, readable with the section shut.
+                             A number and a degree sign, filled by the code-behind. -->
+                        <TextBlock x:Name="SteeringRangeHeaderValue" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="#5B9BEA" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Expander.Header>
+                <StackPanel Margin="0,8,0,0">
+                <TextBlock Style="{StaticResource HelpText}" Margin="0,0,0,6"
+                           Text="{loc:T SteeringRange_Help}"/>
+                <!-- G PRO and RS50 only: a change made on the wheel itself during
+                     a game is saved into the setting that supplied the rotation
+                     (two-way sync, TrueforcePlugin.SteeringRange.cs). -->
+                <TextBlock x:Name="SteeringRangeSyncHelp" Style="{StaticResource HelpText}" Margin="0,0,0,6"
+                           Visibility="Collapsed" Text="{loc:T SteeringRange_SyncHelp}"/>
+                <!-- Live gauge: the arc is the wheel's full travel, the lit ticks
+                     the range it is at now, the marker the rim. Ticks are built
+                     in code (they depend on the wheel and the range); the marker
+                     and the angle move on the meter tick, only while this is on
+                     screen. Geometry: center (100,86), ring radius 62..72. -->
+                <Canvas x:Name="SteeringRangeGauge" Width="200" Height="116" HorizontalAlignment="Center"
+                        Margin="0,2,0,6" IsHitTestVisible="False">
+                    <Path x:Name="SteeringRangeTicksOut" Stroke="#555555" StrokeThickness="2"/>
+                    <Path x:Name="SteeringRangeTicksIn" Stroke="#5B9BEA" StrokeThickness="2"/>
+                    <Path x:Name="SteeringRangeMarker" Fill="#E8E8E8" Data="M 100,12 L 95,3 L 105,3 Z">
+                        <Path.RenderTransform>
+                            <RotateTransform x:Name="SteeringRangeMarkerRotate" CenterX="100" CenterY="86"/>
+                        </Path.RenderTransform>
+                    </Path>
+                    <TextBlock x:Name="SteeringRangeAngleText" Canvas.Top="54" Width="200" TextAlignment="Center"
+                               FontSize="22" FontWeight="SemiBold" Foreground="#E8E8E8"/>
+                    <TextBlock x:Name="SteeringRangeGaugeLabel" Canvas.Top="86" Width="200" TextAlignment="Center"
+                               FontSize="12" FontWeight="SemiBold" Foreground="#5B9BEA"/>
+                </Canvas>
+                <Grid Margin="0,0,0,2">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{loc:T SteeringRange_Rotation}" Style="{StaticResource LabelText}"
+                               ToolTip="{loc:T SteeringRange_Rotation_Tip}"/>
+                    <Slider     Grid.Column="1" x:Name="SteeringRangeSlider" Minimum="180" Maximum="900" SmallChange="10" LargeChange="90"
+                                TickFrequency="10" IsSnapToTickEnabled="True"
+                                ToolTip="{loc:T SteeringRange_Rotation_Tip}"
+                                ValueChanged="SteeringRange_ValueChanged" VerticalAlignment="Center"/>
+                    <Border Visibility="{Binding Visibility, ElementName=SteeringRangeText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SteeringRangeText" Text="900"/></Border>
+                </Grid>
+                <!-- One-press rotations (270 / 360 / 540 / 900, and 1080 on a
+                     wheel that turns that far). Built in code from the wheel's
+                     maximum; the one matching the slider shows as selected. -->
+                <WrapPanel x:Name="SteeringRangePresets" Margin="140,2,0,4"/>
+                <CheckBox x:Name="SteeringRangeCarCheck" Content="{loc:T SteeringRange_ThisCarOnly}" Margin="140,2,0,6"
+                          Checked="SteeringRangeCar_Changed" Unchecked="SteeringRangeCar_Changed"
+                          ToolTip="{loc:T SteeringRange_ThisCarOnly_Tip}" ToolTipService.ShowOnDisabled="True"/>
+                <!-- The rotation for every game without its own (G HUB's model:
+                     per-game profiles plus one for everything else). Global, so
+                     it can be set with no game running. Items built in code:
+                     "leave as it is" plus the quick-pick values that fit. -->
+                <Grid Margin="0,2,0,8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{loc:T SteeringRange_OtherGames}" Style="{StaticResource LabelText}"
+                               ToolTip="{loc:T SteeringRange_OtherGames_Tip}"/>
+                    <ComboBox Grid.Column="1" x:Name="SteeringRangeOtherCombo" VerticalAlignment="Center"
+                              HorizontalAlignment="Left" MinWidth="200"
+                              SelectionChanged="SteeringRangeOther_SelectionChanged"
+                              ToolTip="{loc:T SteeringRange_OtherGames_Tip}"/>
+                </Grid>
+                <StackPanel x:Name="SteeringRangeStopPanel">
+                <Grid Margin="0,0,0,2">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_IRacingSoftLockStopStrength}" Style="{StaticResource LabelText}"
+                               ToolTip="{loc:T TelemetryFfb_IRacingSoftLockStopStrength_Tip}"/>
+                    <Slider     Grid.Column="1" x:Name="SteeringRangeStopSlider" Minimum="0.1" Maximum="1.0" SmallChange="0.05" LargeChange="0.1"
+                                ToolTip="{loc:T TelemetryFfb_IRacingSoftLockStopStrength_Tip}"
+                                TickFrequency="0.1" ValueChanged="SteeringRangeStop_ValueChanged" VerticalAlignment="Center"/>
+                    <Border Visibility="{Binding Visibility, ElementName=SteeringRangeStopText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SteeringRangeStopText" Text="1.00"/></Border>
+                </Grid>
+                <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8"
+                           Text="{loc:T SteeringRange_StopHelp}"/>
+                </StackPanel>
+                <TextBlock x:Name="SteeringRangeStatusText" Style="{StaticResource HelpText}" Margin="0,2,0,4"/>
+                </StackPanel>
+            </Expander>
+
             <Border x:Name="TeleFfbSectionHeaderBorder" Style="{StaticResource SectionHeaderBorder}">
                 <TextBlock x:Name="TeleFfbSectionHeader" Text="{loc:T TelemetryFfb_TeleFfbSection}" Style="{StaticResource SectionHeaderText}"/>
             </Border>

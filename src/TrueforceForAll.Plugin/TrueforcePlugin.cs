@@ -7640,6 +7640,12 @@ namespace TrueforceForAll.Plugin
             }
             catch (Exception ex) { SimHub.Logging.Current.Warn("[TF4ALL] slot restore on exit failed: " + ex.Message); }
 
+            // Steering rotation: nothing to put back (the rotation is the
+            // user's setting and stays on the wheel, G HUB's model); just let a
+            // write in flight land and close the channels.
+            try { CloseSteeringRangeChannels(); }
+            catch (Exception ex) { SimHub.Logging.Current.Warn("[TF4ALL] steering rotation close on exit failed: " + ex.Message); }
+
             _shuttingDown = true;
 
             // Stop the direct reader FIRST. It owns a background thread holding a
@@ -7864,6 +7870,12 @@ namespace TrueforceForAll.Plugin
             // Le Mans Ultimate handover: run or stop the "LMU_Data" reader.
             // Same contract.
             LmuTelemetryTick();
+
+            // Steering rotation: set the wheel's range for this game (or car),
+            // and follow a change made on the wheel itself. A few compares
+            // unless a write or a save is due; any wheel I/O runs on a worker.
+            try { SteeringRangeTick(); }
+            catch (Exception ex) { SimHub.Logging.Current.Warn("[TF4ALL] Steering rotation tick: " + ex.Message); }
 
             // Re-read the wheel's light slots when a sync could not. Silent
             // unless one is owed; see NoteSlotSyncOutcome for why this exists.
@@ -40139,9 +40151,15 @@ namespace TrueforceForAll.Plugin
             var dev = _device;
             if (dev != null) dev.FfbBypassSpikeTaming = false;
             MaybeLogRingHealth(dev);
-            if (!force.HasValue) return force;   // keepalive: the firmware has it
             float amt, target, steer, slDamper;
-            if (!TryGetSoftLockInputs(out amt, out target, out steer, out slDamper)) return force;
+            bool fromRange;
+            if (!TryGetSoftLockInputs(out amt, out target, out steer, out slDamper, out fromRange)) return force;
+            // A keepalive (null) hands the wheel to the firmware, which renders
+            // the game's effects itself, and the sims' locks leave it there.
+            // The steering-rotation stop cannot: on a G923 the firmware's own
+            // stop does not hold, so past the edge the stop is authored on top
+            // of nothing rather than not at all.
+            if (!force.HasValue && !(fromRange && amt > 0f)) return force;
             // Diagnostic BEFORE the early return: the failure we are hunting is
             // an amount that never rises, so a log that only fires when it does
             // cannot see it. Fires near the limit whether or not a lock resulted,
@@ -40152,14 +40170,14 @@ namespace TrueforceForAll.Plugin
                 _lastSoftLockLogMs = slNow;
                 SimHub.Logging.Current.Info(
                     $"[TF4ALL] SOFTLOCK steer={steer:F4} amount={amt:F3} "
-                    + $"target={target:F3} damper={slDamper:F2} in={force.Value} "
-                    + $"spring={_lastSpringAddLsb}");
+                    + $"target={target:F3} damper={slDamper:F2} in={(force.HasValue ? force.Value.ToString() : "none")} "
+                    + $"spring={_lastSpringAddLsb}" + (fromRange ? " src=range" : ""));
             }
             if (amt <= 0f) return force;         // the usual case, nowhere near lock
             if (amt > 1f) amt = 1f;
 
             const float FullScale = 32767f;
-            float cur = force.Value;
+            float cur = force ?? 0;
             // Opposing force first, the same pre-step the reference does. The
             // wall's own direction carries the steer's sign, so a force with
             // the opposite sign is pushing the wheel on past the stop, and it
@@ -40184,8 +40202,10 @@ namespace TrueforceForAll.Plugin
         /// AC bridge sample, or the takeover computation for iRacing and
         /// RaceRoom. False when neither applies, which leaves the force
         /// untouched.</summary>
-        private bool TryGetSoftLockInputs(out float amount, out float target, out float steer, out float damper)
+        private bool TryGetSoftLockInputs(out float amount, out float target, out float steer, out float damper,
+                                          out bool fromRange)
         {
+            fromRange = false;
             var src = _telemetrySource as AcSharedMemoryTelemetrySource;
             if (src != null)
             {
@@ -40203,6 +40223,15 @@ namespace TrueforceForAll.Plugin
                 && (string.Equals(_activeGame, "IRacing", StringComparison.Ordinal)
                     || IsSharedMemoryTakeoverGame(_activeGame)))
                 return TryComputeIRacingSoftLock(out amount, out target, out steer);
+            // Everything else (Forza and every passthrough game): the stop at
+            // the edge of a steering rotation the plugin set on a wheel that
+            // will not hold its own (a G923). The AC bridge above keeps its own
+            // lock and is deliberately not combined with this one.
+            if (TryComputeSteeringRangeStop(out amount, out target, out steer))
+            {
+                fromRange = true;
+                return true;
+            }
             amount = target = steer = 0f;
             return false;
         }

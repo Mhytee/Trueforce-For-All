@@ -2118,6 +2118,22 @@ namespace TrueforceForAll.Plugin
             });
             this.AttachDelegate("Dash.WheelStatus",  () => StreamStatus);
 
+            // ---------- properties: steering rotation ----------
+            //
+            // For a dash to draw the wheel's rotation: the range it is at now
+            // (ours, else what it reports, else its full travel), the widest it
+            // turns, whether the plugin set the range, and where the rim is in
+            // degrees from center (right positive). Field reads only: SimHub
+            // polls every attached delegate on its update tick.
+            this.AttachDelegate("SteeringRotation.Degrees",    () => SteeringRangeCurrentDeg);
+            this.AttachDelegate("SteeringRotation.MaxDegrees", () => SteeringRangeMaxDeg);
+            this.AttachDelegate("SteeringRotation.SetByPlugin", () => SteeringRangeOnWheelDeg > 0);
+            this.AttachDelegate("SteeringRotation.RimAngle",   () =>
+            {
+                float a = SteeringRangeRimAngleDeg;
+                return float.IsNaN(a) ? 0.0 : Math.Round(a, 1);
+            });
+
             // ---------- properties: rev lights, for a dash to mirror ----------
             //
             // The wheel's rev strip, published so a dashboard can draw the same

@@ -216,6 +216,30 @@ namespace TrueforceForAll.Core
 
         public void AllOff() { try { Send(0x00); } catch { } }
 
+        /// <summary>Set the wheel's rotation range: the classic F8 81 command
+        /// (WheelRotationRange.BuildClassicReport) on the same output report as
+        /// the rev lights. The PlayStation G923 cannot report its range back,
+        /// so a true return means the write left the PC, not that the wheel
+        /// took it. One write per change, never a stream, so it shares this
+        /// collection with the game's force the way a G HUB setting change
+        /// would.</summary>
+        public bool SendRotationRange(int degrees)
+        {
+            HidStream s = _stream;
+            if (s == null) return false;
+            try
+            {
+                lock (_io) s.Write(WheelRotationRange.BuildClassicReport(degrees, _reportLen));
+                _log($"[F8-LED] rotation range set to {degrees} degrees (F8 81)");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _log($"[F8-LED] rotation range write failed ({degrees} degrees): {ex.Message}");
+                return false;
+            }
+        }
+
         // ---- Production rev-bar writer -------------------------------------
 
         private int  _lastSetBits = -1;

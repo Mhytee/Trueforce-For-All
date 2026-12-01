@@ -1,0 +1,184 @@
+// The wheel's own rotation range: what each supported wheel accepts, and the
+// bytes that set it.
+//
+// Facts from mescon's Linux driver (github.com/mescon/logitech-trueforce-
+// linux-driver, read 2026-11-28 at 52bc991), facts only:
+//
+//   * G923 PlayStation (C266) speaks no HID++. Its range is the classic
+//     Logitech command F8 81 <lo> <hi> 00 00 00, degrees little-endian, 40 to
+//     900 (mainline/dd-lg4ff.c, from new-lg4ff). It rides the same output
+//     report our F8 12 rev lights already use. The wheel cannot report the
+//     range back.
+//   * G923 Xbox (C26D / C26E) keeps its range inside the force-feedback
+//     feature 0x8123: fn5 GET_APERTURE and fn6 SET_APERTURE, degrees
+//     big-endian, 180 to 900. Our FFB tap already decodes fn6 off the wire.
+//   * G PRO and RS50 use feature 0x8138 (Rotation Range): fn1 GET, fn2 SET
+//     [hi, lo, 00], big-endian degrees, 90 to 2700 in 10 degree steps. The
+//     index MUST come from the wheel's own feature table: on a real G PRO the
+//     RS50's index for this feature (0x18) is the FFB filter. The G PRO turns
+//     1080 degrees, the RS50 2700.
+//
+// Whether the wheel holds its own stop while a Trueforce stream runs:
+// the RS50 does (mescon felt a mid-stream range change at the rim) and the
+// G PRO behaves identically (owner, 2026-11-28: setting the range on the
+// wheel does not hurt Trueforce). The G923 does not: once a stream runs its
+// motor follows the stream and ignores its classic force engine, and
+// Logitech's own SDK draws a G923's end stops itself, as torque in the
+// stream. A G923 user confirmed it under this plugin (2026-11-28): a brief
+// wall at the limit, then free rotation. So on a G923 the plugin draws the
+// stop (SteeringRangeStop), and on the direct-drive wheels it leaves the
+// stop to the wheel.
+
+using System;
+
+namespace TrueforceForAll.Core
+{
+    public static class WheelRotationRange
+    {
+        /// <summary>How a wheel's range is written.</summary>
+        public enum Transport
+        {
+            None,       // not a wheel we know how to set
+            ClassicF8,  // G923 PlayStation: F8 81 on the classic output report
+            Hidpp,      // HID++: 0x8138 where present, else 0x8123's aperture
+        }
+
+        public const int G923MaxDeg = 900;
+        public const int GProMaxDeg = 1080;
+        public const int Rs50MaxDeg = 2700;
+
+        public const byte ClassicPrefix   = 0xF8;
+        public const byte ClassicSetRange = 0x81;
+
+        /// <summary>HID++ Rotation Range feature (G PRO, RS50): fn1 GET,
+        /// fn2 SET [hi, lo, 00].</summary>
+        public const ushort PageRotationRange = 0x8138;
+        /// <summary>HID++ force-feedback feature, whose fn5 / fn6 carry the
+        /// range on a G923 Xbox (GET_APERTURE / SET_APERTURE [hi, lo]).</summary>
+        public const ushort PageForceFeedback = 0x8123;
+
+        static bool IsGPro(ushort pid, string product) =>
+            !WheelDiscovery.IsRs50(pid, product)
+            && (pid == 0xC268 || pid == 0xC272
+                || WheelDiscovery.ClassifyProduct(product) == WheelDiscovery.WheelChassis.GPro);
+
+        /// <summary>The widest range the wheel turns, or 0 when this is not a
+        /// wheel we know. A G PRO in G923 compatibility mode is held to the
+        /// G923's 900: what that mode accepts has not been measured.</summary>
+        public static int MaxDegrees(ushort pid, string product)
+        {
+            if (WheelDiscovery.IsRs50(pid, product)) return Rs50MaxDeg;
+            if (WheelDiscovery.IsG923Pid(pid)) return G923MaxDeg;
+            if (IsGPro(pid, product)) return GProMaxDeg;
+            return 0;
+        }
+
+        /// <summary>The narrowest range offered. The wheels accept less (40 on
+        /// the PlayStation G923, 90 on the direct-drive wheels) but nobody
+        /// steers a car with it, and a 90 degree wheel is the classic sign of
+        /// a range written by mistake. The G923 Xbox refuses anything under
+        /// 180.</summary>
+        public static int MinDegrees(ushort pid, string product)
+        {
+            if (MaxDegrees(pid, product) <= 0) return 0;
+            return 180;
+        }
+
+        public static Transport TransportFor(ushort pid, string product)
+        {
+            if (MaxDegrees(pid, product) <= 0) return Transport.None;
+            // A G PRO wearing the PlayStation G923's PID keeps its own HID++
+            // layout, so it is set like a G PRO.
+            if (pid == 0xC266 && !WheelDiscovery.IsGProInG923Mode(pid, product))
+                return Transport.ClassicF8;
+            return Transport.Hidpp;
+        }
+
+        /// <summary>True when the wheel keeps its own stop at the range's edge
+        /// while our Trueforce stream drives the motor. False on a G923, which
+        /// is why the plugin draws the stop there (see the file header).</summary>
+        public static bool HoldsOwnStopWhileStreaming(ushort pid, string product)
+        {
+            if (MaxDegrees(pid, product) <= 0) return false;
+            return !WheelDiscovery.IsG923Pid(pid) || WheelDiscovery.IsGProInG923Mode(pid, product);
+        }
+
+        /// <summary>True for the wheels whose own menu sets the range and which
+        /// announce the change (G PRO, RS50, through 0x8138), so the plugin can
+        /// follow a change made on the wheel. The G923 has no such menu.</summary>
+        public static bool FollowsWheelMenu(ushort pid, string product) =>
+            TransportFor(pid, product) == Transport.Hidpp && HoldsOwnStopWhileStreaming(pid, product);
+
+        /// <summary>Which setting a rotation set on the wheel itself is saved
+        /// into: the one that supplied the rotation it replaced, the same
+        /// precedence the plugin applies (a game's entry is its switch, and a
+        /// car's own value wins inside it). None when nothing supplied one: the
+        /// plugin was leaving that wheel alone, and still does.</summary>
+        public enum SyncTarget { None, Car, Game, OtherGames }
+
+        public static SyncTarget SyncTargetFor(bool gameHasEntry, bool carHasEntry, int otherGamesDeg)
+        {
+            if (gameHasEntry) return carHasEntry ? SyncTarget.Car : SyncTarget.Game;
+            return otherGamesDeg > 0 ? SyncTarget.OtherGames : SyncTarget.None;
+        }
+
+        /// <summary>A range the wheel will take: inside its bounds, and on the
+        /// direct-drive wheels on the 10 degree grid 0x8138 works in. 0 stays 0
+        /// (no range).</summary>
+        public static int Clamp(int degrees, ushort pid, string product)
+        {
+            int max = MaxDegrees(pid, product);
+            if (max <= 0 || degrees <= 0) return 0;
+            int min = MinDegrees(pid, product);
+            if (degrees < min) degrees = min;
+            if (degrees > max) degrees = max;
+            if (TransportFor(pid, product) == Transport.Hidpp && !WheelDiscovery.IsG923Pid(pid))
+            {
+                degrees = (int)Math.Round(degrees / 10.0, MidpointRounding.AwayFromZero) * 10;
+                if (degrees > max) degrees = max;
+            }
+            return degrees;
+        }
+
+        /// <summary>The classic set-range report for a PlayStation G923:
+        /// report id 0, then F8 81 lo hi 00 00 00, zero-padded to the output
+        /// report's length (at least 8). The same framing as the F8 12 rev
+        /// lights in LegacyLedF8Channel.</summary>
+        public static byte[] BuildClassicReport(int degrees, int reportLength)
+        {
+            if (degrees < 0) degrees = 0;
+            if (degrees > 0xFFFF) degrees = 0xFFFF;
+            var r = new byte[Math.Max(8, reportLength)];
+            r[0] = 0x00;
+            r[1] = ClassicPrefix;
+            r[2] = ClassicSetRange;
+            r[3] = (byte)(degrees & 0xFF);
+            r[4] = (byte)((degrees >> 8) & 0xFF);
+            return r;
+        }
+
+        /// <summary>A SHORT-form HID++ set: [report, FF, feature, fn, hi, lo, 00].
+        /// The same params serve 0x8138 fn2 and 0x8123 fn6 (which ignores the
+        /// third byte).</summary>
+        public static byte[] BuildHidppSet(byte reportId, byte featureIndex, byte fnByte, int degrees)
+        {
+            if (degrees < 0) degrees = 0;
+            if (degrees > 0xFFFF) degrees = 0xFFFF;
+            return new byte[]
+            {
+                reportId, 0xFF, featureIndex, fnByte,
+                (byte)((degrees >> 8) & 0xFF), (byte)(degrees & 0xFF), 0x00,
+            };
+        }
+
+        /// <summary>Degrees from a HID++ reply or rotation broadcast, big-endian
+        /// in the first two params (bytes 4 and 5). -1 when the frame is short
+        /// or the number is not a range any Logitech wheel has.</summary>
+        public static int ParseDegrees(byte[] frame, int length)
+        {
+            if (frame == null || length < 6 || frame.Length < 6) return -1;
+            int deg = (frame[4] << 8) | frame[5];
+            return deg >= 40 && deg <= Rs50MaxDeg ? deg : -1;
+        }
+    }
+}
