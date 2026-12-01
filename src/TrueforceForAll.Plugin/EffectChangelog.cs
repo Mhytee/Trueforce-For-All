@@ -699,9 +699,9 @@ namespace TrueforceForAll.Plugin
                 },
             },
             new ChangelogVersion {
-                // Offline-fallback mirror of the v0.5.1 notes' new effect only;
+                // Offline-fallback mirror of the v0.6.0 notes' new effect only;
                 // the GitHub release body stays the canonical What's-new.
-                Version = new Version(0, 5, 1),
+                Version = new Version(0, 6, 0),
                 Title = "Euro Truck Simulator 2 and American Truck Simulator",
                 Entries = new List<ChangelogEntry>
                 {
