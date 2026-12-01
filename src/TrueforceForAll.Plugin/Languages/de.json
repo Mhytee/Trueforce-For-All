@@ -521,7 +521,7 @@
   "Effects_RevLimiterPulseRateHz": "Pulsrate (Hz):",
   "Effects_RevLimiterPulseRateHz_Tip": "Wie schnell das Summen stottert. Schneller fühlt sich wie ein aggressiver sanfter Begrenzer an.",
   "Effects_ShiftEnabled": "Gangwechsel-Schlag",
-  "Effects_SlipEnabled": "Straßenunebenheiten und Randsteine",
+  "Effects_SlipEnabled": "Straßenunebenheiten",
   "Effects_SlipEnabledTerrainTexture": "Geländetextur",
   "Effects_SomethingFeelBrokenOr": "Fühlt sich etwas kaputt oder einfach falsch an?",
   "Effects_TelemetryEffectsDucking": "Absenken",

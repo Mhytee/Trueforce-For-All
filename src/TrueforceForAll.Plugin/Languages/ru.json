@@ -529,7 +529,7 @@
   "Effects_RevLimiterPulseRateHz": "Частота импульсов (Гц):",
   "Effects_RevLimiterPulseRateHz_Tip": "Как быстро зуммер прерывается. Быстрее ощущается как агрессивный мягкий отсечка-ограничитель.",
   "Effects_ShiftEnabled": "Удар при переключении передач",
-  "Effects_SlipEnabled": "Неровности дороги и поребрики",
+  "Effects_SlipEnabled": "Неровности дороги",
   "Effects_SlipEnabledTerrainTexture": "Текстура грунта",
   "Effects_SomethingFeelBrokenOr": "Что-то сломалось или просто ощущается не так?",
   "Effects_TelemetryEffectsDucking": "Приглушение",

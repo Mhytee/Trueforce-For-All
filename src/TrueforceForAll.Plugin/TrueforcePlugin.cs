@@ -4335,7 +4335,8 @@ namespace TrueforceForAll.Plugin
                 if (clip != null)
                 {
                     double rpmScale = EffectTestClips.RpmScaleFor(clip, EnginePulse?.ObservedMaxRpm ?? 0.0);
-                    int clipMs = loop.StartClipTest(effect, clip, Stopwatch.GetTimestamp(), rpmScale);
+                    int clipMs = loop.StartClipTest(effect, clip, Stopwatch.GetTimestamp(), rpmScale,
+                                                    surfaceTexture: ActiveGameSendsSurfaceTexture);
                     if (clipMs > 0)
                     {
                         _device.ForceActiveFor(clipMs + 200);
@@ -4394,6 +4395,20 @@ namespace TrueforceForAll.Plugin
                 }
             });
             return durationMs;
+        }
+
+        /// <summary>True while the active game is a Forza title, the only source
+        /// of the surface rumble behind Road bumps' Surface texture. One rule
+        /// for two readers: the panel shows the Surface texture controls on
+        /// it, and an effect test plays the texture on it, so a test never
+        /// plays a layer the user cannot see to tune (owner, 2026-11-29).</summary>
+        public bool ActiveGameSendsSurfaceTexture
+        {
+            get
+            {
+                string g = _activeGame;
+                return g == "FM8" || (g != null && g.StartsWith("FH", StringComparison.Ordinal));
+            }
         }
 
         /// <summary>The Stop half of a Test button: end whatever test is

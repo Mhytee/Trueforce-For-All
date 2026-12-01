@@ -521,7 +521,7 @@
   "Effects_RevLimiterPulseRateHz": "Frecuencia del pulso (Hz):",
   "Effects_RevLimiterPulseRateHz_Tip": "Con qué rapidez tartamudea el zumbido. Más rápido se siente como un limitador de corte suave agresivo.",
   "Effects_ShiftEnabled": "Golpe del cambio de marcha",
-  "Effects_SlipEnabled": "Baches y pianos",
+  "Effects_SlipEnabled": "Baches",
   "Effects_SlipEnabledTerrainTexture": "Textura del terreno",
   "Effects_SomethingFeelBrokenOr": "¿Algo se siente roto o simplemente raro?",
   "Effects_TelemetryEffectsDucking": "Atenuación",

@@ -53,7 +53,7 @@ internal static class Program
                     Console.WriteLine("       FixturePrep trim <capture.csv> <clip.csv> <startSec> <endSec>");
                     Console.WriteLine("       FixturePrep freeze <clip.csv> [golden.csv]");
                     Console.WriteLine("       FixturePrep check <clip.csv> <golden.csv>");
-                    Console.WriteLine("       FixturePrep clip <capture.csv> <Effect.csv> <startSec> <endSec> --keep <col,col,...> [--gears <from=to,...>]");
+                    Console.WriteLine("       FixturePrep clip <capture.csv> <Effect.csv> <startSec> <endSec> --keep <col,col,...> [--gears <from=to,...>] [--then <start-end,...>]");
                     Console.WriteLine("       FixturePrep audition <Effect.csv> <EffectClassName> [Property=value ...] [--realtime]");
                     return 2;
             }

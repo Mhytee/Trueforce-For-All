@@ -22,12 +22,30 @@ internal static class TestClipTool
         string inPath = args[1], outPath = args[2];
         double startSec = double.Parse(args[3], CultureInfo.InvariantCulture);
         double endSec   = double.Parse(args[4], CultureInfo.InvariantCulture);
-        string keepArg = null, gearsArg = null;
+        string keepArg = null, gearsArg = null, thenArg = null;
         for (int i = 5; i < args.Length - 1; i++)
         {
             if (args[i] == "--keep") keepArg = args[++i];
             else if (args[i] == "--gears") gearsArg = args[++i];
+            else if (args[i] == "--then") thenArg = args[++i];
         }
+
+        // "--then 4.87-5.87,7.57-8.57": more windows, each joined straight
+        // after the one before, so a moment can repeat at a steady rate (the
+        // gear shift's three upshifts a second apart). Every window keeps its
+        // own length: a row lands at (time into its window) + (the lengths of
+        // the windows before it).
+        var windows = new List<(double Start, double End)> { (startSec, endSec) };
+        if (!string.IsNullOrEmpty(thenArg))
+            foreach (string w in thenArg.Split(','))
+            {
+                int dash = w.IndexOf('-', 1);
+                if (dash <= 0) throw new ArgumentException($"bad --then window '{w}' (want start-end)");
+                double s = double.Parse(w.Substring(0, dash), CultureInfo.InvariantCulture);
+                double e = double.Parse(w.Substring(dash + 1), CultureInfo.InvariantCulture);
+                if (e <= s) throw new ArgumentException($"--then window '{w}' ends before it starts");
+                windows.Add((s, e));
+            }
         if (string.IsNullOrEmpty(keepArg))
             throw new ArgumentException("clip needs --keep <col,col,...> (t_us is always kept)");
 
@@ -64,48 +82,59 @@ internal static class TestClipTool
         }
         int gearCol = Array.IndexOf(header, "gear");
 
-        long t0 = -1, firstKeptUs = -1;
         int kept = 0;
-        string prevGear = null;
+        long firstOutUs = -1;
         var sb = new StringBuilder();
         foreach (string meta in lines.Take(headerAt)) sb.Append(meta).Append('\n');
-        sb.Append("# clip of ").Append(Path.GetFileName(inPath))
-          .Append(' ').Append(startSec.ToString("0.###", CultureInfo.InvariantCulture))
-          .Append("s-").Append(endSec.ToString("0.###", CultureInfo.InvariantCulture)).Append('s');
+        sb.Append("# clip of ").Append(Path.GetFileName(inPath)).Append(' ')
+          .Append(string.Join("+", windows.Select(w =>
+              w.Start.ToString("0.###", CultureInfo.InvariantCulture) + "s-"
+              + w.End.ToString("0.###", CultureInfo.InvariantCulture) + "s")));
         if (gearMap.Count > 0) sb.Append(" gears ").Append(gearsArg.Replace(',', ';'));
         sb.Append('\n');
         sb.Append(string.Join(",", keep.Select(c => header[c]))).Append('\n');
 
-        for (int li = headerAt + 1; li < lines.Length; li++)
+        double offsetSec = 0;
+        foreach (var (winStart, winEnd) in windows)
         {
-            string line = lines[li];
-            if (line.Length == 0 || line[0] == '#') continue;
-            string[] cells = line.Split(',');
-            long tUs = long.Parse(cells[tCol], CultureInfo.InvariantCulture);
-            if (t0 < 0) t0 = tUs;
-
-            // The gear relabel runs over EVERY row, kept or not, so a 'hold'
-            // on the first kept row has the gear from before the window.
-            string gear = gearCol >= 0 && gearCol < cells.Length ? cells[gearCol] : "";
-            if (gearMap.TryGetValue(gear, out string mapped))
-                gear = mapped == "hold" ? (prevGear ?? gear) : mapped;
-            prevGear = gear;
-
-            double sec = (tUs - t0) / 1e6;
-            if (sec < startSec || sec > endSec) continue;
-            if (firstKeptUs < 0) firstKeptUs = tUs;
-
-            for (int k = 0; k < keep.Count; k++)
+            long t0 = -1;
+            string prevGear = null;
+            for (int li = headerAt + 1; li < lines.Length; li++)
             {
-                if (k > 0) sb.Append(',');
-                int col = keep[k];
-                string cell = col < cells.Length ? cells[col] : "";
-                if (col == tCol) sb.Append((tUs - firstKeptUs).ToString(CultureInfo.InvariantCulture));
-                else if (col == gearCol) sb.Append(gear);
-                else sb.Append(Round(cell));
+                string line = lines[li];
+                if (line.Length == 0 || line[0] == '#') continue;
+                string[] cells = line.Split(',');
+                long tUs = long.Parse(cells[tCol], CultureInfo.InvariantCulture);
+                if (t0 < 0) t0 = tUs;
+
+                // The gear relabel runs over EVERY row, kept or not, so a 'hold'
+                // on the first kept row has the gear from before the window.
+                string gear = gearCol >= 0 && gearCol < cells.Length ? cells[gearCol] : "";
+                if (gearMap.TryGetValue(gear, out string mapped))
+                    gear = mapped == "hold" ? (prevGear ?? gear) : mapped;
+                prevGear = gear;
+
+                double sec = (tUs - t0) / 1e6;
+                if (sec < winStart || sec > winEnd) continue;
+
+                // Time into this window plus the windows before it; the whole
+                // clip is then rebased so its first row is 0.
+                long outUs = (long)Math.Round((offsetSec + (sec - winStart)) * 1e6);
+                if (firstOutUs < 0) firstOutUs = outUs;
+
+                for (int k = 0; k < keep.Count; k++)
+                {
+                    if (k > 0) sb.Append(',');
+                    int col = keep[k];
+                    string cell = col < cells.Length ? cells[col] : "";
+                    if (col == tCol) sb.Append((outUs - firstOutUs).ToString(CultureInfo.InvariantCulture));
+                    else if (col == gearCol) sb.Append(gear);
+                    else sb.Append(Round(cell));
+                }
+                sb.Append('\n');
+                kept++;
             }
-            sb.Append('\n');
-            kept++;
+            offsetSec += winEnd - winStart;
         }
 
         if (kept < 2) { Console.WriteLine("window holds fewer than two rows; nothing written"); return 1; }

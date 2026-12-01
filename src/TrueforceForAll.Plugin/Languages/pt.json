@@ -521,7 +521,7 @@
   "Effects_RevLimiterPulseRateHz": "Taxa de pulso (Hz):",
   "Effects_RevLimiterPulseRateHz_Tip": "Com que rapidez o zumbido falha. Mais rápido parece um limitador suave e agressivo.",
   "Effects_ShiftEnabled": "Pancada da troca de marcha",
-  "Effects_SlipEnabled": "Irregularidades da pista e zebras",
+  "Effects_SlipEnabled": "Irregularidades da pista",
   "Effects_SlipEnabledTerrainTexture": "Textura do terreno",
   "Effects_SomethingFeelBrokenOr": "Algo parece quebrado ou simplesmente estranho?",
   "Effects_TelemetryEffectsDucking": "Redução",

@@ -118,10 +118,10 @@ namespace TrueforceForAll.Core
         /// ms including its ring-out tail (the caller keeps the device's
         /// active path open that long), or 0 when nothing was started.</summary>
         public int StartClipTest(TelemetryEffect effect, CsvFrameReader.Capture clip,
-                                 long nowTicks, double rpmScale = 1.0)
+                                 long nowTicks, double rpmScale = 1.0, bool surfaceTexture = true)
         {
             if (effect == null || clip == null || clip.Rows.Count < 2 || _resampler == null) return 0;
-            var test = new EffectClipTest(effect, clip, nowTicks, rpmScale);
+            var test = new EffectClipTest(effect, clip, nowTicks, rpmScale, surfaceTexture);
             effect.BeginClipTest();
             _clipTestRequests.Enqueue(new ClipTestRequest { Start = test });
             return test.TotalMs;

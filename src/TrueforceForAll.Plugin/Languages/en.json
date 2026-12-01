@@ -521,7 +521,7 @@
   "Effects_RevLimiterPulseRateHz": "Pulse rate (Hz):",
   "Effects_RevLimiterPulseRateHz_Tip": "How fast the buzz stutters. Faster feels like an aggressive soft-cut limiter.",
   "Effects_ShiftEnabled": "Gear shift thud",
-  "Effects_SlipEnabled": "Road bumps & curbs",
+  "Effects_SlipEnabled": "Road bumps",
   "Effects_SlipEnabledTerrainTexture": "Terrain texture",
   "Effects_SomethingFeelBrokenOr": "Something feel broken or just off?",
   "Effects_TelemetryEffectsDucking": "Ducking",

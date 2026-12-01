@@ -517,7 +517,7 @@
   "Effects_RevLimiterPulseRateHz": "脉冲频率（Hz）：",
   "Effects_RevLimiterPulseRateHz_Tip": "蜂鸣断续得多快。更快像一个凶狠的软断油限制器。",
   "Effects_ShiftEnabled": "换挡闷响",
-  "Effects_SlipEnabled": "路面颠簸与路肩",
+  "Effects_SlipEnabled": "路面颠簸",
   "Effects_SlipEnabledTerrainTexture": "地面质感",
   "Effects_SomethingFeelBrokenOr": "有什么坏了，或者就是不太对？",
   "Effects_TelemetryEffectsDucking": "压低",

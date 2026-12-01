@@ -1080,11 +1080,10 @@ namespace TrueforceForAll.Plugin
                     // The Road bumps "Surface texture (Forza)" section only
                     // shows while a Forza title is active: no other source
                     // supplies SurfaceRumble, and dead knobs read as broken.
+                    // The plugin's rule, which the effect Test also follows.
                     if (BumpsSurfacePanel != null)
                     {
-                        bool forzaGame = mbGame == "FM8"
-                            || (mbGame != null && mbGame.StartsWith("FH", StringComparison.Ordinal));
-                        BumpsSurfacePanel.Visibility = forzaGame
+                        BumpsSurfacePanel.Visibility = _plugin.ActiveGameSendsSurfaceTexture
                             ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
                     }
                     // Per-game effect availability (owner rule 2026-08-08,

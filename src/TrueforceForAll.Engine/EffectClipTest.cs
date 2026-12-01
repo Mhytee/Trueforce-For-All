@@ -20,6 +20,12 @@
 //   - Its rev range, when the caller knows the user's. rpmScale maps the
 //     clip's revs onto the live car's, so the engine note sits where that
 //     car's does and the redline buzz meets that car's redline.
+//
+// One thing is dropped when the caller says the user's game cannot produce
+// it: Forza's surface rumble (surfaceTexture: false). Road bumps' Surface
+// texture controls only show while a Forza title is active, so outside one
+// a test that played the texture would play something the user can neither
+// tune nor ever feel on track (owner, 2026-11-29).
 
 using System;
 using System.Collections.Generic;
@@ -38,6 +44,7 @@ namespace TrueforceForAll.Core
         private readonly TelemetryEffect _effect;
         private readonly IReadOnlyList<ReplayRow> _rows;
         private readonly double _rpmScale;
+        private readonly bool _surfaceTexture;
         private readonly long _startTicks;
         private readonly long _firstUs;
         private readonly long _durationUs;
@@ -51,9 +58,12 @@ namespace TrueforceForAll.Core
         /// owning loop is ticked with.</param>
         /// <param name="rpmScale">Multiplier on the clip's RPM, max RPM and
         /// redline (see the header). 1 plays the clip's own car.</param>
+        /// <param name="surfaceTexture">False drops the clip's surface rumble
+        /// (see the header), for a game that never sends it.</param>
         public EffectClipTest(TelemetryEffect effect, CsvFrameReader.Capture clip,
-                              long startTicks, double rpmScale = 1.0)
+                              long startTicks, double rpmScale = 1.0, bool surfaceTexture = true)
         {
+            _surfaceTexture = surfaceTexture;
             _effect = effect ?? throw new ArgumentNullException(nameof(effect));
             if (clip == null) throw new ArgumentNullException(nameof(clip));
             if (clip.Rows.Count < 2) throw new ArgumentException("clip needs at least two rows", nameof(clip));
@@ -120,6 +130,7 @@ namespace TrueforceForAll.Core
 
             f.NumCylinders     = null;
             f.EngineIsElectric = null;
+            if (!_surfaceTexture) f.SurfaceRumble = null;
             if (_rpmScale != 1.0)
             {
                 f.Rpms       *= _rpmScale;

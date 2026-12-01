@@ -225,7 +225,7 @@
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1793","CheckBox","EngineHighRpmBoostCheck","ToolTip","Extra engine-pulse strength that ramps in above 50% RPM, so high revs stay strong in the wheel instead of fading.",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1797","TextBlock","EngineExpander/StackPanel[1]/Grid[9]/TextBlock[1]","Text","  Amount:",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1800","TextBox","EngineHighRpmBoostText","Text","0.70","numeric"
-"src/TrueforceForAll.Plugin/SettingsControl.xaml","1809","CheckBox","SlipEnabledCheck","Content","Road bumps & curbs",""
+"src/TrueforceForAll.Plugin/SettingsControl.xaml","1809","CheckBox","SlipEnabledCheck","Content","Road bumps",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1813","TextBlock","BumpsNewBadge/TextBlock[1]","Text","NEW",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1816","Button","BumpsTestButton","Content","Test",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1817","Button","BumpsRevertBtn","Content","↶","glyph"

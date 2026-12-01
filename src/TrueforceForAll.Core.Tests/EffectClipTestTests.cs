@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using TrueforceForAll.Core;
 using TrueforceForAll.Plugin.Effects;
@@ -76,8 +77,9 @@ namespace TrueforceForAll.Core.Tests
         // send every Test button back to its synthetic shape.
         private static readonly string[] ExpectedClips =
         {
-            "AxleSlipEffect", "EnginePulseEffect", "GearShiftEffect", "KerbThumpEffect",
-            "LockupJudderEffect", "RevLimiterEffect", "RoadBumpsEffect", "TractionLossEffect",
+            "AbsClickEffect", "AxleSlipEffect", "CollisionEffect", "DrsEffect", "EnginePulseEffect",
+            "GearShiftEffect", "KerbThumpEffect", "LockupJudderEffect", "PitLimiterEffect",
+            "RevLimiterEffect", "RoadBumpsEffect", "TractionLossEffect",
         };
 
         [Fact]
@@ -169,9 +171,10 @@ namespace TrueforceForAll.Core.Tests
         [Fact]
         public void RoadBumpsClip_PlaysTheSurfaceTexture_OnlyWhileItsBoxIsTicked()
         {
-            // Owner call 2026-11-11. The clip carries Forza's surface channel
-            // and the player passes it through untouched: the effect's own
-            // "Surface texture" tick box decides, exactly as it does on track.
+            // Owner call 2026-11-11, with a Forza title active (outside one the
+            // texture is left out entirely: the test below). The clip carries
+            // Forza's surface channel and the player passes it through: the
+            // effect's own "Surface texture" tick box decides, as on track.
             // Ticked, the test is the texture plus the jolt; unticked, the
             // bumps alone. A player that strips the channel, or a gate that
             // stops reading the box during a test, breaks one half of this.
@@ -190,7 +193,27 @@ namespace TrueforceForAll.Core.Tests
             Assert.True(joltPeak > 0.02f, $"unticked, the bumps themselves went silent (peak {joltPeak:F4})");
         }
 
-        private static float[] PlayRoadBumpsClip(bool surfaceEnabled)
+        [Fact]
+        public void RoadBumpsClip_LeavesTheSurfaceTextureOut_WhenTheGameNeverSendsIt()
+        {
+            // Owner call 2026-11-29. The Surface texture controls only show
+            // while a Forza title is active, so elsewhere the test leaves the
+            // texture out, ticked box or not: it was a layer the user could
+            // not tune and would never feel on track (it read as untouchable
+            // white noise with iRacing active). The bumps still play.
+            float[] forza = PlayRoadBumpsClip(surfaceEnabled: true);
+            float[] other = PlayRoadBumpsClip(surfaceEnabled: true, surfaceTexture: false);
+
+            double textureForza = Rms(forza, 0, 1500 * 4);
+            double textureOther = Rms(other, 0, 1500 * 4);
+            Assert.True(textureOther < textureForza / 3.0,
+                $"outside Forza the surface texture still played (rms {textureOther:F4} against {textureForza:F4})");
+
+            float joltPeak = other.Max(v => Math.Abs(v));
+            Assert.True(joltPeak > 0.02f, $"outside Forza the bumps themselves went silent (peak {joltPeak:F4})");
+        }
+
+        private static float[] PlayRoadBumpsClip(bool surfaceEnabled, bool surfaceTexture = true)
         {
             // The shipped Road bumps settings (RoadBumpsSettings' defaults).
             var bumps = new RoadBumpsEffect
@@ -202,8 +225,134 @@ namespace TrueforceForAll.Core.Tests
             var sink = new CaptureSink();
             var loop = NewLoop(sink, bumps);
             var buf = new float[EngineLoop.BatchSamples];
-            int totalMs = loop.StartClipTest(bumps, EffectTestClips.For(bumps), nowTicks: 0);
+            int totalMs = loop.StartClipTest(bumps, EffectTestClips.For(bumps), nowTicks: 0,
+                                             surfaceTexture: surfaceTexture);
             for (int ms = 1; ms <= totalMs; ms++) loop.RunOneTick(buf, ms * 1000L, 0f, 0f, 0f);
+            return sink.Samples.ToArray();
+        }
+
+        [Fact]
+        public void GearShiftClip_ThudsThreeTimes_OneSecondApart()
+        {
+            // Owner call 2026-11-29: one shift thud is the test, repeated once
+            // a second for about three seconds. The clip is three full-throttle
+            // upshifts from one pull joined a second apart (README), so each
+            // second holds exactly one thud and the gaps between stay quiet.
+            var shift = new GearShiftEffect();
+            var sink = new CaptureSink();
+            var loop = NewLoop(sink, shift);
+            var buf = new float[EngineLoop.BatchSamples];
+            int totalMs = loop.StartClipTest(shift, EffectTestClips.For(shift), nowTicks: 0);
+            for (int ms = 1; ms <= totalMs; ms++) loop.RunOneTick(buf, ms * 1000L, 0f, 0f, 0f);
+            float[] s = sink.Samples.ToArray();
+
+            Assert.InRange(totalMs, 2800, 3600);
+            for (int k = 0; k < 3; k++)
+            {
+                float thud = Peak(s, k * 1000 + 100, k * 1000 + 400);
+                Assert.True(thud > 0.05f, $"no thud in second {k + 1} (peak {thud:F4})");
+                float gap = Peak(s, k * 1000 + 450, (k + 1) * 1000 + 100);
+                Assert.True(gap < thud / 10f, $"second {k + 1} is not a single thud (gap peak {gap:F4} against {thud:F4})");
+            }
+        }
+
+        // ------------------------------------------------ hand-written clips
+        //
+        // Collision, ABS, DRS and the pit limiter each read one simple signal,
+        // so their clips are written by hand rather than recorded (owner call
+        // 2026-11-29; README). Collision and ABS time their refractory window
+        // and holds on a clock of their own, so those tests run it in step
+        // with the loop.
+
+        [Fact]
+        public void CollisionClip_HitsThreeTimes_OneSecondApart_EachHarder()
+        {
+            // Owner call 2026-11-29: three hits a second apart, each a harder
+            // collision than the last, so the test shows the strength growing.
+            var hit = new CollisionEffect();
+            float[] s = PlayClipOnLoopClock(hit, c => hit.Clock = c);
+
+            var peaks = new float[3];
+            for (int k = 0; k < 3; k++)
+            {
+                peaks[k] = Peak(s, k * 1000 + 50, k * 1000 + 350);
+                Assert.True(peaks[k] > 0.05f, $"no hit in second {k + 1} (peak {peaks[k]:F4})");
+                float gap = Peak(s, k * 1000 + 400, (k + 1) * 1000 + 50);
+                Assert.True(gap < peaks[k] / 10f, $"second {k + 1} is not a single hit (gap peak {gap:F4} against {peaks[k]:F4})");
+            }
+            Assert.True(peaks[0] < peaks[1] * 0.9f && peaks[1] < peaks[2] * 0.9f,
+                $"the hits do not grow: {peaks[0]:F3}, {peaks[1]:F3}, {peaks[2]:F3}");
+
+            // The light first hit (0.6) is under the threshold slider's top,
+            // so a user at the top loses it, as they would on track. The other
+            // two clear every threshold.
+            var high = new CollisionEffect { MinThreshold = 1.0f };
+            float[] h = PlayClipOnLoopClock(high, c => high.Clock = c);
+            Assert.Equal(0f, Peak(h, 50, 350));
+            Assert.True(Peak(h, 1050, 1350) > 0.05f, "the threshold at its top silenced the second hit");
+            Assert.True(Peak(h, 2050, 2350) > 0.05f, "the threshold at its top silenced the third hit");
+        }
+
+        [Fact]
+        public void AbsClip_PerTickClicksOnEachPump_PulsePlaysStraightThrough()
+        {
+            // Assetto Corsa's shape: the flag switches on with each pump, 30 ms
+            // on and 50 ms off, 24 pumps from 0.1 s. Per tick clicks on every
+            // pump with quiet between; Pulse mode plays its own rhythm through.
+            var perTick = new AbsClickEffect { Mode = AbsMode.PerTick };
+            float[] t = PlayClipOnLoopClock(perTick, c => perTick.Clock = c);
+            for (int pump = 0; pump < 24; pump++)
+            {
+                int at = 100 + pump * 80;
+                Assert.True(Peak(t, at, at + 40) > 0.05f, $"Per tick: no click on pump {pump + 1}");
+                Assert.Equal(0f, Peak(t, at + 50, at + 80));
+            }
+
+            var pulse = new AbsClickEffect { Mode = AbsMode.Pulse };
+            float[] p = PlayClipOnLoopClock(pulse, c => pulse.Clock = c);
+            for (int at = 110; at + 83 <= 1970; at += 83)
+                Assert.True(Peak(p, at, at + 83) > 0.05f, $"Pulse: went quiet at {at} ms with ABS still pumping");
+            Assert.Equal(0f, Peak(p, 2110, 2400));
+        }
+
+        [Fact]
+        public void DrsClip_ChirpsOnOpening_HumsWhileOpen_StopsOnClosing()
+        {
+            // Opens at 0.05 s, closes at 1.35 s.
+            var drs = new DrsEffect();
+            float[] s = PlayClipOnLoopClock(drs);
+            Assert.True(Peak(s, 40, 150) > 0.05f, "no chirp as DRS opened");
+            for (int at = 300; at < 1300; at += 100)
+                Assert.True(Peak(s, at, at + 100) > 0.01f, $"the hum went quiet at {at} ms with DRS still open");
+            Assert.Equal(0f, Peak(s, 1400, 1900));
+        }
+
+        [Fact]
+        public void PitLimiterClip_PulsesForTheWholePass()
+        {
+            // 2 s on the limiter at 60 km/h; the 6 Hz pulse fills every 200 ms.
+            var pit = new PitLimiterEffect();
+            float[] s = PlayClipOnLoopClock(pit);
+            for (int at = 0; at < 2000; at += 200)
+                Assert.True(Peak(s, at, at + 200) > 0.05f, $"the pit limiter went quiet at {at} ms");
+            Assert.Equal(0f, Peak(s, 2050, 2300));
+        }
+
+        // An effect's shipped clip, 1 ms a tick from the start. setClock, when
+        // given, hands the effect a clock that follows the loop's.
+        private static float[] PlayClipOnLoopClock(TelemetryEffect effect, Action<Func<long>> setClock = null)
+        {
+            long nowMs = 0;
+            setClock?.Invoke(() => nowMs * Stopwatch.Frequency / 1000);
+            var sink = new CaptureSink();
+            var loop = NewLoop(sink, effect);
+            var buf = new float[EngineLoop.BatchSamples];
+            int totalMs = loop.StartClipTest(effect, EffectTestClips.For(effect), nowTicks: 0);
+            for (int ms = 1; ms <= totalMs; ms++)
+            {
+                nowMs = ms;
+                loop.RunOneTick(buf, ms * 1000L, 0f, 0f, 0f);
+            }
             return sink.Samples.ToArray();
         }
 

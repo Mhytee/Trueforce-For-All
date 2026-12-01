@@ -75,6 +75,10 @@ namespace TrueforceForAll.Plugin.Effects
         private float  _lastFireMagnitude;
         private static readonly long TicksPerMs = System.Diagnostics.Stopwatch.Frequency / 1000;
 
+        /// <summary>The clock the refractory window is timed on, in Stopwatch
+        /// ticks. Tests swap it for a virtual one.</summary>
+        internal Func<long> Clock { get; set; } = System.Diagnostics.Stopwatch.GetTimestamp;
+
         public override bool IsActive => IsTesting || (Enabled && _envelopeRemaining > 0);
 
         public override double ActivityLevel
@@ -137,7 +141,7 @@ namespace TrueforceForAll.Plugin.Effects
             // Refractory: suppress retrigger within RefractoryMs UNLESS the
             // new hit is significantly harder than the last one (>1.5x), in
             // which case we override and play the bigger hit.
-            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long now = Clock();
             long elapsedMs = (now - _lastFireTicks) / TicksPerMs;
             if (_lastFireTicks != 0
                 && elapsedMs < RefractoryMs
