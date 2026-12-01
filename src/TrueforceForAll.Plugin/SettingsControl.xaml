@@ -2864,6 +2864,17 @@
 
             </StackPanel> <!-- /TelemetryEffectsPanel -->
 
+            <!-- Put this game's effects back to stock: its built-in preset, or
+                 for a game that ships none, a fresh preset named after the
+                 game. Handler confirms first and asks whether to keep or
+                 delete the user's own preset. Last in the tab because it acts
+                 on everything above it, and outside TelemetryEffectsPanel so
+                 audio-only mode (which disables that panel) can still reset.
+                 Tooltip only, no help line: help text is a tooltip here. -->
+            <Button x:Name="EffectsResetButton" Content="{loc:T Effects_EffectsReset}" Padding="10,3"
+                    Margin="0,20,0,0" HorizontalAlignment="Left" Click="EffectsReset_Click"
+                    ToolTip="{loc:T Effects_EffectsReset_Tip}"/>
+
 
             <!-- The donation block (Patreon / Ko-fi) and the full "Spread the
                  word" section moved to the dedicated "Support us" tab, to keep

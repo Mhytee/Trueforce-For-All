@@ -23699,40 +23699,16 @@ namespace TrueforceForAll.Plugin
 
             // Seed from the AC baseline (always installed by
             // InstallBuiltinPresetsIfMissing). Bail safely if it's somehow absent.
-            if (!Settings.Presets.TryGetValue("Assetto Corsa (default)", out var seed) || seed == null)
+            if (!Settings.Presets.TryGetValue(SeedSourcePresetName, out var seed) || seed == null)
                 return;
 
-            // The readable name, not the code. SimHub's codes are keys and are
-            // never renamed, but a preset's NAME is free, and a player looking at
-            // a dropdown row saying "RRRE" has to know it means RaceRoom. Existing
-            // presets keep whatever they were called; only new seeds get this.
-            string presetName = GameNames.Display(gameName);
-            if (string.IsNullOrEmpty(presetName)) presetName = gameName;
+            string presetName = SeededPresetNameFor(gameName);
+            // Write the seeded copy as a user-library file (it's a fresh,
+            // user-mutable preset for this newly-seen game). A failed write
+            // is logged inside; the bind below then finds no preset and
+            // leaves the game unbound, as before.
             if (!Settings.Presets.ContainsKey(presetName))
-            {
-                // Write the seeded copy as a user-library file (it's a fresh,
-                // user-mutable preset for this newly-seen game).
-                try
-                {
-                    var clone = CloneSnapshot(seed);
-                    // Stamp a sentinel PackName so BackfillAuthorOnLocalPresets
-                    // recognises this as a shipped seed, not user-authored
-                    // work, and skips stamping the user's name on it.
-                    // SaveSectionToActivePreset clears the sentinel on the
-                    // user's first edit so the preset becomes "theirs" the
-                    // moment they touch a slider.
-                    clone.PackName = SeededPresetSentinel;
-                    string json = Newtonsoft.Json.JsonConvert.SerializeObject(
-                        clone, Newtonsoft.Json.Formatting.Indented);
-                    BuiltinPresetWriter.WriteGame(UserPresets.CurrentFolder, presetName, json);
-                    UserPresets.Reload();
-                    RebuildPresetCacheFromFolders();
-                }
-                catch (Exception ex)
-                {
-                    SimHub.Logging.Current.Warn($"[TF4ALL] Seeded preset write for '{presetName}' failed: {ex.Message}");
-                }
-            }
+                WriteSeededGamePreset(presetName);
 
             SetDefaultPresetForGame(gameName, presetName);
 
@@ -23741,6 +23717,64 @@ namespace TrueforceForAll.Plugin
             _activePresetName = presetName;
             SimHub.Logging.Current.Info(
                 $"[TF4ALL] No default for '{gameName}'; created preset '{presetName}' seeded from the Assetto Corsa baseline.");
+        }
+
+        // The built-in every game without one of its own starts from.
+        private const string SeedSourcePresetName = "Assetto Corsa (default)";
+
+        // The name a game's seeded preset gets. The readable name, not the
+        // code. SimHub's codes are keys and are never renamed, but a preset's
+        // NAME is free, and a player looking at a dropdown row saying "RRRE"
+        // has to know it means RaceRoom. Existing presets keep whatever they
+        // were called; only new seeds get this.
+        private static string SeededPresetNameFor(string gameName)
+        {
+            string presetName = GameNames.Display(gameName);
+            return string.IsNullOrEmpty(presetName) ? gameName : presetName;
+        }
+
+        /// <summary>Write a fresh copy of a built-in into the user library
+        /// under <paramref name="presetName"/>, replacing any file already
+        /// there, and reload the cache. Shared by the first-sight seed
+        /// (EnsureSeededGamePreset) and Reset effects. The copy is of
+        /// <paramref name="source"/>, or the Assetto Corsa baseline when
+        /// null; <paramref name="ffbFrom"/>, when given, supplies the FFB-tab
+        /// sections in place of the source's (Reset effects carries the
+        /// user's over). Returns false, logged, when the source is missing or
+        /// the write failed.</summary>
+        private bool WriteSeededGamePreset(string presetName,
+            GameSettingsSnapshot source = null, GameSettingsSnapshot ffbFrom = null)
+        {
+            if (Settings?.Presets == null || string.IsNullOrEmpty(presetName)) return false;
+            var seed = source;
+            if (seed == null && (!Settings.Presets.TryGetValue(SeedSourcePresetName, out seed) || seed == null))
+            {
+                SimHub.Logging.Current.Warn($"[TF4ALL] Seeded preset write for '{presetName}' skipped: the '{SeedSourcePresetName}' baseline is missing.");
+                return false;
+            }
+            try
+            {
+                var clone = CloneSnapshot(seed);
+                if (ffbFrom != null) CopyFfbTabSections(ffbFrom, clone);
+                // Stamp a sentinel PackName so BackfillAuthorOnLocalPresets
+                // recognises this as a shipped seed, not user-authored
+                // work, and skips stamping the user's name on it.
+                // SaveSectionToActivePreset clears the sentinel on the
+                // user's first edit so the preset becomes "theirs" the
+                // moment they touch a slider.
+                clone.PackName = SeededPresetSentinel;
+                string json = Newtonsoft.Json.JsonConvert.SerializeObject(
+                    clone, Newtonsoft.Json.Formatting.Indented);
+                BuiltinPresetWriter.WriteGame(UserPresets.CurrentFolder, presetName, json);
+                UserPresets.Reload();
+                RebuildPresetCacheFromFolders();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                SimHub.Logging.Current.Warn($"[TF4ALL] Seeded preset write for '{presetName}' failed: {ex.Message}");
+                return false;
+            }
         }
 
         // Deep-clone a snapshot via JSON round-trip so the new game's preset
@@ -32461,6 +32495,15 @@ namespace TrueforceForAll.Plugin
             {
                 string folder = wasBuiltin ? BuiltinPresets.CurrentFolder : UserPresets.CurrentFolder;
                 BuiltinPresetWriter.RenameGame(folder, oldName, newName);
+                // RenameGame only repoints the shared game-defaults file. The
+                // per-user overrides live in settings, so follow the rename
+                // there too, in EVERY slot and before the rebuild overlays the
+                // active one. Left alone, an override kept pointing at a name
+                // that no longer existed and silently fell back to the shared
+                // default; if a preset was later created under the old name
+                // (Reset effects recreates the game-named one), the override
+                // would have latched onto that stranger instead.
+                RepointGameDefaultOverrides(oldName, newName);
                 if (wasBuiltin) BuiltinPresets.Reload(); else UserPresets.Reload();
                 RebuildPresetCacheFromFolders();
             }
@@ -32645,6 +32688,441 @@ namespace TrueforceForAll.Plugin
             }
             PersistSettingsCore();
             SimHub.Logging.Current.Info($"[TF4ALL] Cleared default preset for '{gameName}'.");
+            return true;
+        }
+
+        // Per-user game-default overrides (UserDataSlot.OverrideGameDefaults)
+        // are keyed game -> preset NAME and live in settings, outside the
+        // preset folders, so the folder-side rename / delete plumbing never
+        // sees them. These two keep them in step, across every local user's
+        // slot. newName null = drop the entries instead of repointing them.
+        private void RepointGameDefaultOverrides(string oldName, string newName)
+        {
+            if (Settings?.UserSlots == null || string.IsNullOrEmpty(oldName)) return;
+            foreach (var slot in Settings.UserSlots.Values)
+            {
+                var ovr = slot?.OverrideGameDefaults;
+                if (ovr == null || ovr.Count == 0) continue;
+                foreach (var game in new List<string>(ovr.Keys))
+                {
+                    if (!string.Equals(ovr[game], oldName, StringComparison.Ordinal)) continue;
+                    if (string.IsNullOrEmpty(newName)) ovr.Remove(game);
+                    else ovr[game] = newName;
+                }
+            }
+        }
+
+        // ---------- Reset effects to default ----------
+        //
+        // The Effects tab's "Reset effects to default" button. It resets THAT
+        // TAB: every effect section goes back to stock, while the preset
+        // sections the FFB tab owns (scale / smoothing / invert, spike
+        // reduction, stationary spring) keep both their live values and
+        // whatever the user's preset had saved for them. A button on the
+        // Effects tab must not swing the wheel's force, and must not leave
+        // the FFB tab reading "unsaved" either.
+        //
+        // Stock effects come from the game's built-in preset when one ships,
+        // otherwise from the Assetto Corsa baseline. Where the game lands:
+        //   - on the built-in itself, when the FFB sections being carried
+        //     already match what the built-in saves (nothing to carry);
+        //   - otherwise on a preset WRITTEN to the user library, holding the
+        //     stock effects plus the carried FFB sections. For a game with no
+        //     built-in that is the preset named after the game; for a game
+        //     with one it takes the name of the preset the user was on.
+        // The active car goes back to its built-in car preset when one ships,
+        // otherwise to no car preset. The user's own presets are deleted or
+        // kept on their say-so; nothing the dialog did not name is destroyed.
+
+        /// <summary>What a reset would do right now, for the confirm dialog.
+        /// Names are library keys; the UI maps them for display.</summary>
+        public sealed class EffectsResetPlan
+        {
+            /// <summary>SimHub game code of the game being reset.</summary>
+            public string GameName;
+            /// <summary>The preset the game lands on.</summary>
+            public string TargetPresetName;
+            /// <summary>True when the reset writes TargetPresetName into the
+            /// user library (stock effects plus the carried FFB sections);
+            /// false when the game lands on its built-in as shipped.</summary>
+            public bool TargetIsWritten;
+            /// <summary>The user's active game preset, the one the dialog
+            /// asks about. Null when there is nothing of theirs to delete
+            /// (a built-in or an untouched seed is active).</summary>
+            public string UserPresetName;
+            /// <summary>Set when keeping the user's preset means renaming it,
+            /// because it holds the name the written preset takes: the name
+            /// it would get. Null otherwise.</summary>
+            public string KeptPresetName;
+            /// <summary>Other games whose default is UserPresetName. Deleting
+            /// it sends them back to their own defaults.</summary>
+            public List<string> OtherGames = new List<string>();
+            /// <summary>The active car, or null when none is loaded.</summary>
+            public string CarId;
+            /// <summary>The user's active car preset, or null.</summary>
+            public string UserCarPresetName;
+            /// <summary>The built-in car preset the car returns to, or null
+            /// when the car ships none (it returns to no car preset).</summary>
+            public string StockCarPresetName;
+            /// <summary>The built-in the stock effects are read from.</summary>
+            internal string SourcePresetName;
+        }
+
+        private static bool IsPristineSeed(GameSettingsSnapshot snap)
+            => snap != null && string.Equals(snap.PackName, SeededPresetSentinel, StringComparison.Ordinal);
+
+        // First free "<name> (old)" for a preset that is kept under a new
+        // name. Localized like any other text the user reads.
+        private string KeptNameFor(string presetName)
+            => MakeUniqueGamePresetName(Loc.F("Plugin_ResetKeptPresetName_Fmt", presetName));
+
+        // The preset-scoped sections whose controls sit on the FFB tab:
+        // Master (scale, smoothing, invert), spike reduction and stationary
+        // spring. Everything else a snapshot carries belongs to the Effects
+        // tab. A new preset-scoped FFB-tab setting needs a line here, in
+        // FfbTabSectionsMatch and in the apply overlay in
+        // ResetEffectsToDefault, or Reset effects will reset it.
+        private static void CopyFfbTabSections(GameSettingsSnapshot from, GameSettingsSnapshot to)
+        {
+            to.FfbScale                      = from.FfbScale;
+            to.FfbInvertSign                 = from.FfbInvertSign;
+            to.FfbSmoothTimeConstantMs       = from.FfbSmoothTimeConstantMs;
+            to.FfbSpikeTamingEnabled         = from.FfbSpikeTamingEnabled;
+            to.FfbSpikeUseSlewLimiter        = from.FfbSpikeUseSlewLimiter;
+            to.FfbSpikeMaxLsbPerMs           = from.FfbSpikeMaxLsbPerMs;
+            to.FfbPeakSoftLimitLsb           = from.FfbPeakSoftLimitLsb;
+            to.FfbSpikeTransientThresholdLsb = from.FfbSpikeTransientThresholdLsb;
+            to.StationarySpringEnabled       = from.StationarySpringEnabled;
+            to.StationarySpringStrength      = from.StationarySpringStrength;
+            to.StationarySpringCutoffKmh     = from.StationarySpringCutoffKmh;
+        }
+
+        // The FFB-tab sections a reset carries over, as a snapshot holding
+        // only those fields. They are the active preset's SAVED values, not
+        // the live ones: an unsaved FFB edit then stays exactly as unsaved as
+        // it was. With no preset to read, the live values are all there is.
+        private GameSettingsSnapshot CarriedFfbTabSections(GameSettingsSnapshot activeSnap)
+        {
+            var carried = new GameSettingsSnapshot();
+            if (activeSnap != null)
+            {
+                CopyFfbTabSections(activeSnap, carried);
+                // FFB scale is personal on a downloaded preset: it is never
+                // applied from one, so the live value is the user's own.
+                if (!string.IsNullOrEmpty(activeSnap.CommunitySourceId))
+                    carried.FfbScale = Settings.FfbScale;
+            }
+            else
+            {
+                carried.FfbScale                      = Settings.FfbScale;
+                carried.FfbInvertSign                 = Settings.FfbInvertSign;
+                carried.FfbSmoothTimeConstantMs       = Settings.FfbSmoothTimeConstantMs;
+                carried.FfbSpikeTamingEnabled         = Settings.FfbSpikeTamingEnabled;
+                carried.FfbSpikeUseSlewLimiter        = Settings.FfbSpikeUseSlewLimiter;
+                carried.FfbSpikeMaxLsbPerMs           = Settings.FfbSpikeMaxLsbPerMs;
+                carried.FfbPeakSoftLimitLsb           = Settings.FfbPeakSoftLimitLsb;
+                carried.FfbSpikeTransientThresholdLsb = Settings.EffectiveSpikeTransientThresholdLsb;
+                carried.StationarySpringEnabled       = Settings.StationarySpringEnabled;
+                carried.StationarySpringStrength      = Settings.StationarySpringStrength;
+                carried.StationarySpringCutoffKmh     = Settings.StationarySpringCutoffKmh;
+            }
+            return carried;
+        }
+
+        // Would landing on the built-in leave the FFB tab as the carried
+        // sections have it? Same rounding as the dirty checks (MasterEquals,
+        // SpikeReductionEquals, StationarySpringEquals). A null in the
+        // built-in is "no opinion": applying it leaves the live value alone
+        // and it never reads dirty, so it matches anything. A null on the
+        // carried side had no opinion either, so the live value stands in.
+        private bool FfbTabSectionsMatch(GameSettingsSnapshot carried, GameSettingsSnapshot builtin)
+        {
+            return EqF2(carried.FfbScale, builtin.FfbScale)
+                && carried.FfbInvertSign == builtin.FfbInvertSign
+                && EqF1(carried.FfbSmoothTimeConstantMs, builtin.FfbSmoothTimeConstantMs)
+                && carried.FfbSpikeTamingEnabled  == builtin.FfbSpikeTamingEnabled
+                && carried.FfbSpikeUseSlewLimiter == builtin.FfbSpikeUseSlewLimiter
+                && EqI(carried.FfbSpikeMaxLsbPerMs, builtin.FfbSpikeMaxLsbPerMs)
+                && EqI(carried.FfbPeakSoftLimitLsb, builtin.FfbPeakSoftLimitLsb)
+                && (!builtin.FfbSpikeTransientThresholdLsb.HasValue
+                    || EqI(carried.FfbSpikeTransientThresholdLsb ?? Settings.EffectiveSpikeTransientThresholdLsb,
+                           builtin.FfbSpikeTransientThresholdLsb.Value))
+                && (!builtin.StationarySpringEnabled.HasValue
+                    || (carried.StationarySpringEnabled ?? Settings.StationarySpringEnabled)
+                       == builtin.StationarySpringEnabled.Value)
+                && (!builtin.StationarySpringStrength.HasValue
+                    || EqF2(carried.StationarySpringStrength ?? Settings.StationarySpringStrength,
+                            builtin.StationarySpringStrength.Value))
+                && (!builtin.StationarySpringCutoffKmh.HasValue
+                    || EqI(carried.StationarySpringCutoffKmh ?? Settings.StationarySpringCutoffKmh,
+                           builtin.StationarySpringCutoffKmh.Value));
+        }
+
+        // The car's factory preset as the merged map names it (with the
+        // display suffix): the one car-defaults.json binds when it names one,
+        // else the first built-in, else null.
+        private string StockCarPresetNameFor(string carId, IReadOnlyDictionary<string, CarPresetEntry> perCar)
+        {
+            if (string.IsNullOrEmpty(carId) || perCar == null) return null;
+            if (BuiltinPresets.CarDefaultBindings.TryGetValue(carId, out var bound) && !string.IsNullOrEmpty(bound))
+            {
+                string boundDisk = ToDiskName(bound);
+                foreach (var kv in perCar)
+                    if (kv.Value != null && kv.Value.IsBuiltin
+                        && string.Equals(ToDiskName(kv.Key), boundDisk, StringComparison.Ordinal))
+                        return kv.Key;
+            }
+            foreach (var kv in perCar)
+                if (kv.Value != null && kv.Value.IsBuiltin) return kv.Key;
+            return null;
+        }
+
+        /// <summary>Work out what "Reset effects to default" would do. Null
+        /// when a reset is not possible: no game known, a preset or car is
+        /// being edited offline, or the built-in to read stock from is
+        /// missing. Reads only; nothing changes until ResetEffectsToDefault.</summary>
+        public EffectsResetPlan PlanEffectsReset()
+        {
+            if (Settings?.Presets == null || string.IsNullOrEmpty(_activeGame)) return null;
+            if (IsOfflineEditing || IsOfflineEditingCar) return null;
+
+            var plan = new EffectsResetPlan { GameName = _activeGame };
+
+            // The game's own built-in: the one the factory binds to it, or
+            // (unlikely) a built-in that simply carries the game's name.
+            string builtin = null;
+            if (BuiltinPresets.GameDefaultBindings.TryGetValue(_activeGame, out var bound)
+                && !string.IsNullOrEmpty(bound)
+                && IsBuiltinPreset(bound) && Settings.Presets.ContainsKey(bound))
+                builtin = bound;
+            else if (IsBuiltinPreset(SeededPresetNameFor(_activeGame))
+                && Settings.Presets.ContainsKey(SeededPresetNameFor(_activeGame)))
+                builtin = SeededPresetNameFor(_activeGame);
+
+            plan.SourcePresetName = builtin ?? SeedSourcePresetName;
+            if (!Settings.Presets.TryGetValue(plan.SourcePresetName, out var source) || source == null)
+                return null;
+
+            string active = _activePresetName;
+            GameSettingsSnapshot activeSnap = null;
+            bool activeKnown = !string.IsNullOrEmpty(active)
+                && Settings.Presets.TryGetValue(active, out activeSnap) && activeSnap != null;
+            bool activeIsUser = activeKnown && !IsBuiltinPreset(active);
+
+            if (builtin == null)
+            {
+                // No built-in: the game-named preset, always a written one.
+                plan.TargetPresetName = SeededPresetNameFor(_activeGame);
+                plan.TargetIsWritten  = true;
+            }
+            else if (FfbTabSectionsMatch(CarriedFfbTabSections(activeKnown ? activeSnap : null), source))
+            {
+                plan.TargetPresetName = builtin;
+            }
+            else
+            {
+                // The built-in would change the FFB tab, so the stock effects
+                // go into a preset of the user's that keeps their FFB
+                // sections: under the name they were already on, or, coming
+                // from a built-in or nothing, the name a save-fork would use.
+                plan.TargetIsWritten = true;
+                if (activeIsUser) plan.TargetPresetName = active;
+                else
+                {
+                    const string defaultSuffix = " (default)";
+                    string forkName = builtin.EndsWith(defaultSuffix, StringComparison.Ordinal)
+                        ? builtin.Substring(0, builtin.Length - defaultSuffix.Length) : builtin;
+                    plan.TargetPresetName = MakeUniqueGamePresetName(forkName);
+                }
+            }
+
+            if (activeIsUser)
+            {
+                bool holdsTargetName = plan.TargetIsWritten
+                    && string.Equals(active, plan.TargetPresetName, StringComparison.Ordinal);
+                // An untouched seed (first-sight, or an earlier reset's) is
+                // not the user's work: rewriting it in place loses nothing,
+                // so there is no question to ask.
+                if (!(holdsTargetName && IsPristineSeed(activeSnap)))
+                {
+                    plan.UserPresetName = active;
+                    if (holdsTargetName) plan.KeptPresetName = KeptNameFor(active);
+                    if (Settings.GameDefaults != null)
+                        foreach (var kv in Settings.GameDefaults)
+                            if (string.Equals(kv.Value, active, StringComparison.Ordinal)
+                                && !string.Equals(kv.Key, _activeGame, StringComparison.Ordinal))
+                                plan.OtherGames.Add(kv.Key);
+                }
+            }
+
+            string carId = _activeCarId;
+            if (!string.IsNullOrEmpty(carId))
+            {
+                plan.CarId = carId;
+                var perCar = GetCarPresets(carId);
+                plan.StockCarPresetName = StockCarPresetNameFor(carId, perCar);
+                string carActive = GetActiveCarPresetName(carId);
+                if (!string.IsNullOrEmpty(carActive)
+                    && perCar.ContainsKey(carActive)
+                    && !IsCarPresetBuiltin(carId, carActive))
+                    plan.UserCarPresetName = carActive;
+            }
+            return plan;
+        }
+
+        /// <summary>Put the active game's effects back to stock, and the
+        /// active car's with them, leaving the FFB tab's sections alone (see
+        /// the note above). <paramref name="deleteUserPresets"/> is the
+        /// user's answer to the dialog: true deletes their active game preset
+        /// and car preset, false keeps both in the library (the game preset
+        /// under a new name when it holds the name the reset writes to).
+        /// Unsaved effect edits are discarded either way. Returns false, with
+        /// the reason in the log, when a step failed; steps already taken are
+        /// not undone.</summary>
+        public bool ResetEffectsToDefault(bool deleteUserPresets)
+        {
+            var plan = PlanEffectsReset();
+            if (plan == null) return false;
+            string game   = plan.GameName;
+            string target = plan.TargetPresetName;
+            string mine   = plan.UserPresetName;
+
+            // Read what is carried and where stock comes from BEFORE anything
+            // is deleted or renamed: both rebuild the preset cache.
+            GameSettingsSnapshot activeSnap = null;
+            if (!string.IsNullOrEmpty(_activePresetName))
+                Settings.Presets.TryGetValue(_activePresetName, out activeSnap);
+            var carried = CarriedFfbTabSections(activeSnap);
+            if (!Settings.Presets.TryGetValue(plan.SourcePresetName, out var source) || source == null)
+                return false;
+
+            // 1) The user's own game preset.
+            if (mine != null)
+            {
+                if (deleteUserPresets)
+                {
+                    if (!DeletePreset(mine)) return false;
+                    // DeletePreset clears the shared file's bindings to it.
+                    // Drop the per-user ones as well, or they would come back
+                    // to life pointing at whatever next takes that name
+                    // (below, when the reset writes to it: the stock preset).
+                    RepointGameDefaultOverrides(mine, null);
+                }
+                else if (plan.KeptPresetName != null)
+                {
+                    // Kept, but it sits on the name the reset writes to. The
+                    // rename carries every game's binding with it, so other
+                    // games keep exactly the tuning they had.
+                    if (!RenamePreset(mine, plan.KeptPresetName)) return false;
+                }
+            }
+
+            // 2) Write the landing preset, unless it is the built-in itself.
+            if (plan.TargetIsWritten)
+            {
+                // Something else still under that name (the user was on a
+                // different preset, so the dialog never mentioned it). An
+                // untouched seed is simply rewritten; anything edited is
+                // moved aside, never overwritten.
+                if (Settings.Presets.TryGetValue(target, out var leftover) && leftover != null
+                    && !IsPristineSeed(leftover)
+                    && !RenamePreset(target, KeptNameFor(target)))
+                    return false;
+                if (!WriteSeededGamePreset(target, source, carried)) return false;
+            }
+
+            // 3) Apply it and make it the game's default, the same two steps
+            //    a pick in the header's game-preset list takes. The apply
+            //    goes through a copy carrying the LIVE FFB values, so
+            //    ApplyGamePreset re-asserts what the wheel already has: no
+            //    passing swing of scale or invert while driving, and an
+            //    unsaved FFB edit survives. The nullable ones go in as null,
+            //    which ApplyGamePreset reads as "leave it".
+            if (!Settings.Presets.TryGetValue(target, out var landed) || landed == null)
+            {
+                SimHub.Logging.Current.Warn($"[TF4ALL] Reset effects: preset '{target}' is missing.");
+                return false;
+            }
+            var toApply = CloneSnapshot(landed);
+            toApply.FfbScale                      = Settings.FfbScale;
+            toApply.FfbInvertSign                 = Settings.FfbInvertSign;
+            toApply.FfbSmoothTimeConstantMs       = Settings.FfbSmoothTimeConstantMs;
+            toApply.FfbSpikeTamingEnabled         = Settings.FfbSpikeTamingEnabled;
+            toApply.FfbSpikeUseSlewLimiter        = Settings.FfbSpikeUseSlewLimiter;
+            toApply.FfbSpikeMaxLsbPerMs           = Settings.FfbSpikeMaxLsbPerMs;
+            toApply.FfbPeakSoftLimitLsb           = Settings.FfbPeakSoftLimitLsb;
+            toApply.FfbSpikeTransientThresholdLsb = null;
+            toApply.StationarySpringEnabled       = null;
+            toApply.StationarySpringStrength      = null;
+            toApply.StationarySpringCutoffKmh     = null;
+            ApplyGamePreset(toApply);
+            _activePresetName = target;
+            bool BoundToTarget() => Settings.GameDefaults != null
+                && Settings.GameDefaults.TryGetValue(game, out var boundNow)
+                && string.Equals(boundNow, target, StringComparison.Ordinal);
+            if (!BoundToTarget()) SetDefaultPresetForGame(game, target);
+            if (!BoundToTarget())
+            {
+                // SetDefaultPresetForGame writes the shared file when the game
+                // has no entry there, and a per-user override left pointing
+                // at a kept preset then still wins the overlay. The reset is
+                // this user's choice, so their override is the one to move.
+                var slot = GetActiveUserSlot();
+                if (slot != null)
+                {
+                    if (slot.OverrideGameDefaults == null)
+                        slot.OverrideGameDefaults = new Dictionary<string, string>();
+                    slot.OverrideGameDefaults[game] = target;
+                    RebuildPresetCacheFromFolders();
+                }
+                if (!BoundToTarget())
+                    SimHub.Logging.Current.Warn($"[TF4ALL] Reset effects: '{target}' is applied but could not be bound as the default for '{game}'.");
+            }
+
+            // 4) The car layer, last, so its reload lands on the new globals.
+            string carId = plan.CarId;
+            if (!string.IsNullOrEmpty(carId))
+            {
+                if (deleteUserPresets && plan.UserCarPresetName != null
+                    && !DeleteCarPreset(carId, plan.UserCarPresetName))
+                    SimHub.Logging.Current.Warn(
+                        $"[TF4ALL] Reset effects: could not delete car preset '{plan.UserCarPresetName}' for '{carId}'; it stays in the list.");
+
+                if (plan.StockCarPresetName != null)
+                {
+                    // Binds the factory preset and reloads it from the store,
+                    // which also drops any unsaved draft.
+                    SwitchActiveCarPreset(carId, plan.StockCarPresetName);
+                }
+                else if (!string.IsNullOrEmpty(GetActiveCarPresetName(carId)))
+                {
+                    // A preset of the user's is still bound: same as picking
+                    // None in the car list.
+                    ClearActiveCarPreset(carId);
+                    // None latches a suppression marker so a factory binding
+                    // cannot bounce back. This car ships no factory preset,
+                    // so unless a shared binding is still on file (which the
+                    // marker is then holding off), release it: a built-in
+                    // shipped for this car later should reach the user.
+                    if (UserPresets.CarDefaults == null || !UserPresets.CarDefaults.ContainsKey(carId))
+                        ClearCarSuppression(carId);
+                }
+                else
+                {
+                    // No car preset at all: only an unsaved draft can remain.
+                    DiscardUnsavedCarDraft(carId);
+                    ApplyActiveCarOverride();
+                }
+            }
+
+            PersistSettingsCore();
+            RequestAutoBackup();   // presets and default bindings changed: arm auto-sync
+            SimHub.Logging.Current.Info(
+                $"[TF4ALL] Reset effects for '{game}': now on '{target}'"
+                + (plan.TargetIsWritten ? $" (stock effects from '{plan.SourcePresetName}', FFB sections carried)" : "")
+                + (mine == null ? "" : deleteUserPresets ? $"; deleted '{mine}'"
+                    : plan.KeptPresetName != null ? $"; kept '{mine}' as '{plan.KeptPresetName}'" : $"; kept '{mine}'")
+                + (string.IsNullOrEmpty(carId) ? "." : $"; car '{carId}' to '{plan.StockCarPresetName ?? "(none)"}'."));
             return true;
         }
 

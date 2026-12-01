@@ -6113,6 +6113,88 @@ namespace TrueforceForAll.Plugin
             RefreshFromPlugin();
         }
 
+        // "Reset effects to default" (bottom of the Effects tab): every effect
+        // goes back to stock and the active car follows, while the FFB tab's
+        // settings stay exactly as they are. The game lands on its built-in
+        // preset, or, when that would change the FFB tab or the game ships
+        // none, on a preset of the user's written with the stock effects. The
+        // plugin works out what that touches (PlanEffectsReset); this only
+        // words the question. When a preset of the user's own is in play the
+        // dialog asks whether to delete or keep it, with Keep as the default
+        // button since it is the answer that can be undone.
+        private void EffectsReset_Click(object sender, RoutedEventArgs e)
+        {
+            if (_plugin == null) return;
+            var owner = Window.GetWindow(this);
+            var plan = _plugin.PlanEffectsReset();
+            if (plan == null)
+            {
+                TrueforceDialog.Show(owner, Loc.T("Effects_EffectsReset"),
+                    Loc.T("Settings_ResetEffectsUnavailable"), DialogKind.Info);
+                return;
+            }
+
+            string game = GameNames.Display(plan.GameName);
+            var what = new List<string>
+            {
+                plan.TargetIsWritten
+                    ? Loc.F("Settings_ResetEffectsGameOwn_Fmt", game, plan.TargetPresetName)
+                    : Loc.F("Settings_ResetEffectsGame_Fmt", game, ToBuiltinDisplay(plan.TargetPresetName)),
+            };
+            // The car line only when the car layer actually changes hands: a
+            // car with no preset and no built-in has nothing to report.
+            if (!string.IsNullOrEmpty(plan.CarId)
+                && (plan.StockCarPresetName != null || plan.UserCarPresetName != null))
+            {
+                string car = !string.IsNullOrEmpty(_plugin.ActiveCarDisplayName)
+                    ? _plugin.ActiveCarDisplayName : plan.CarId;
+                what.Add(plan.StockCarPresetName != null
+                    ? Loc.F("Settings_ResetEffectsCar_Fmt", car, plan.StockCarPresetName)
+                    : Loc.F("Settings_ResetEffectsCarNone_Fmt", car));
+            }
+            what.Add(Loc.T("Settings_ResetEffectsWhole"));
+            string body = string.Join(" ", what);
+
+            bool delete = false;
+            if (plan.UserPresetName == null && plan.UserCarPresetName == null)
+            {
+                // Nothing of the user's to delete: a plain confirm.
+                if (TrueforceDialog.Show(owner, Loc.T("Settings_ResetEffects"), body,
+                        DialogKind.Confirm, okLabel: Loc.T("Common_Reset"), cancelLabel: Loc.T("Common_Cancel")) != true)
+                    return;
+            }
+            else
+            {
+                var ask = new List<string>();
+                if (plan.UserPresetName != null && plan.UserCarPresetName != null)
+                    ask.Add(Loc.F("Settings_ResetEffectsDeleteBoth_Fmt", plan.UserPresetName, plan.UserCarPresetName));
+                else
+                    ask.Add(Loc.F("Settings_ResetEffectsDeleteOne_Fmt", plan.UserPresetName ?? plan.UserCarPresetName));
+                if (plan.KeptPresetName != null)
+                    ask.Add(Loc.F("Settings_ResetEffectsKeepRenames_Fmt", plan.KeptPresetName));
+                if (plan.OtherGames.Count > 0)
+                    ask.Add(Loc.F("Settings_ResetEffectsOtherGames_Fmt", plan.UserPresetName,
+                        string.Join(", ", plan.OtherGames.Select(GameNames.Display))));
+                body += "\n\n" + string.Join(" ", ask);
+
+                var choice = TrueforceDialog.ShowChoice(owner, Loc.T("Settings_ResetEffects"), body,
+                    Loc.T("Settings_ResetEffectsKeepAndReset"),
+                    Loc.T("Settings_ResetEffectsDeleteAndReset"),
+                    Loc.T("Common_Cancel"));
+                if (choice == DialogChoice.Cancel) return;
+                delete = choice == DialogChoice.Secondary;
+            }
+
+            bool ok = _plugin.ResetEffectsToDefault(delete);
+            // Rebaseline and redraw either way: a reset that stopped partway
+            // (a file that would not delete) has still changed what is live.
+            ClearDirty();
+            RefreshFromPlugin();
+            if (!ok)
+                TrueforceDialog.Show(owner, Loc.T("Effects_EffectsReset"),
+                    Loc.T("Settings_ResetEffectsFailed"), DialogKind.Warning);
+        }
+
         private void StationarySpringStrengthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_suppressEvents || _plugin == null) return;
