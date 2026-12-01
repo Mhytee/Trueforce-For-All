@@ -437,6 +437,12 @@ verify_jwt = true
 [functions.arcade-digest]
 verify_jwt = true
 
+# Weekly community post (poll / prompt / thread), called by pg_cron with the
+# Vault service_role JWT and by the owner's Community Console with the same
+# key. Gated at the gateway and again on the service_role claim in-function.
+[functions.community-prompt]
+verify_jwt = true
+
 # Called by the report_flags after-insert trigger, which sends the Vault
 # service_role JWT (same as pg_cron), so this stays gated like the rest.
 [functions.report-notify]
