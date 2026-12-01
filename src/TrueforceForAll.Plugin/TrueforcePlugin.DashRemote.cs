@@ -977,6 +977,27 @@ namespace TrueforceForAll.Plugin
         /// treating it as rebuildable threw it away on a five-step wheel one
         /// frame after adopting it.</summary>
         private volatile bool _dashLightProfileIsFallback;
+        /// <summary>The colors of an event in progress (a redline look, a pit
+        /// limiter look, a flag), drawn over the rev colors for as long as it
+        /// lasts. Null the rest of the time. Kept apart from the profile above
+        /// so the rev colors are still there, untouched, the moment it ends.</summary>
+        private volatile LovelyLightMath.LightProfileSnapshot _dashLightEvent;
+
+        /// <summary>From event lighting, once per change: the picture the event
+        /// shows, as chosen on screen, or null when it is over. Sends nothing
+        /// to the wheel.</summary>
+        internal void PublishDashEventColors(byte[] rgb)
+        {
+            if (rgb == null) { _dashLightEvent = null; return; }
+            var rev = _dashLightProfile;
+            _dashLightEvent = new LovelyLightMath.LightProfileSnapshot
+            {
+                Rgb = (byte[])rgb.Clone(),
+                // An event fills the way the pattern under it does.
+                Direction = rev?.Direction ?? LightDirection.LeftToRight,
+                Name = rev?.Name,
+            };
+        }
 
         /// <summary>LEDs to mirror, or 0 when there is nothing to mirror: no
         /// level-capable wheel on this rig, or one that has gone away. The dash
@@ -1006,7 +1027,7 @@ namespace TrueforceForAll.Plugin
         /// a rectangle's fill.</summary>
         public string DashLightColor(int led)
         {
-            var snap = _dashLightProfile;
+            var snap = _dashLightEvent ?? _dashLightProfile;
             if (snap?.Rgb == null || snap.Rgb.Length < (led + 1) * 3) return "#000000";
             return string.Format("#{0:X2}{1:X2}{2:X2}",
                 snap.Rgb[led * 3], snap.Rgb[led * 3 + 1], snap.Rgb[led * 3 + 2]);
@@ -1115,7 +1136,9 @@ namespace TrueforceForAll.Plugin
             var leds = _rpmLeds;
             if (leds == null || !leds.IsReady) return;
 
-            int sel = leds.KnownSelection;
+            // Not the lent slot an event color is briefly up in: the dash keeps
+            // the sweep the user chose, and nothing is read per event.
+            int sel = EventHomeSelection(leds.KnownSelection);
             if (sel == _dashLightSelPublished) return;
             if (sel < 1 || sel > 9) return;          // never read the wheel yet
 
@@ -1199,6 +1222,7 @@ namespace TrueforceForAll.Plugin
             _dashLightLevel = 0;
             _dashLightRedline = false;
             _dashLightSteps = 0;
+            _dashLightEvent = null;
             // A different wheel may be next, so its selection is worth asking
             // about again.
             _dashLightSelPublished = -1;

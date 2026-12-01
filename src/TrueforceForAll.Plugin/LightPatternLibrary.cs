@@ -78,6 +78,15 @@ namespace TrueforceForAll.Plugin
         /// </summary>
         public bool OnWheel => Slot >= 0;
 
+        /// <summary>Optional link to a redline look (a <see cref="LightLook"/>
+        /// id), for a themed pattern that brings its own flash. Null means "use
+        /// my default look". Only consulted when no matched car data applies;
+        /// see EventLookRules for the order.</summary>
+        public string RedlineLookId { get; set; }
+
+        /// <summary>Optional link to a pit-limiter look, same rules.</summary>
+        public string PitLookId { get; set; }
+
         public byte[] Rgb() => LightSlotBackupStore.FromHex(RgbHex);
 
         public LightPattern Clone() => new LightPattern
@@ -85,7 +94,85 @@ namespace TrueforceForAll.Plugin
             Id = Id, Name = Name, DirectionWire = DirectionWire,
             RgbHex = RgbHex, Origin = Origin, Slot = Slot,
             TrimExempt = TrimExempt,
+            RedlineLookId = RedlineLookId, PitLookId = PitLookId,
         };
+    }
+
+    /// <summary>What the whole strip shows for an EVENT rather than for the
+    /// revs: the redline, the pit limiter. Always a full bar, so there is no
+    /// fill direction; what it has instead is timing.
+    ///
+    /// Kept in their own list, apart from the patterns, on purpose. A pattern's
+    /// position in its list IS where it lives on the wheel (the first five are
+    /// the five slots), and a look never lives in a slot: it is written over
+    /// the showing slot for as long as the event lasts and then taken off
+    /// again. So looks must not count against the slots, appear in the cycle,
+    /// or be reordered into residency (owner, 2026-11-29).</summary>
+    public sealed class LightLook
+    {
+        public const string KindRedline = "redline";
+        public const string KindPit = "pit";
+
+        // Two choices that sit where a look's id would (a default, a link on a
+        // pattern, an entry for a car) and are not looks. Both are an ANSWER,
+        // so the search for a look stops at them instead of falling through
+        // to the next rung (owner, 2026-11-29: a pattern has to be able to
+        // say "just flash in my own colors" even when a default look is set).
+
+        /// <summary>The pattern's own colors. At the redline that is the plain
+        /// flash the bar has always done. On the pit limiter it is a flash of
+        /// the whole bar in the pattern's colors, which changes no slot and so
+        /// costs the wheel nothing.</summary>
+        public const string OwnColorsId = "*own*";
+
+        /// <summary>Pit limiter only: do nothing on the lights.</summary>
+        public const string OffId = "*off*";
+
+        public string Id { get; set; }
+        public string Name { get; set; }
+
+        /// <summary><see cref="KindRedline"/> or <see cref="KindPit"/>.</summary>
+        public string Kind { get; set; } = KindRedline;
+
+        /// <summary>Frame one: hex, 3 bytes per LED, physical order, LED 1 (the
+        /// leftmost) first. Same format as <see cref="LightPattern.RgbHex"/>.</summary>
+        public string RgbHex { get; set; }
+
+        /// <summary>Frame two, for a look that swaps between two pictures (blue
+        /// then yellow; stripes that trade places). Null or empty for a look
+        /// with one picture.</summary>
+        public string RgbHex2 { get; set; }
+
+        /// <summary>How long each state lasts, in milliseconds. With one frame:
+        /// 0 holds the bar steady, anything else flashes it on and off. With two
+        /// frames: how long each is shown before they swap.</summary>
+        public int BlinkMs { get; set; }
+
+        /// <summary>Same meaning as <see cref="LightPattern.TrimExempt"/>.</summary>
+        public bool TrimExempt { get; set; }
+
+        /// <summary>"builtin" or "user". Provenance for the UI, never logic.</summary>
+        public string Origin { get; set; }
+
+        public bool HasSecondFrame => !string.IsNullOrWhiteSpace(RgbHex2);
+
+        public byte[] Rgb() => LightSlotBackupStore.FromHex(RgbHex);
+        public byte[] Rgb2() => HasSecondFrame ? LightSlotBackupStore.FromHex(RgbHex2) : null;
+
+        public LightLook Clone() => new LightLook
+        {
+            Id = Id, Name = Name, Kind = Kind, RgbHex = RgbHex, RgbHex2 = RgbHex2,
+            BlinkMs = BlinkMs, TrimExempt = TrimExempt, Origin = Origin,
+        };
+
+        /// <summary>Every LED the same color.</summary>
+        public static string SolidHex(byte r, byte g, byte b)
+        {
+            var sb = new StringBuilder(WheelLedChannel.LedCount * 6);
+            for (int i = 0; i < WheelLedChannel.LedCount; i++)
+                sb.Append(r.ToString("X2")).Append(g.ToString("X2")).Append(b.ToString("X2"));
+            return sb.ToString();
+        }
     }
 
     /// <summary>The ordered library, persisted as one file.</summary>
@@ -112,6 +199,23 @@ namespace TrueforceForAll.Plugin
         /// launch. Slot ASSIGNMENT still reconciles every time; this only governs
         /// whether unrecognised slot contents are ADDED as new patterns.</summary>
         public bool ImportedFromWheel { get; set; }
+
+        /// <summary>The bank of event looks. Unordered as far as the wheel is
+        /// concerned: nothing here is ever stored in a slot.</summary>
+        public List<LightLook> Looks { get; set; } = new List<LightLook>();
+
+        /// <summary>The look used at the redline when nothing more specific
+        /// applies (no matched car data, no link on the showing pattern). Null
+        /// keeps the bar flashing in its own colors, which is how it behaved
+        /// before looks existed.</summary>
+        public string DefaultRedlineLookId { get; set; }
+
+        /// <summary>The same for the pit limiter. Null shows nothing special.</summary>
+        public string DefaultPitLookId { get; set; }
+
+        /// <summary>True once the shipped looks have been added, so one the user
+        /// deletes stays deleted.</summary>
+        public bool LooksSeeded { get; set; }
     }
 
     /// <summary>Loads, saves and edits the layout library.</summary>
@@ -153,6 +257,12 @@ namespace TrueforceForAll.Plugin
                         if (lib.Patterns == null) lib.Patterns = new List<LightPattern>();
                         lib.Patterns.RemoveAll(l => l == null);
                         foreach (var l in lib.Patterns)
+                            if (string.IsNullOrEmpty(l.Id)) l.Id = NewId();
+                        // Same rule for the looks: a file written before they
+                        // existed has no list at all.
+                        if (lib.Looks == null) lib.Looks = new List<LightLook>();
+                        lib.Looks.RemoveAll(l => l == null);
+                        foreach (var l in lib.Looks)
                             if (string.IsNullOrEmpty(l.Id)) l.Id = NewId();
 
                         // A pattern imported out of the wheel's own slots holds
@@ -555,6 +665,415 @@ namespace TrueforceForAll.Plugin
             return added;
         }
 
+        // ---------------- event looks ----------------
 
+        /// <summary>Looks everyone gets. Stable ids rather than generated ones,
+        /// so a pattern that links to a shipped look still finds it on another
+        /// PC.
+        ///
+        /// The redline colors are the ones the published car data actually uses
+        /// at the red line, most common first (746 cars, 2026-11-29: blue 239,
+        /// red 171, cornflower 14, white 8, sky blue 8, magenta 2). The pit
+        /// limiter has no data source at all, so those are the shapes the owner
+        /// described (two colors trading places; stripes trading places) plus
+        /// the single-color flashes iRacing's car manuals show. 185 ms is the
+        /// redline flash this plugin has always used; 400 ms is close to
+        /// iRacing's pit flash and clear of the 250 ms floor on swaps.</summary>
+        public static readonly (string Id, string Kind, string Name, string Hex, string Hex2, int BlinkMs)[] BuiltinLooks =
+        {
+            ("rl-blue",      LightLook.KindRedline, "Blue flash",       LightLook.SolidHex(0x00, 0x00, 0xFF), null, 185),
+            ("rl-red",       LightLook.KindRedline, "Red flash",        LightLook.SolidHex(0xFF, 0x00, 0x00), null, 185),
+            // Not the cornflower the car data uses (#6495ED): with that much
+            // red and green in it an LED shows it as nearly white (owner, on
+            // the wheel, 2026-11-29).
+            ("rl-lightblue", LightLook.KindRedline, "Light blue flash", LightLook.SolidHex(0x28, 0x78, 0xFF), null, 185),
+            ("rl-white",     LightLook.KindRedline, "White flash",      LightLook.SolidHex(0xFF, 0xFF, 0xFF), null, 185),
+            ("rl-skyblue",   LightLook.KindRedline, "Sky blue flash",   LightLook.SolidHex(0x00, 0xBF, 0xFF), null, 185),
+            ("rl-magenta",   LightLook.KindRedline, "Magenta flash",    LightLook.SolidHex(0xFF, 0x00, 0xFF), null, 185),
+
+            ("pit-blue-yellow", LightLook.KindPit, "Blue and yellow",
+                LightLook.SolidHex(0x00, 0x00, 0xFF), LightLook.SolidHex(0xFF, 0xFF, 0x00), PitStateMs),
+            // Two white, two blue, two white, and the same with the colors traded.
+            ("pit-stripes", LightLook.KindPit, "White and blue stripes",
+                "FFFFFFFFFFFF0000FF0000FFFFFFFFFFFFFF0000FF0000FFFFFFFFFFFFFF",
+                "0000FF0000FFFFFFFFFFFFFF0000FF0000FFFFFFFFFFFFFF0000FF0000FF", PitStateMs),
+            ("pit-white",   LightLook.KindPit, "White flash",   LightLook.SolidHex(0xFF, 0xFF, 0xFF), null, PitStateMs),
+            ("pit-magenta", LightLook.KindPit, "Magenta flash", LightLook.SolidHex(0xFF, 0x00, 0xFF), null, PitStateMs),
+            ("pit-pink",    LightLook.KindPit, "Pink flash",    LightLook.SolidHex(0xFF, 0x69, 0xB4), null, PitStateMs),
+        };
+
+        /// <summary>How long each state of a shipped pit limiter look lasts.
+        /// 400 read as too slow on the wheel (owner, 2026-11-29).</summary>
+        public const int PitStateMs = 300;
+
+        /// <summary>What a shipped look was before it was retuned, so a copy
+        /// nobody has edited can follow the retune. Id, the old colors, the
+        /// old state time. A look the user changed in any way no longer
+        /// matches its entry here and is left exactly as they made it.</summary>
+        private static readonly (string Id, string Hex, int BlinkMs)[] RetunedLooks =
+        {
+            ("rl-lightblue",    LightLook.SolidHex(0x64, 0x95, 0xED), 185),
+            ("pit-blue-yellow", LightLook.SolidHex(0x00, 0x00, 0xFF), 400),
+            ("pit-stripes",     "FFFFFFFFFFFF0000FF0000FFFFFFFFFFFFFF0000FF0000FFFFFFFFFFFFFF", 400),
+            ("pit-white",       LightLook.SolidHex(0xFF, 0xFF, 0xFF), 400),
+            ("pit-magenta",     LightLook.SolidHex(0xFF, 0x00, 0xFF), 400),
+            ("pit-pink",        LightLook.SolidHex(0xFF, 0x69, 0xB4), 400),
+        };
+
+        /// <summary>Bring shipped looks that are still as they shipped up to
+        /// their current tuning. Returns how many changed.</summary>
+        public static int RetuneBuiltinLooks(LightPatternLibrary lib)
+        {
+            if (lib?.Looks == null) return 0;
+            int changed = 0;
+            foreach (var old in RetunedLooks)
+            {
+                var look = lib.Looks.FirstOrDefault(l => l != null && l.Id == old.Id);
+                if (look == null || look.Origin != "builtin") continue;
+                if (look.BlinkMs != old.BlinkMs
+                    || !string.Equals(look.RgbHex, old.Hex, StringComparison.OrdinalIgnoreCase)) continue;
+                var now = BuiltinLooks.FirstOrDefault(b => b.Id == old.Id);
+                if (now.Id == null) continue;
+                if (look.BlinkMs == now.BlinkMs
+                    && string.Equals(look.RgbHex, now.Hex, StringComparison.OrdinalIgnoreCase)) continue;
+                look.RgbHex = now.Hex; look.RgbHex2 = now.Hex2; look.BlinkMs = now.BlinkMs;
+                changed++;
+            }
+            return changed;
+        }
+
+        /// <summary>Add the shipped looks, once. Returns how many were added.
+        /// Sets no default: a library that gains looks behaves exactly as it
+        /// did until the user picks one.</summary>
+        public static int AddBuiltinLooks(LightPatternLibrary lib)
+        {
+            if (lib == null || lib.LooksSeeded) return 0;
+            if (lib.Looks == null) lib.Looks = new List<LightLook>();
+            int added = 0;
+            foreach (var b in BuiltinLooks)
+            {
+                if (lib.Looks.Any(l => l.Id == b.Id)) continue;
+                lib.Looks.Add(new LightLook
+                {
+                    Id = b.Id, Kind = b.Kind, Name = b.Name, RgbHex = b.Hex, RgbHex2 = b.Hex2,
+                    BlinkMs = b.BlinkMs, Origin = "builtin",
+                });
+                added++;
+            }
+            lib.LooksSeeded = true;
+            return added;
+        }
+
+        public static LightLook FindLook(LightPatternLibrary lib, string id)
+        {
+            if (lib?.Looks == null || string.IsNullOrEmpty(id)) return null;
+            return lib.Looks.FirstOrDefault(l => l != null && l.Id == id);
+        }
+
+        public static List<LightLook> LooksOfKind(LightPatternLibrary lib, string kind)
+        {
+            if (lib?.Looks == null) return new List<LightLook>();
+            return lib.Looks.Where(l => l != null
+                && string.Equals(l.Kind, kind, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        /// <summary>Add a look with a name that does not collide within its kind.</summary>
+        public static LightLook AddLook(LightPatternLibrary lib, string kind, string name,
+                                        string hex, string hex2, int blinkMs, string origin)
+        {
+            if (lib == null) return null;
+            if (lib.Looks == null) lib.Looks = new List<LightLook>();
+            string wanted = string.IsNullOrWhiteSpace(name) ? "Look" : name.Trim();
+            var taken = new HashSet<string>(
+                LooksOfKind(lib, kind).Where(l => l.Name != null).Select(l => l.Name),
+                StringComparer.OrdinalIgnoreCase);
+            string unique = wanted;
+            for (int n = 2; taken.Contains(unique) && n < 1000; n++) unique = wanted + " (" + n + ")";
+            var look = new LightLook
+            {
+                Id = NewId(), Kind = kind, Name = unique, RgbHex = hex,
+                RgbHex2 = string.IsNullOrWhiteSpace(hex2) ? null : hex2,
+                BlinkMs = Math.Max(0, blinkMs), Origin = origin,
+            };
+            lib.Looks.Add(look);
+            return look;
+        }
+
+        /// <summary>Remove a look and everything that pointed at it, so nothing
+        /// is left linked to a look that no longer exists.</summary>
+        public static bool RemoveLook(LightPatternLibrary lib, string id)
+        {
+            if (lib?.Looks == null || string.IsNullOrEmpty(id)) return false;
+            if (lib.Looks.RemoveAll(l => l != null && l.Id == id) == 0) return false;
+            if (lib.DefaultRedlineLookId == id) lib.DefaultRedlineLookId = null;
+            if (lib.DefaultPitLookId == id) lib.DefaultPitLookId = null;
+            if (lib.Patterns != null)
+                foreach (var p in lib.Patterns)
+                {
+                    if (p == null) continue;
+                    if (p.RedlineLookId == id) p.RedlineLookId = null;
+                    if (p.PitLookId == id) p.PitLookId = null;
+                }
+            return true;
+        }
+    }
+
+    /// <summary>Where the look for an event came from.</summary>
+    public enum EventLookSource { None, PerCar, CarData, PatternLink, Default }
+
+    /// <summary>The rules for event looks, kept free of the wheel and of
+    /// settings so they can be tested: which look wins, and what a look shows
+    /// at a given moment.</summary>
+    /// <summary>What an id standing where a look's id would turns out to be.</summary>
+    public enum EventPick
+    {
+        /// <summary>Nothing chosen here: look further down the order.</summary>
+        None,
+        /// <summary>A look from the bank.</summary>
+        Look,
+        /// <summary>The pattern's own colors (see LightLook.OwnColorsId).</summary>
+        OwnColors,
+        /// <summary>Nothing on the lights (pit limiter only).</summary>
+        Off,
+    }
+
+    /// <summary>Steps back and forward through edits, for the pattern and look
+    /// editors. Holds whole snapshots: the things edited are a few dozen bytes.
+    ///
+    /// The caller records the state BEFORE each change. Undo hands back the
+    /// most recent recorded state that differs from the current one, so an
+    /// action that changed nothing never shows up as a dead step.</summary>
+    public sealed class EditHistory<T>
+    {
+        private readonly List<T> _undo = new List<T>();
+        private readonly List<T> _redo = new List<T>();
+        private readonly int _cap;
+        private readonly IEqualityComparer<T> _eq = EqualityComparer<T>.Default;
+
+        public EditHistory(int cap = 50) { _cap = Math.Max(1, cap); }
+
+        public bool CanUndo => _undo.Count > 0;
+        public bool CanRedo => _redo.Count > 0;
+
+        /// <summary>Record the state as it is before a change. A fresh edit
+        /// ends any chance to redo what was undone before it.</summary>
+        public void Record(T before)
+        {
+            _redo.Clear();
+            if (_undo.Count > 0 && _eq.Equals(_undo[_undo.Count - 1], before)) return;
+            _undo.Add(before);
+            if (_undo.Count > _cap) _undo.RemoveAt(0);
+        }
+
+        public bool TryUndo(T current, out T restored)
+        {
+            while (_undo.Count > 0)
+            {
+                T prev = _undo[_undo.Count - 1];
+                _undo.RemoveAt(_undo.Count - 1);
+                if (_eq.Equals(prev, current)) continue;       // a step that changed nothing
+                _redo.Add(current);
+                restored = prev;
+                return true;
+            }
+            restored = default(T);
+            return false;
+        }
+
+        public bool TryRedo(T current, out T restored)
+        {
+            while (_redo.Count > 0)
+            {
+                T next = _redo[_redo.Count - 1];
+                _redo.RemoveAt(_redo.Count - 1);
+                if (_eq.Equals(next, current)) continue;
+                _undo.Add(current);
+                restored = next;
+                return true;
+            }
+            restored = default(T);
+            return false;
+        }
+    }
+
+    public static class EventLookRules
+    {
+        /// <summary>How long each state lasts when the pit limiter flashes the
+        /// bar in the pattern's own colors. About the rate the sims flash it.</summary>
+        public const int OwnFlashMs = LightPatternStore.PitStateMs;
+
+        // When the wheel commits a slot change to its permanent memory, measured
+        // by cutting its power (SLOTPOWERTEST, owner's G PRO, 2026-11-29): not
+        // when the write arrives, and not while writes keep coming (199 of
+        // them over 101 s, none saved), but once they have STOPPED for a
+        // while. 16 s of quiet did not save; 27 s did. A pattern switch is
+        // saved by the same rule.
+
+        /// <summary>The longest quiet that was seen NOT to save.</summary>
+        public const int SaveQuietLoMs = 16000;
+        /// <summary>The shortest quiet that was seen to save. After this long
+        /// with nothing sent, a change of ours is taken to be saved.</summary>
+        public const int SaveQuietHiMs = 27000;
+
+        /// <summary>How often the hold-off selects the showing pattern again
+        /// while driving, so the quiet never grows long enough for a slot's
+        /// colors to be saved. Half the longest quiet seen not to save, which leaves
+        /// room for a late thread or a slow reply.</summary>
+        public const int HoldOffMs = 8000;
+
+        /// <summary>What an id in a default, a link or a per-car entry means
+        /// for this kind of event. <paramref name="lookExists"/> says whether
+        /// the id names a look of that kind in the bank; an id that names
+        /// nothing (a look since deleted) is no choice at all.</summary>
+        public static EventPick Classify(string id, string kind, bool lookExists)
+        {
+            if (string.IsNullOrEmpty(id)) return EventPick.None;
+            if (id == LightLook.OwnColorsId) return EventPick.OwnColors;
+            // The redline has no "off": the bar's flash there is not ours to remove.
+            if (id == LightLook.OffId)
+                return kind == LightLook.KindPit ? EventPick.Off : EventPick.None;
+            return lookExists ? EventPick.Look : EventPick.None;
+        }
+
+        /// <summary>A look that swaps between two frames rewrites the wheel's
+        /// slot on every swap, so it gets a floor no matter what the look asks
+        /// for (owner, 2026-11-29).</summary>
+        public const int SwapFloorMs = 250;
+
+        /// <summary>Swap time for a two-frame look that names none.</summary>
+        public const int DefaultSwapMs = LightPatternStore.PitStateMs;
+
+        /// <summary>Which source supplies the look. Each event (redline, pit
+        /// limiter) is resolved on its own.
+        ///
+        /// With car matching ON the car's matched data wins, even over a link
+        /// on the pattern that is showing: the user's own entry for the car,
+        /// then the car's published data. With matching OFF neither is
+        /// consulted, so the switch is a clean choice between accurate and
+        /// personal. Below that: the showing pattern's link, then the default
+        /// look, then nothing (the bar keeps its own colors). Owner's order,
+        /// 2026-11-29.</summary>
+        public static EventLookSource Resolve(bool matching, bool perCarEntry, bool carDataLook,
+                                              bool patternLink, bool defaultLook)
+        {
+            if (matching && perCarEntry) return EventLookSource.PerCar;
+            if (matching && carDataLook) return EventLookSource.CarData;
+            if (patternLink) return EventLookSource.PatternLink;
+            if (defaultLook) return EventLookSource.Default;
+            return EventLookSource.None;
+        }
+
+        /// <summary>How long each of a two-frame look's frames is shown.</summary>
+        public static int SwapMs(int blinkMs)
+            => Math.Max(SwapFloorMs, blinkMs > 0 ? blinkMs : DefaultSwapMs);
+
+        /// <summary>What a look shows <paramref name="elapsedMs"/> after it took
+        /// the strip: which frame, and whether the bar is lit. Starts lit on
+        /// frame one.</summary>
+        public static void FrameAt(bool twoFrames, int blinkMs, long elapsedMs, out int frame, out bool lit)
+        {
+            if (elapsedMs < 0) elapsedMs = 0;
+            if (twoFrames)
+            {
+                frame = (int)((elapsedMs / SwapMs(blinkMs)) & 1L);
+                lit = true;
+                return;
+            }
+            frame = 0;
+            lit = blinkMs <= 0 || ((elapsedMs / blinkMs) & 1L) == 0L;
+        }
+
+        /// <summary>How long the redline must hold before its color is written.
+        /// A tap of the limiter on the way to an upshift is over in less than a
+        /// blink, and writing a slot for it (and again to undo it) buys nothing
+        /// anyone could see.
+        ///
+        /// A blinking redline opens with a dark state, so the wait rides inside
+        /// it: the write lands just before the first lit state, which then comes
+        /// up already in the right color. A steady one has no dark state to hide
+        /// in and gets a short fixed wait.</summary>
+        public static int RedlineDwellMs(bool blinks, int stateMs)
+            => blinks ? Math.Max(0, stateMs - 25) : 120;
+
+        /// <summary>How long after the redline ends before the rev colors go
+        /// back. Rides out the limiter's bounce, which drops the flag for a few
+        /// frames at a time and would otherwise cost two writes per bounce.</summary>
+        public const int RedlineReleaseMs = 100;
+
+        /// <summary>The same for the pit limiter at both ends: a flicker of the
+        /// flag is not a pit stop.</summary>
+        public const int PitDwellMs = 200;
+    }
+
+    /// <summary>The flags the rev lights can show. Each has its own setting, and
+    /// none depends on the redline and pit limiter looks being in use (owner,
+    /// 2026-11-29). Blue and green are left out on purpose: blue comes out
+    /// constantly in multiclass racing, and green says what the driver can
+    /// already see. Black has no color an LED can show.</summary>
+    [Flags]
+    public enum EventFlag
+    {
+        None = 0,
+        Yellow = 1,
+        White = 2,
+        /// <summary>Black with an orange disc: damage, pit now. SimHub calls
+        /// it the orange flag.</summary>
+        Meatball = 4,
+        Checkered = 8,
+    }
+
+    /// <summary>What each flag looks like on ten LEDs. Free of the wheel and of
+    /// settings, like <see cref="EventLookRules"/>, so it can be tested.</summary>
+    public static class EventFlagRules
+    {
+        /// <summary>How long a flag is shown when it comes out. Not for as
+        /// long as it flies: a full-course yellow can last minutes.</summary>
+        public const int ShowMs = 3000;
+
+        /// <summary>How long each state lasts while it shows. Above the
+        /// two-frame floor, so the checkered flag swaps at this rate too.</summary>
+        public const int StateMs = 300;
+
+        /// <summary>The one flag to show when several come out on the same
+        /// frame: the one that changes what the driver does soonest.</summary>
+        public static EventFlag First(EventFlag rising)
+        {
+            if ((rising & EventFlag.Yellow) != 0) return EventFlag.Yellow;
+            if ((rising & EventFlag.Meatball) != 0) return EventFlag.Meatball;
+            if ((rising & EventFlag.White) != 0) return EventFlag.White;
+            if ((rising & EventFlag.Checkered) != 0) return EventFlag.Checkered;
+            return EventFlag.None;
+        }
+
+        /// <summary>The checkered flag is the only one with two pictures: the
+        /// lit and dark LEDs trade places. The others flash in place.</summary>
+        public static bool TwoFrames(EventFlag flag) => flag == EventFlag.Checkered;
+
+        /// <summary>A flag's picture as sRGB intent, 3 bytes per LED, LED 1
+        /// first. Yellow and white fill the bar. The meatball is every other
+        /// LED orange with the ones between dark, because the flag itself is
+        /// black and orange. The checkered flag is every other LED white, and
+        /// its second frame is the other five.</summary>
+        public static byte[] Picture(EventFlag flag, int frame)
+        {
+            var rgb = new byte[WheelLedChannel.LedCount * 3];
+            for (int i = 0; i < WheelLedChannel.LedCount; i++)
+            {
+                byte r = 0, g = 0, b = 0;
+                switch (flag)
+                {
+                    case EventFlag.Yellow: r = 0xFF; g = 0xFF; break;
+                    case EventFlag.White: r = g = b = 0xFF; break;
+                    case EventFlag.Meatball:
+                        if ((i & 1) == 0) { r = 0xFF; g = 0x80; }
+                        break;
+                    case EventFlag.Checkered:
+                        if ((i & 1) == (frame & 1)) r = g = b = 0xFF;
+                        break;
+                }
+                rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
+            }
+            return rgb;
+        }
     }
 }

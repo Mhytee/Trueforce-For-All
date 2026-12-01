@@ -14800,6 +14800,17 @@ namespace TrueforceForAll.Plugin
             if (!string.IsNullOrEmpty(game))
                 RevLightStartPerGameCheck.Content =
                     Loc.F("TelemetryFfb_RevLightStartPerGame_Fmt", GameNames.Display(game));
+            // Ticked: say what this game is on and what every other game is
+            // left on, so it is plain that only the start point is per game.
+            if (RevLightStartPerGameText != null)
+            {
+                bool own = !string.IsNullOrEmpty(game) && _plugin.RevLightStartIsPerGame;
+                RevLightStartPerGameText.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
+                if (own)
+                    RevLightStartPerGameText.Text = Loc.F("TelemetryFfb_RevLightStartPerGameNow_Fmt",
+                        GameNames.Display(game), _plugin.RevLightStartPctForActiveGame,
+                        _plugin.EffectiveRevLightStartPct(null));
+            }
             _revStartCarSig = long.MinValue;   // redraw the car line in the new words
             RefreshRevLightStartCarText();
         }
@@ -14854,6 +14865,10 @@ namespace TrueforceForAll.Plugin
             // dragging shows the new start straight away.
             _plugin.SetRevLightStartPct(pct);
             RefreshRevLightStartCarText();
+            // The per-game line quotes this number.
+            if (RevLightStartPerGameText != null && RevLightStartPerGameText.Visibility == Visibility.Visible)
+                RevLightStartPerGameText.Text = Loc.F("TelemetryFfb_RevLightStartPerGameNow_Fmt",
+                    GameNames.Display(_plugin.ActiveGame), pct, _plugin.EffectiveRevLightStartPct(null));
             QueueAmbientLedSave();
         }
 

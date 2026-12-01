@@ -1619,7 +1619,7 @@ namespace TrueforceForAll.Plugin
             var stops = BuildLightCycle();
             if (stops.Count == 0) return false;
 
-            int current = _rpmLeds.KnownSelection;
+            int current = EventHomeSelection(_rpmLeds.KnownSelection);
 
             int at = LightCycle.PositionOf(stops, WhatIsShowing, LightPatterns.CurrentId,
                                            current, _lastCycleKey);
@@ -1703,7 +1703,7 @@ namespace TrueforceForAll.Plugin
                 DashReadout("REV PATTERN", "FIXED ON THIS WHEEL");
                 return;
             }
-            int cur = _rpmLeds.KnownSelection;
+            int cur = EventHomeSelection(_rpmLeds.KnownSelection);
             int next;
             if (cur < 1 || cur > 9) next = direction < 0 ? 9 : 1;   // never read yet: start at an end
             else
@@ -6040,7 +6040,7 @@ namespace TrueforceForAll.Plugin
                     // offers neither, so the tap's last force streamed for its
                     // full hold and the wheel walked to lock.
                     if (_gameFocusLost && _autoTuner == null && _fxTestMode == 0
-                        && _dampCal == null && !_diSpikeHold)
+                        && _dampCal == null && !_diSpikeHold && !FlashPushOwnsStream)
                     {
                         // Bench tools own the stream; a latched focus-loss
                         // from an idle background game must not silence them
@@ -6089,6 +6089,9 @@ namespace TrueforceForAll.Plugin
                         // early return silenced every bench engine effect
                         // (rig, 2026-09-01). The bench owns the stream too.
                         && _fxTestMode == 0
+                        // FLASHTEST's desk push, for the same reason (rig,
+                        // 2026-11-29: the push never reached the wheel).
+                        && !FlashPushOwnsStream
                         && (src.HasAuthoritativeSessionState || src.MeasuredHz <= 0))
                     {
                         // Paused / menu / pre-race countdown / race-end results.
@@ -6430,6 +6433,12 @@ namespace TrueforceForAll.Plugin
                     chosen = ApplyArcadeEffects(chosen);
                     var afterSpring = ApplyStationarySpringIfActive(chosen);
                     var finalOut    = MaybeReshapeFfb(afterSpring);
+                    // FLASHTEST's desk push, for feeling whether a light change
+                    // disturbs the force. AFTER the reshape on purpose: with a
+                    // force mode still armed and no game feeding it, the starved
+                    // branch holds an active zero and erased a push added
+                    // upstream (rig, 2026-11-29: "0 of 10228 on the stream").
+                    finalOut = ApplyFlashTestPush(finalOut);
                     finalOut = AddSynthesizedDamper(finalOut);
                     // LAST, deliberately. A soft lock is a wall, and its whole
                     // value is the sharpness of its onset: run it through spike
@@ -6798,6 +6807,11 @@ namespace TrueforceForAll.Plugin
 
                     string restored = RestoreOwedSlots();
                     if (!string.IsNullOrEmpty(restored)) SimHub.Logging.Current.Info("[TF4ALL] " + restored);
+
+                    // After the loans, so a slot they just gave back is judged
+                    // on what it holds now. Answers from disk (one File.Exists)
+                    // unless a session died with an event color on the wheel.
+                    EventLightsRecoverAfterCrash();
                 }
                 catch (Exception ex)
                 {
@@ -7611,6 +7625,10 @@ namespace TrueforceForAll.Plugin
             // before the teardown below closes the streams this needs.
             try
             {
+                // An event color on the wheel comes off first, so the loans
+                // below are settled against the slot's real colors.
+                EventLightsShutdown();
+
                 string restored = RestoreOwedSlots();
                 if (!string.IsNullOrEmpty(restored)) SimHub.Logging.Current.Info("[TF4ALL] " + restored);
 
@@ -7801,6 +7819,9 @@ namespace TrueforceForAll.Plugin
             ArcadeBridgeSpikeRestore(pluginManager, data);
 
             _currentGameName = data?.GameRunning == true ? data.GameName : null;
+            // Flags for event lighting, read here because SimHub reads them for
+            // every sim it supports, whichever source feeds our own effects.
+            EventLightsNoteFlags(data?.GameRunning == true ? data.NewData : null);
             // Analytics asks a DIFFERENT question from the force path, so it gets a
             // different signal. GameRunning means the reader is delivering telemetry:
             // it is false in menus, on loading screens, while paused, and for the whole
@@ -9679,9 +9700,21 @@ namespace TrueforceForAll.Plugin
                         // Same gate as the rev lights: metering is still a
                         // level write on the pipe the game's force shares, so
                         // it waits on the same tap-proven quiet.
+                        // Event lighting: the redline, the pit limiter and flags
+                        // in their own colors. Decides here, before the level is
+                        // pushed, and writes from its own worker. Not while an
+                        // ambient mode has the bar: there are no revs to speak of.
+                        // The decision is made even when the wheel is not ours to
+                        // write, because the dash draws it either way.
+                        bool evOwnsLevel; int evLevel;
+                        EventLightsTick(frame, redline, !ambientBar, modeBLeds, out evOwnsLevel, out evLevel);
+
                         if (ambientBar)
                             _rpmLeds.OnAmbientLevel(
                                 AmbientLevelFor(ambientMode, _rpmLeds.MirrorSteps), ambientLedGate);
+                        // A pit limiter or a flag lights the whole bar whatever
+                        // the revs are doing, so it sets the level itself.
+                        else if (evOwnsLevel) _rpmLeds.OnAmbientLevel(evLevel, modeBLeds);
                         else _rpmLeds.OnFrame(pct, frame.Rpms, frame.MaxRpm,
                                               redline, modeBLeds);
 
@@ -11558,6 +11591,9 @@ namespace TrueforceForAll.Plugin
             // built-in behaviour; a published zero means this car holds the bar
             // solid at redline; anything else is its own rate.
             int intervalMs = published ?? 0;
+            // Kept for event lighting, which has to know whether the car said
+            // anything about its blink before deciding whose timing applies.
+            _carBlinkPublished = published;
             if (_rpmLeds != null) _rpmLeds.RedlineBlinks = !published.HasValue || published.Value > 0;
 
             // Straight across: the published figure is how long each state
@@ -16772,8 +16808,11 @@ namespace TrueforceForAll.Plugin
         public void TurnOffRpmLeds() => _rpmLeds?.ForceOff();
 
         /// <summary>The wheel's pattern selection as last read or written
-        /// (0 = not seen yet). What both settings pickers display.</summary>
-        public int GetWheelPatternSelection() => _rpmLeds?.KnownSelection ?? 0;
+        /// (0 = not seen yet). What both settings pickers display. While an
+        /// event color is up over a built-in sweep the wheel is briefly on a
+        /// lent slot; this still answers with the sweep, which is what the
+        /// user chose.</summary>
+        public int GetWheelPatternSelection() => EventHomeSelection(_rpmLeds?.KnownSelection ?? 0);
 
         /// <summary>Called by the settings pickers when they render with no
         /// known selection: open the LED channel in the background so the
@@ -17356,6 +17395,7 @@ namespace TrueforceForAll.Plugin
             catch (Exception ex) { return Loc.F("Plugin_SlotProbeFailed_Fmt", ex.Message); }
         }
 
+
         /// <summary>Car-load edge: put THIS car's own colors and fill direction
         /// into the lent slot, so the wheel matches the car's dash without anyone
         /// touching a setting.
@@ -17680,7 +17720,13 @@ namespace TrueforceForAll.Plugin
                     if (_lightPatterns == null)
                     {
                         _lightPatterns = LightPatternStoreInstance.Load();
-                        if (LightPatternStore.AddBuiltins(_lightPatterns) > 0)
+                        // Two separate seedings on purpose: an existing library
+                        // has its patterns and still needs the event looks.
+                        int seeded = LightPatternStore.AddBuiltins(_lightPatterns)
+                                   + LightPatternStore.AddBuiltinLooks(_lightPatterns)
+                                   // Shipped looks nobody has edited follow their retune.
+                                   + LightPatternStore.RetuneBuiltinLooks(_lightPatterns);
+                        if (seeded > 0)
                             LightPatternStoreInstance.Save(_lightPatterns);
                     }
                     return _lightPatterns;
@@ -17862,6 +17908,10 @@ namespace TrueforceForAll.Plugin
 
             if (_borrowedSlotCache < 0) return;      // nothing borrowed
             if (showing == 5 + _borrowedSlotCache) return;   // still on ours
+            // Lent to event lighting, which shows it only for the length of an
+            // event and sits on a sweep the rest of the time. It hands the slot
+            // back itself (TrueforcePlugin.EventLights.cs).
+            if (_borrowedSlotCache == _evStageSlot) return;
 
             SimHub.Logging.Current.Info(
                 $"[TF4ALL] wheel moved to effect {showing}; giving CUSTOM {_borrowedSlotCache + 1} back");
@@ -18408,6 +18458,12 @@ namespace TrueforceForAll.Plugin
             var ch = _rpmLeds?.Channel;
             if (ch == null) { message = Loc.T("Plugin_NoSupportedWheelDetected"); return false; }
             if (want == null) { message = Loc.T("Plugin_NothingWrite"); return false; }
+            // Event lighting may have an event color sitting in this slot. Tell
+            // it before the write and again after (below), so it never puts a
+            // stale picture back over what is written here. Before, it also
+            // puts the slot's own colors back, because the borrow below may
+            // read the slot and keep what it finds as the user's original.
+            bool slotFitToRead = EventLightsNoteSlotWrite(want.Slot, aboutToRead: true);
             // Parked with no game running the channel is closed, and every read
             // and write below would fail quietly.
             if (!EnsureLedChannelOpen())
@@ -18468,7 +18524,7 @@ namespace TrueforceForAll.Plugin
 
                     if (!ch.TryWriteSlot(wire, displayLevel))
                     { message = Loc.T("Plugin_WheelRefusedWriteSee"); return false; }
-                    StopKeepAliveOutsideFull(ch);
+                    StopKeepAliveOutsideFull(ch); EventLightsNoteSlotWrite(want.Slot);
                     if (!string.IsNullOrWhiteSpace(slotName)) WriteSlotName(want.Slot, slotName);
                     InvalidateSlotProgrammedCache();
                     message = Loc.F("Plugin_SavedIntoCUSTOMStays_Fmt", want.Slot + 1);
@@ -18491,6 +18547,14 @@ namespace TrueforceForAll.Plugin
 
                 if (!holdBackup)
                 {
+                    // An event color is still in the slot and could not be
+                    // taken off. Reading it now would back the event color up
+                    // as the user's own.
+                    if (!slotFitToRead)
+                    {
+                        message = Loc.T("Plugin_CouldNotReadSlot");
+                        return false;
+                    }
                     WheelLedChannel.WheelLedSlot original;
                     if (!ch.TryReadSlot(want.Slot, out original))
                     {
@@ -18515,7 +18579,7 @@ namespace TrueforceForAll.Plugin
                 }
 
                 if (!ch.TryWriteSlot(wire, displayLevel)) { message = Loc.T("Plugin_WheelRefusedWriteSee"); return false; }
-                StopKeepAliveOutsideFull(ch);
+                StopKeepAliveOutsideFull(ch); EventLightsNoteSlotWrite(want.Slot);
 
                 // Name the slot after what is IN it. Scrolling the base's own
                 // LIGHTSYNC menu then reads as the pattern being shown, which is
@@ -18647,7 +18711,9 @@ namespace TrueforceForAll.Plugin
                 // the header invites people to read, and on divergence the stored
                 // one would send a restore into a slot nobody asked about.
                 original.Slot = (byte)slot;
+                EventLightsNoteSlotWrite(slot);     // see BorrowSlot: before and after
                 if (!ch.TryWriteSlot(original)) { message = Loc.T("Plugin_WheelRefusedRestoreSee"); return false; }
+                EventLightsNoteSlotWrite(slot);
                 InvalidateSlotProgrammedCache();
 
                 // Read it back and compare before calling the debt settled. A

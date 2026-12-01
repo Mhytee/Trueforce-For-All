@@ -10,6 +10,7 @@
 // sweeps the bar, because a static picture cannot show which way it fills.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -131,6 +132,10 @@ namespace TrueforceForAll.Plugin
             RefreshPatternList();
             RefreshBrightness();
             RefreshLedTrim();
+            // The list can also hold redline and pit limiter looks. A rebuild
+            // (a restore replaced the library) keeps whichever it was showing.
+            BuildEditKindCombo();
+            if (_lookMode != null) RefreshLookList(null);
         }
 
         /// <summary>Show the wheel's current brightness, or hide the control on a
@@ -326,9 +331,155 @@ namespace TrueforceForAll.Plugin
         private byte[] _trimTestColor;
         private System.Windows.Threading.DispatcherTimer _trimTimer;
 
+        // ---------------- undo ----------------
+        //
+        // Every edit here is saved as it is made, so without this a misclick
+        // was permanent (owner, 2026-11-29). One history per pattern, kept for
+        // as long as SimHub is open: the colors, the fill direction and the
+        // color-tuning switch, recorded before each change. A slider drag is
+        // one step, from press to release.
+
+        private readonly Dictionary<string, EditHistory<string>> _patternHistory
+            = new Dictionary<string, EditHistory<string>>();
+        private long _sliderUndoMs;
+        private string _sliderUndoKey;          // pattern and LED the open slider step belongs to
+        private System.Windows.Threading.DispatcherTimer _undoShowTimer;
+        /// <summary>Which editor was changed last, "pattern" or "look": the
+        /// one Ctrl+Z and Ctrl+Y act on.</summary>
+        private string _lastEdited;
+        private bool _undoKeysHooked;
+
+        private static string PatternSnapshot(LightPattern p)
+            => (p.RgbHex ?? string.Empty) + "|" + p.DirectionWire + "|" + (p.TrimExempt ? "1" : "0");
+
+        private EditHistory<string> PatternHistory(bool create)
+        {
+            if (_editing == null || EditingIsReadOnly || string.IsNullOrEmpty(_editing.Id)) return null;
+            EditHistory<string> h;
+            if (!_patternHistory.TryGetValue(_editing.Id, out h) && create)
+                _patternHistory[_editing.Id] = h = new EditHistory<string>();
+            return h;
+        }
+
+        /// <summary>Record the pattern as it is, before a change.</summary>
+        /// <param name="fromSlider">The change is one tick of a color slider. A
+        /// drag, or an arrow key held down, is hundreds of those and has to
+        /// come back as a single step.</param>
+        private void NotePatternEdit(bool fromSlider = false)
+        {
+            // A look keeps its own history (both pictures and the timing in
+            // one step), so only the slider bookkeeping below is shared.
+            bool look = EditingALook;
+            var h = look ? null : PatternHistory(true);
+            if (!look && h == null) return;
+            if (fromSlider)
+            {
+                long now = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+                string key = _editing.Id + "/" + _selectedLed;
+                bool sameRun = _sliderUndoKey == key && (RgbSliderDragInProgress() || now - _sliderUndoMs < 700);
+                _sliderUndoKey = key;
+                _sliderUndoMs = now;
+                if (sameRun) return;
+            }
+            else _sliderUndoKey = null;
+            if (look) { NoteLookEdit(); return; }
+            h.Record(PatternSnapshot(_editing));
+            _lastEdited = "pattern";
+            RefreshPatternUndoButtons();
+        }
+
+        private void RefreshPatternUndoButtons()
+        {
+            if (_lookMode != null) { RefreshLookUndoButtons(); return; }
+            var h = PatternHistory(false);
+            if (PatternUndoBtn != null) PatternUndoBtn.IsEnabled = h != null && h.CanUndo;
+            if (PatternRedoBtn != null) PatternRedoBtn.IsEnabled = h != null && h.CanRedo;
+        }
+
+        private void StepPatternHistory(bool redo)
+        {
+            if (_lookMode != null) { StepLookHistory(redo); return; }
+            var h = PatternHistory(false);
+            string to;
+            if (h == null || !(redo ? h.TryRedo(PatternSnapshot(_editing), out to)
+                                    : h.TryUndo(PatternSnapshot(_editing), out to)))
+            {
+                RefreshPatternUndoButtons();
+                return;
+            }
+            _sliderUndoKey = null;
+            var parts = to.Split('|');
+            if (parts.Length < 3) return;
+            _editing.RgbHex = parts[0];
+            byte dir;
+            if (byte.TryParse(parts[1], out dir)) _editing.DirectionWire = dir;
+            _editing.TrimExempt = parts[2] == "1";
+            _patternStore.Save(_patternLib);
+
+            _patternUiLoading = true;
+            try
+            {
+                if (PatternApplyTrimBox != null) PatternApplyTrimBox.IsChecked = !_editing.TrimExempt;
+                if (PatternDirectionCombo != null)
+                {
+                    int d = Array.FindIndex(Directions, x => x.Wire == _editing.DirectionWire);
+                    PatternDirectionCombo.SelectedIndex = d < 0 ? 0 : d;
+                }
+            }
+            finally { _patternUiLoading = false; }
+            PaintLedCells();
+            SelectLed(_selectedLed);
+            RefreshPatternUndoButtons();
+            _lastEdited = "pattern";
+            SetPatternStatus(redo ? Loc.T("PatternEditor_Redid") : Loc.T("PatternEditor_Undid"));
+
+            // The wheel gets the result once the presses stop: stepping back
+            // five times in a row is one slot write, not five.
+            if (_undoShowTimer == null)
+            {
+                _undoShowTimer = new System.Windows.Threading.DispatcherTimer
+                { Interval = TimeSpan.FromMilliseconds(450) };
+                _undoShowTimer.Tick += (s, e) => { _undoShowTimer.Stop(); ShowOnWheelNow(); };
+            }
+            _undoShowTimer.Stop();
+            _undoShowTimer.Start();
+        }
+
+        private void PatternUndo_Click(object sender, RoutedEventArgs e) => StepPatternHistory(false);
+        private void PatternRedo_Click(object sender, RoutedEventArgs e) => StepPatternHistory(true);
+
+        /// <summary>Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) for whichever of the two
+        /// editors was changed last. A text box keeps its own undo.</summary>
+        private void HookEditorUndoKeys()
+        {
+            if (_undoKeysHooked) return;
+            _undoKeysHooked = true;
+            PreviewKeyDown += (s, e) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+                if (e.Key != Key.Z && e.Key != Key.Y) return;
+                if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase) return;
+                bool redo = e.Key == Key.Y || (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                // One strip serves patterns and looks, so the mode the editor
+                // is in has to match what was edited last.
+                if (PatternLedStrip == null || !PatternLedStrip.IsVisible) return;
+                if (_lastEdited == "look" && _lookMode != null)
+                {
+                    StepLookHistory(redo);
+                    e.Handled = true;
+                }
+                else if (_lastEdited == "pattern" && _lookMode == null)
+                {
+                    StepPatternHistory(redo);
+                    e.Handled = true;
+                }
+            };
+        }
+
         private void BuildLedCells()
         {
             if (PatternLedStrip == null) return;
+            HookEditorUndoKeys();
             _ledCells = new Border[WheelLedChannel.LedCount];
             PatternLedStrip.Items.Clear();
             for (int i = 0; i < _ledCells.Length; i++)
@@ -602,12 +753,17 @@ namespace TrueforceForAll.Plugin
         private void SyncPatternListToCurrent()
         {
             if (PatternList == null || _patternStore == null || _plugin == null) return;
+            // A look is in the editor: a rim button changing the pattern must
+            // not pull the editor off it.
+            if (_lookMode != null) return;
 
             // The pattern showing is either one of ours standing in the lent slot,
             // or whichever one lives in the slot the wheel has selected.
             int sel = _plugin.GetWheelPatternSelection();
             LightPattern now = null;
-            if (_plugin.BorrowedSlot >= 0)
+            // A slot lent to event lighting holds an event's colors, not a
+            // pattern of ours, and the wheel is on a sweep.
+            if (_plugin.BorrowedSlot >= 0 && !_plugin.EventLightsHoldLoan)
                 now = _patternLib.Patterns.FirstOrDefault(p => p != null && p.Id == _patternLib.CurrentId);
             else if (sel >= WheelSlotFirstEffect && sel <= 9)
                 now = _patternLib.Patterns.FirstOrDefault(p => p != null && p.Slot == sel - WheelSlotFirstEffect);
@@ -645,6 +801,9 @@ namespace TrueforceForAll.Plugin
 
         private void LoadSelectedPattern()
         {
+            // While the list holds looks, every reload of the editor reloads
+            // the look, whatever asked for it.
+            if (_lookMode != null) { LoadSelectedLook(); return; }
             var row = SelectedRow();
             _slotScratch = null;
 
@@ -699,6 +858,9 @@ namespace TrueforceForAll.Plugin
             PaintLedCells();
             SelectLed(_selectedLed);
             ApplyEditorEnabledState();
+            RefreshPatternUndoButtons();
+            // The redline and pit limiter link pickers follow the pattern too.
+            RefreshPatternLookLinks();
         }
 
         /// <summary>Grey the editing controls for anything that cannot be changed.
@@ -810,6 +972,7 @@ namespace TrueforceForAll.Plugin
             if (_ledCells == null || _ledCells.Length == 0) return;
             if (PatternSelectedLedText != null)
                 PatternSelectedLedText.Text = Loc.F("Lightsync_PatternSelectedLed_Fmt", _selectedLed + 1);
+            BuildEditKindCombo();
         }
 
         private void UpdateColorReadouts(byte r, byte g, byte b)
@@ -839,8 +1002,10 @@ namespace TrueforceForAll.Plugin
             }
             _editing.RgbHex = LightSlotBackupStore.ToHex(rgb);
             // A library pattern persists to our file; a wheel slot lives on the
-            // wheel, so there is nothing of ours to save for it.
-            if (_editingSlot < 0) _patternStore.Save(_patternLib);
+            // wheel, so there is nothing of ours to save for it. A look is
+            // saved where its colors are copied into it (CommitLookFrame),
+            // and a slider drag should not save the file twice a tick.
+            if (_editingSlot < 0 && _lookMode == null) _patternStore.Save(_patternLib);
             PaintLedCells();
             ShowOnWheelThrottled();
         }
@@ -849,13 +1014,23 @@ namespace TrueforceForAll.Plugin
         /// by looking at the rim rather than at a swatch.
         ///
         /// Throttled because every call is a full slot write (an effect select, a
-        /// 64-byte color upload and a commit), and dragging a slider would
+        /// 64-byte color upload and a commit), and a held arrow key would
         /// otherwise fire dozens a second down a pipe the wheel also uses for
         /// force. A trailing timer makes sure the LAST value still lands, so the
-        /// rim never ends up showing something the screen does not.</summary>
+        /// rim never ends up showing something the screen does not.
+        ///
+        /// While a color slider is being DRAGGED nothing is written at all: the
+        /// screen follows the drag and the wheel gets the color once, when the
+        /// mouse lets go (owner, 2026-11-29). A slot write is a save on the
+        /// wheel, G HUB's own editor makes one only when Save is pressed, and a
+        /// drag used to make four or five a second.</summary>
         private void ShowOnWheelThrottled()
         {
             if (_editing == null || _plugin == null) return;
+            // A look is not a pattern the wheel can be put on: the edit goes
+            // into the look and the Preview button plays it.
+            if (_lookMode != null) { CommitLookFrame(); return; }
+            if (RgbSliderDragInProgress()) { _wheelShowOwed = true; return; }
             // A wheel slot being edited directly is its own target; otherwise we
             // need a lent slot to show anything.
             // Automatic always resolves to a real slot, so there is always somewhere to show it.
@@ -887,6 +1062,50 @@ namespace TrueforceForAll.Plugin
         private long _lastWheelShowMs;
         private System.Windows.Threading.DispatcherTimer _wheelShowTimer;
 
+        // A color the screen is showing that the wheel has not been sent yet,
+        // because the slider that set it is still being dragged.
+        private bool _wheelShowOwed;
+        private bool _rgbDragHooked;
+
+        /// <summary>Whether one of the three color sliders has the mouse, i.e. a
+        /// thumb drag is under way. A click on the track or an arrow key is not
+        /// a drag and writes straight away, as before.</summary>
+        private bool RgbSliderDragInProgress()
+        {
+            HookRgbSliderDragEnd();
+            if (Mouse.LeftButton != MouseButtonState.Pressed) return false;
+            return PatternRSlider?.IsMouseCaptureWithin == true
+                || PatternGSlider?.IsMouseCaptureWithin == true
+                || PatternBSlider?.IsMouseCaptureWithin == true;
+        }
+
+        /// <summary>Listen, once, for the end of a drag on each color slider.
+        /// Hooked here rather than in the XAML so the first drag arms it and the
+        /// markup stays as it is.</summary>
+        private void HookRgbSliderDragEnd()
+        {
+            if (_rgbDragHooked) return;
+            _rgbDragHooked = true;
+            foreach (var s in new[] { PatternRSlider, PatternGSlider, PatternBSlider })
+            {
+                if (s == null) continue;
+                s.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+                    new System.Windows.Controls.Primitives.DragCompletedEventHandler((o, e) => FlushOwedWheelShow()));
+                // A drag that ends any other way (focus taken mid-drag) still
+                // has to land, or the rim would keep the color from before it.
+                s.LostMouseCapture += (o, e) => FlushOwedWheelShow();
+            }
+        }
+
+        private void FlushOwedWheelShow()
+        {
+            _sliderUndoKey = null;      // the drag is over; the next one is its own undo step
+            if (!_wheelShowOwed) return;
+            _wheelShowOwed = false;
+            _lastWheelShowMs = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            ShowOnWheelNow();
+        }
+
         /// <summary>Write the pattern and light the whole bar, WITHOUT sweeping.
         /// The static full bar is what you want while placing colors; the sweep
         /// is a separate, deliberate action.</summary>
@@ -900,6 +1119,7 @@ namespace TrueforceForAll.Plugin
         {
             var target = pattern ?? _editing;
             if (target == null || _plugin == null) return;
+            if (_lookMode != null) { CommitLookFrame(); return; }
 
             // Showing a real pattern ends any flat color the trim sliders were
             // being judged against, so a later trim drag re-shows this rather
@@ -967,6 +1187,7 @@ namespace TrueforceForAll.Plugin
             finally { _patternUiLoading = false; }
 
             UpdateColorReadouts(r, g, b);
+            NotePatternEdit(fromSlider: true);
             SetLed(_selectedLed, r, g, b);
         }
 
@@ -974,7 +1195,7 @@ namespace TrueforceForAll.Plugin
         /// for built-ins, since only they have an original to return to.</summary>
         private void PatternReset_Click(object sender, RoutedEventArgs e)
         {
-            if (_editing == null) return;
+            if (_editing == null || _lookMode != null) return;
             var shipped = LightPatternStore.Builtins
                 .FirstOrDefault(b => string.Equals(b.Name, _editing.Name, StringComparison.OrdinalIgnoreCase));
             if (shipped.Name == null)
@@ -983,6 +1204,7 @@ namespace TrueforceForAll.Plugin
                 return;
             }
 
+            NotePatternEdit();
             _editing.DirectionWire = shipped.Direction;
             _editing.RgbHex = shipped.Hex;
             // Shipped patterns are sRGB intent, so going back to how it shipped
@@ -1007,7 +1229,7 @@ namespace TrueforceForAll.Plugin
 
         private void PatternCopy_Click(object sender, RoutedEventArgs e)
         {
-            if (_editing == null) return;
+            if (_editing == null || _lookMode != null) return;
             // The copy inherits the exemption. One that silently reverted to
             // intent would look wrong the instant it was shown, which is the
             // whole bug this flag exists to fix.
@@ -1025,7 +1247,7 @@ namespace TrueforceForAll.Plugin
             // _patternUiLoading is set while the list is being rebuilt, so this
             // only ever fires on a real click. Rebuilds must NOT write to the
             // wheel, or every edit would trigger a second write.
-            if (_patternUiLoading) return;
+            if (_patternUiLoading || _lookMode != null) return;
             LoadSelectedPattern();
             ApplySelectionToWheel();
         }
@@ -1193,6 +1415,7 @@ namespace TrueforceForAll.Plugin
             string hex = (sender as Border)?.Tag as string;
             byte[] c = LightSlotBackupStore.FromHex(hex);
             if (c == null || c.Length < 3) return;
+            NotePatternEdit();
             SetLed(_selectedLed, c[0], c[1], c[2]);
             SelectLed(_selectedLed);   // refresh the hex box
         }
@@ -1203,6 +1426,7 @@ namespace TrueforceForAll.Plugin
             string t = (PatternHexBox?.Text ?? string.Empty).Trim().TrimStart('#');
             byte[] c = LightSlotBackupStore.FromHex(t);
             if (c == null || c.Length < 3) { SelectLed(_selectedLed); return; }   // reject, restore
+            NotePatternEdit();
             SetLed(_selectedLed, c[0], c[1], c[2]);
         }
 
@@ -1215,6 +1439,7 @@ namespace TrueforceForAll.Plugin
         {
             byte[] c = LightSlotBackupStore.FromHex((PatternHexBox?.Text ?? "").Trim().TrimStart('#'));
             if (c == null || c.Length < 3 || _editing == null) return;
+            NotePatternEdit();
             for (int i = 0; i < WheelLedChannel.LedCount; i++) SetLed(i, c[0], c[1], c[2]);
         }
 
@@ -1247,6 +1472,7 @@ namespace TrueforceForAll.Plugin
             rgb[j * 3 + 1] = rgb[i * 3 + 1];
             rgb[j * 3 + 2] = rgb[i * 3 + 2];
 
+            NotePatternEdit();
             _editing.RgbHex = LightSlotBackupStore.ToHex(rgb);
             _patternStore.Save(_patternLib);
             PaintLedCells();
@@ -1276,6 +1502,7 @@ namespace TrueforceForAll.Plugin
                 }
             }
 
+            NotePatternEdit();
             _editing.RgbHex = LightSlotBackupStore.ToHex(rgb);
             _patternStore.Save(_patternLib);
             PaintLedCells();
@@ -1288,9 +1515,10 @@ namespace TrueforceForAll.Plugin
 
         private void PatternDirection_Changed(object sender, SelectionChangedEventArgs e)
         {
-            if (_patternUiLoading || _editing == null) return;
+            if (_patternUiLoading || _editing == null || _lookMode != null) return;
             int i = PatternDirectionCombo?.SelectedIndex ?? -1;
             if (i < 0 || i >= Directions.Length) return;
+            NotePatternEdit();
             _editing.DirectionWire = Directions[i].Wire;
             _patternStore.Save(_patternLib);
             // Which way it fills is exactly what a still bar cannot show, so this
@@ -1300,7 +1528,8 @@ namespace TrueforceForAll.Plugin
 
         private void PatternApplyTrim_Changed(object sender, RoutedEventArgs e)
         {
-            if (_patternUiLoading || _editing == null) return;
+            if (_patternUiLoading || _editing == null || _lookMode != null) return;
+            NotePatternEdit();
             _editing.TrimExempt = PatternApplyTrimBox?.IsChecked != true;
             // Saved unconditionally. This flag has no representation on the
             // wheel to fall back on, so it cannot rely on a later incidental
@@ -1317,6 +1546,7 @@ namespace TrueforceForAll.Plugin
         private void PatternName_Committed(object sender, RoutedEventArgs e)
         {
             if (_patternUiLoading || _editing == null) return;
+            if (_lookMode != null) { CommitLookName(); return; }
             string name = (PatternNameBox?.Text ?? string.Empty).Trim();
             if (name.Length == 0) { PatternNameBox.Text = _editing.Name; return; }
 
@@ -1364,7 +1594,7 @@ namespace TrueforceForAll.Plugin
 
         private void PatternMove_Click(object sender, RoutedEventArgs e)
         {
-            if (_editing == null) return;
+            if (_editing == null || _lookMode != null) return;
             int step = ((sender as FrameworkElement)?.Tag as string) == "-1" ? -1 : 1;
             int i = _patternLib.Patterns.FindIndex(p => p.Id == _editing.Id);
             if (i < 0) return;
@@ -1397,6 +1627,7 @@ namespace TrueforceForAll.Plugin
 
         private void PatternNew_Click(object sender, RoutedEventArgs e)
         {
+            if (_lookMode != null) return;
             var rgb = new byte[WheelLedChannel.LedCount * 3];
             for (int i = 0; i < WheelLedChannel.LedCount; i++) { rgb[i * 3] = 0x20; rgb[i * 3 + 1] = 0x20; rgb[i * 3 + 2] = 0x20; }
             var made = LightPatternStore.Add(_patternLib, "My pattern", 3, rgb, "user");
@@ -1408,7 +1639,7 @@ namespace TrueforceForAll.Plugin
 
         private void PatternDelete_Click(object sender, RoutedEventArgs e)
         {
-            if (_editing == null) return;
+            if (_editing == null || _lookMode != null) return;
             var answer = TrueforceDialog.Show(Window.GetWindow(this), Loc.T("PatternEditor_DeletePattern"),
                 Loc.F("PatternEditor_DeleteCannotUndone_Fmt", _editing.Name), DialogKind.Destructive);
             if (answer != true) return;
@@ -1448,6 +1679,13 @@ namespace TrueforceForAll.Plugin
         private void PreviewCurrentPattern()
         {
             if (_editing == null || _plugin == null) return;
+            if (_lookMode != null)
+            {
+                // A look plays the way an event shows it, then the wheel goes
+                // back to the pattern it was on.
+                if (_evLook != null) SetPatternStatus(PreviewRefusalText(_plugin.PreviewEventLook(_evLook.Id)));
+                return;
+            }
 
             byte[] rgb = _editing.Rgb();
             if (rgb == null || rgb.Length < WheelLedChannel.LedCount * 3)

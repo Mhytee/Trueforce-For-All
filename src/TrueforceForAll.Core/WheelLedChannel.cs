@@ -366,6 +366,7 @@ namespace TrueforceForAll.Core
                 // open, not only after an arm has read it.
                 int openEffect = -1;
                 if (TryQuery(Fn(2), 0x00, info)) openEffect = info[4];
+                _effectAtOpen = openEffect;
                 if (openEffect > 0) _knownSelection = openEffect;
 
                 // Wake a dark panel HERE, at attach, rather than on the first
@@ -650,14 +651,28 @@ namespace TrueforceForAll.Core
         private bool TryQuery(byte fnByte, byte param0, byte[] respOut)
             => TryQueryOn(_idxRev, fnByte, param0, respOut);
 
+        /// <summary>The same with the drain optional. The drain ends on a read
+        /// that times out, and SimHub writes every caught exception to its log
+        /// as an error with a stack, so a caller that asks many times over
+        /// (event lighting, the bench tests) goes without: the reply matcher
+        /// already skips frames that are not the answer to this request.</summary>
+        private bool TryQuery(byte fnByte, byte param0, byte[] respOut, bool drain)
+            => TryQueryOn(_idxRev, fnByte, param0, respOut, drain);
+
+        /// <summary>The pause a quiet write takes where a drain used to be.</summary>
+        private const int QuietGapMs = 1;
+
         /// <summary>Same, against an arbitrary resolved feature index. Split out
         /// so a second feature page can be questioned without the rev-light
         /// index being assumed.</summary>
         private bool TryQueryOn(byte featureIdx, byte fnByte, byte param0, byte[] respOut)
+            => TryQueryOn(featureIdx, fnByte, param0, respOut, drain: true);
+
+        private bool TryQueryOn(byte featureIdx, byte fnByte, byte param0, byte[] respOut, bool drain)
         {
             var s = _replyStream;
             if (s == null || featureIdx == 0) return false;
-            DrainReplies(s);
+            if (drain) DrainReplies(s);
             try { WriteShort(new byte[] { RepShort, DevWired, featureIdx, fnByte, param0, 0x00, 0x00 }); }
             catch (Exception ex) { _log($"[RPM-LED] query write failed: {ex.Message}"); return false; }
             return TryMatchReply(s, featureIdx, fnByte, respOut, maxTimeouts: 2);
@@ -709,7 +724,10 @@ namespace TrueforceForAll.Core
         /// Colors come back in PHYSICAL LED order (LED 1 first). The wire order
         /// is reversed (LED 10 first), and that reversal is handled here so no
         /// caller has to think about it.</summary>
-        public bool TryReadSlot(int slot, out WheelLedSlot config)
+        /// <param name="quiet">Skip the drain before the request, which costs a
+        /// logged exception every time (see TryQuery). For callers that read
+        /// often.</param>
+        public bool TryReadSlot(int slot, out WheelLedSlot config, bool quiet = false)
         {
             config = null;
             if (slot < 0 || slot >= CustomSlotCount) return false;
@@ -723,7 +741,7 @@ namespace TrueforceForAll.Core
 
                 var resp = new byte[LenVeryLong];
                 _lastReplyLength = 0;
-                if (!TryQueryOn(idx, (byte)(0x10 | SwId), (byte)slot, resp)) return false;
+                if (!TryQueryOn(idx, (byte)(0x10 | SwId), (byte)slot, resp, drain: !quiet)) return false;
                 if (resp[4] != slot) { _log($"[RPM-LED] slot {slot} read: echo mismatch"); return false; }
 
                 // REFUSE a reply too short to hold all thirty color bytes.
@@ -778,7 +796,12 @@ namespace TrueforceForAll.Core
         /// land. -1 (the default) keeps the current rev level, which is what
         /// automatic use wants. Pass the strip length to show the whole pattern,
         /// which is what a human verifying a write wants.</param>
-        public bool TryWriteSlot(WheelLedSlot config, int displayLevel = -1)
+        /// <param name="quiet">Leave the one line a successful write logs out
+        /// of the log, and skip the drains before each step (each costs a
+        /// logged exception; see TryQuery). For event lighting, which writes
+        /// on every redline and would otherwise fill the log. Failures are
+        /// always logged.</param>
+        public bool TryWriteSlot(WheelLedSlot config, int displayLevel = -1, bool quiet = false)
         {
             if (config == null || config.Rgb == null || config.Rgb.Length < LedCount * 3) return false;
             if (config.Slot >= CustomSlotCount) return false;
@@ -812,7 +835,7 @@ namespace TrueforceForAll.Core
                 try
                 {
                     // 1. Select this slot's effect (5 + slot) on the rev page.
-                    if (!TryQuery(Fn(3), (byte)(0x05 + config.Slot), resp))
+                    if (!TryQuery(Fn(3), (byte)(0x05 + config.Slot), resp, drain: !quiet))
                         _log($"[RPM-LED] slot write: SET_EFFECT {5 + config.Slot} not acknowledged, continuing");
 
                     // 2. Pre-config level. Never 0 during the sequence itself: a
@@ -834,7 +857,11 @@ namespace TrueforceForAll.Core
                         pkt[6 + i * 3 + 1] = config.Rgb[src + 1];
                         pkt[6 + i * 3 + 2] = config.Rgb[src + 2];
                     }
-                    DrainReplies(_replyStream);
+                    // A drain is also a pause of a millisecond or two before the
+                    // upload. The quiet path leaves the drain out; it keeps the
+                    // pause, because the sequence was only ever proven on the
+                    // wheel with it there.
+                    if (quiet) Thread.Sleep(QuietGapMs); else DrainReplies(_replyStream);
                     WriteVeryLong(pkt);
                     // Report failure rather than optimism. A caller that treats an
                     // unacknowledged write as success can mark a backup settled
@@ -848,7 +875,8 @@ namespace TrueforceForAll.Core
 
                     // 4. Commit + enable so the strip repaints with the new colors.
                     SendFn6(lvl);
-                    TryQuery(Fn(7), 0x00, resp);
+                    if (quiet) Thread.Sleep(QuietGapMs);
+                    TryQuery(Fn(7), 0x00, resp, drain: !quiet);
 
                     // Step 1 changed which effect the wheel is on, so record it.
                     // Leaving it stale made the settings picker keep naming the
@@ -867,7 +895,7 @@ namespace TrueforceForAll.Core
                     int settle = Math.Max(0, Math.Min(_stripLen, wanted));
                     if (settle != lvl) SendFn6(settle);
 
-                    _log($"[RPM-LED] slot {config.Slot + 1} written (direction {dir})");
+                    if (!quiet) _log($"[RPM-LED] slot {config.Slot + 1} written (direction {dir})");
                     return true;
                 }
                 catch (Exception ex)
@@ -1042,6 +1070,200 @@ namespace TrueforceForAll.Core
                 }
                 catch (Exception ex) { _log($"[RPM-LED] slot name write failed: {ex.Message}"); return false; }
             }
+        }
+
+        /// <summary>The names we can put to a feature id. From the published
+        /// HID++ feature tables and from this project's own work on the wheel;
+        /// an id that is not here is simply one we have no name for.</summary>
+        private static readonly Dictionary<int, string> KnownFeatureNames = new Dictionary<int, string>
+        {
+            { 0x0000, "Root" },
+            { 0x0001, "Feature set (this list)" },
+            { 0x0003, "Device firmware information" },
+            { 0x0005, "Device name and type" },
+            { 0x00C2, "Firmware update control" },
+            { 0x1802, "Device reset" },
+            { 0x1806, "Configurable device properties" },
+            { 0x1BC0, "Sync call (G HUB sends it before a color change)" },
+            { 0x1E00, "Enable hidden features" },
+            { 0x80A4, "Axis response curve (pedals and steering, not lighting)" },
+            { 0x80D0, "Combined pedals (not lighting)" },
+            { 0x8120, "Gaming attachments" },
+            { 0x8040, "Brightness control (ours: LED brightness)" },
+            { 0x8060, "Report rate" },
+            { 0x8070, "Color LED effects" },
+            { 0x8071, "RGB effects" },
+            { 0x807A, "Rev lights: effect and level (ours)" },
+            { 0x807B, "LIGHTSYNC slot colors (ours)" },
+            { 0x8080, "Per-key lighting" },
+            { 0x8081, "Per-key lighting v2" },
+            { 0x8090, "Mode status" },
+            { 0x8100, "Onboard profiles" },
+            { 0x8123, "Force feedback (ours)" },
+            { 0x8130, "Base screen: display game data (ours)" },
+            { 0x8137, "Profile and mode query" },
+        };
+
+        /// <summary>One root lookup: is feature <paramref name="pageId"/> on
+        /// this wheel, and at which index? READ-ONLY, and the cheapest question
+        /// HID++ has: the wheel answers from a fixed table.
+        ///
+        /// Unlike <see cref="TryGetFeature"/> this tells "the wheel says it has
+        /// no such feature" (true, index 0) apart from "the wheel did not
+        /// answer" (false), and it does not wait out timeouts on an absent
+        /// feature, so thousands can be asked in a few seconds.</summary>
+        /// <param name="drain">Clear waiting frames first. Only worth it after
+        /// a lookup that drew no reply, whose late answer would otherwise be
+        /// taken for this one's.</param>
+        public bool TryLookupFeature(ushort pageId, out byte index, out byte type, out byte version,
+                                     bool drain = false)
+        {
+            index = type = version = 0;
+            lock (_io)
+            {
+                if (!IsReady || _replyStream == null || _cmdShort == null) return false;
+                var req = new byte[LenShort];
+                req[0] = _cmdShortRepId; req[1] = DevWired; req[2] = RootIndex; req[3] = RootGetFn;
+                req[4] = (byte)(pageId >> 8); req[5] = (byte)(pageId & 0xFF); req[6] = 0x00;
+                if (drain) DrainReplies(_replyStream);
+                try { _cmdShort.Write(PadShort(req)); }
+                catch (Exception ex) { _log($"[RPM-LED] feature lookup write failed: {ex.Message}"); return false; }
+                var resp = new byte[LenVeryLong];
+                if (!TryMatchReply(_replyStream, RootIndex, RootGetFn, resp, maxTimeouts: 2)) return false;
+                index = resp[4]; type = resp[5]; version = resp[6];
+                return true;
+            }
+        }
+
+        /// <summary>The id ranges Logitech keeps its features in that a wheel
+        /// could plausibly use: the core pages, device management, and the
+        /// gaming block (which holds every feature this project drives, and
+        /// the lighting ones).</summary>
+        private static readonly int[][] FeatureScanRanges =
+        {
+            new[] { 0x0000, 0x00FF },
+            new[] { 0x1000, 0x1FFF },
+            new[] { 0x8000, 0x8FFF },
+        };
+
+        /// <summary>READ-ONLY list of the HID++ features the wheel offers.
+        ///
+        /// The ordinary way is to ask the feature-set page (0x0001) to recite
+        /// the table. The G PRO says it has no such page (owner's wheel,
+        /// 2026-11-29), so this asks the root, one id at a time, across the
+        /// ranges above: about 8,400 lookups, each a fixed-table question that
+        /// writes nothing. The indexes that come back say whether the list is
+        /// complete: a gap in them is a feature outside the ranges asked.
+        ///
+        /// For finding out whether the wheel has a way to show colors on the
+        /// rev lights that does not go through the saved slots.</summary>
+        /// <param name="progress">Called now and then with a line to show.</param>
+        public string ProbeFeatureList(Action<string> progress = null)
+        {
+            if (!IsReady)
+            {
+                try { OpenAndResolve(); } catch (Exception ex) { _log($"[RPM-LED] feature probe open threw: {ex.Message}"); }
+            }
+            if (!IsReady)
+            {
+                return "Could not open the wheel's HID++ channel, so there was nothing to ask. "
+                     + "Check the wheel is connected and powered on, then try again.";
+            }
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Wheel: " + (_devName ?? "(unnamed)"));
+
+            // id, index, type, version
+            var found = new List<int[]>();
+            int asked = 0, silent = 0, silentRun = 0;
+            bool gaveUp = false;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var range in FeatureScanRanges)
+            {
+                for (int id = range[0]; id <= range[1] && !gaveUp; id++)
+                {
+                    byte idx, type, ver;
+                    asked++;
+                    // Drain before the first, and after any that drew no reply.
+                    if (!TryLookupFeature((ushort)id, out idx, out type, out ver, drain: asked == 1 || silentRun > 0))
+                    {
+                        silent++;
+                        // The wheel has stopped answering (unplugged, or a game
+                        // took the channel). No point asking thousands more.
+                        if (++silentRun >= 25) gaveUp = true;
+                        continue;
+                    }
+                    silentRun = 0;
+                    if (idx != 0 || id == 0x0000) found.Add(new[] { id, idx, type, ver });
+                    if (progress != null && (asked & 0xFF) == 0)
+                    {
+                        try { progress($"asked {asked} ids, {found.Count} features found so far."); } catch { }
+                    }
+                }
+                if (gaveUp) break;
+            }
+
+            found.Sort((x, y) => x[1] != y[1] ? x[1].CompareTo(y[1]) : x[0].CompareTo(y[0]));
+            sb.AppendLine($"Asked the wheel about {asked} feature ids in {clock.Elapsed.TotalSeconds:0} s "
+                          + "(0x0000-0x00FF, 0x1000-0x1FFF, 0x8000-0x8FFF). Index, feature id, flags, version, name:");
+            var lighting = new List<string>();
+            int unnamed = 0, maxIdx = 0;
+            var seenIdx = new HashSet<int>();
+            foreach (var e in found)
+            {
+                int id = e[0], idx = e[1], type = e[2], ver = e[3];
+                string flags = ((type & 0x80) != 0 ? "obsolete " : "")
+                             + ((type & 0x40) != 0 ? "hidden " : "")
+                             + ((type & 0x20) != 0 ? "engineering " : "");
+                string nm;
+                if (!KnownFeatureNames.TryGetValue(id, out nm)) { nm = "(no name known)"; unnamed++; }
+                sb.AppendLine($"  0x{idx:X2}  0x{id:X4}  {(flags.Length > 0 ? flags.Trim() : "-")}  v{ver}  {nm}");
+                if (id >= 0x8040 && id <= 0x80FF) lighting.Add($"0x{id:X4} {nm}");
+                seenIdx.Add(idx);
+                if (idx > maxIdx) maxIdx = idx;
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("Features in the lighting range (0x8040 to 0x80FF): "
+                          + (lighting.Count > 0 ? string.Join("; ", lighting) : "none"));
+            var gaps = new List<int>();
+            for (int i = 1; i < maxIdx; i++) if (!seenIdx.Contains(i)) gaps.Add(i);
+            if (gaps.Count == 0)
+            {
+                sb.AppendLine($"Indexes 0x00 to 0x{maxIdx:X2} are all accounted for, so this looks like the whole table.");
+            }
+            else
+            {
+                // A gap is a feature whose id lies outside the ranges asked.
+                // When the wheel has a feature-set page, that page can be asked
+                // what sits at an index directly: another read from its table.
+                var setEntry = found.Find(e => e[0] == 0x0001);
+                byte idxSet = setEntry != null ? (byte)setEntry[1] : (byte)0;
+                sb.AppendLine("Indexes the id search did not reach, asked by index instead:");
+                foreach (int gi in gaps)
+                {
+                    var resp = new byte[LenVeryLong];
+                    bool ok;
+                    lock (_io) { ok = idxSet != 0 && IsReady && TryQueryOn(idxSet, (byte)(0x10 | SwId), (byte)gi, resp, drain: false); }
+                    if (!ok) { sb.AppendLine($"  0x{gi:X2}  (the wheel would not say)"); continue; }
+                    int gid = (resp[4] << 8) | resp[5], gtype = resp[6], gver = resp[7];
+                    string gflags = ((gtype & 0x80) != 0 ? "obsolete " : "")
+                                  + ((gtype & 0x40) != 0 ? "hidden " : "")
+                                  + ((gtype & 0x20) != 0 ? "engineering " : "");
+                    string gname;
+                    if (!KnownFeatureNames.TryGetValue(gid, out gname)) gname = "(no name known)";
+                    sb.AppendLine($"  0x{gi:X2}  0x{gid:X4}  {(gflags.Length > 0 ? gflags.Trim() : "-")}  v{gver}  {gname}");
+                    if (gid >= 0x8040 && gid <= 0x80FF) sb.AppendLine("        ^ in the lighting range");
+                }
+            }
+            sb.AppendLine($"{unnamed} feature(s) have no name we know.");
+            if (gaveUp) sb.AppendLine("STOPPED EARLY: the wheel stopped answering, so the list is incomplete.");
+            else if (silent > 0) sb.AppendLine($"{silent} lookup(s) drew no reply and were skipped.");
+            sb.AppendLine("Nothing was written to the wheel.");
+
+            string report = sb.ToString();
+            _log("[RPM-LED] feature probe:\n" + report);
+            return report;
         }
 
         /// <summary>READ-ONLY probe of the per-slot RGB config page (0x807B).
@@ -1292,15 +1514,18 @@ namespace TrueforceForAll.Core
         // revs mid-session (seamless). If a retest shows the pattern no
         // longer repaints, the full-bar commit was load-bearing after all;
         // reinstate SendFn6(0) + SendFn6(_stripLen) here before fn7.
-        private void ApplyEffectSwitch(byte effect, int level)
+        private bool ApplyEffectSwitch(byte effect, int level, bool drain = true)
         {
             var resp = new byte[LenVeryLong];
-            if (!TryQuery(Fn(3), effect, resp))
+            bool taken = TryQuery(Fn(3), effect, resp, drain);
+            if (!taken)
                 _log($"[RPM-LED] SET_EFFECT {effect} drew no reply; the switch may not take");
             SendFn6(level);             // commit at the level we actually want lit
-            if (!TryQuery(Fn(7), 0x00, resp))
+            if (!drain) Thread.Sleep(QuietGapMs);
+            if (!TryQuery(Fn(7), 0x00, resp, drain))
                 _log("[RPM-LED] fn7 refresh drew no reply; the pattern may not repaint until re-arm");
             _lastWriteMs = NowMs();
+            return taken;
         }
 
         // The ONLY thing that writes the level pair after arming. Fixed
@@ -1385,6 +1610,14 @@ namespace TrueforceForAll.Core
         /// displaying nothing. The base's own menu shows the same state.</summary>
         public int KnownSelection => _knownSelection;
 
+        /// <summary>The effect the wheel itself reported the last time the
+        /// channel opened, before anything of ours was sent: -1 when it did
+        /// not answer, 0 when it was displaying nothing. Unlike
+        /// <see cref="KnownSelection"/> it is never overwritten by a pick, so
+        /// after a power cycle it says what the wheel REMEMBERED.</summary>
+        public int EffectAtOpen => _effectAtOpen;
+        private volatile int _effectAtOpen = -1;
+
         /// <summary>Remember a pick for the next arm, for when the pipe is
         /// not writable right now (a game running its own FFB). A later
         /// <see cref="SelectPatternNow"/> supersedes it.</summary>
@@ -1398,7 +1631,10 @@ namespace TrueforceForAll.Core
         /// wheel is already there. Works armed (mid-session, keeps the
         /// current level lit) or merely ready (idle). Caller decides the
         /// pipe is safe to write; caller opens the channel first.</summary>
-        public bool SelectPatternNow(int effect)
+        /// <param name="quiet">Leave the line a successful switch logs out of
+        /// the log, and skip the drains (see TryQuery). Event lighting
+        /// switches at every redline over a sweep.</param>
+        public bool SelectPatternNow(int effect, bool quiet = false)
         {
             if (effect < 1) return false;
             if (effect > 9) effect = 9;
@@ -1410,15 +1646,51 @@ namespace TrueforceForAll.Core
                 if (_knownSelection == effect) return true;
                 try
                 {
-                    ApplyEffectSwitch((byte)effect, _armed ? _level : 0);
+                    ApplyEffectSwitch((byte)effect, _armed ? _level : 0, drain: !quiet);
                     if (_armed) _sentLevel = _level;
                     _knownSelection = effect;
-                    _log($"[RPM-LED] wheel selection set to effect {effect}");
+                    if (!quiet) _log($"[RPM-LED] wheel selection set to effect {effect}");
                     return true;
                 }
                 catch (Exception ex)
                 {
                     _log($"[RPM-LED] pattern select failed: {ex.Message}");
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>Select the pattern the wheel is already on, again: the
+        /// same three steps as a switch, to the effect it is showing, at the
+        /// level it is showing. Nothing changes on the rim.
+        ///
+        /// For the hold-off. The wheel commits a slot's colors to permanent
+        /// memory only once it has been left alone for a while (16 to 27 s,
+        /// measured by cutting its power). Sending the slot the colors it
+        /// already holds does NOT restart that wait (37 times over five
+        /// minutes, and it saved anyway). This does: eight of these, 8 s
+        /// apart, and the slot's colors were not saved, both with the wheel
+        /// on the slot and with it on a built-in sweep (SLOTHOLDTEST, owner's
+        /// G PRO, 2026-11-29). It does not hold off the save of the selection
+        /// itself after a real switch. Quiet: no drains, nothing logged on
+        /// success. False when the wheel did not acknowledge the select.</summary>
+        public bool ReassertSelection()
+        {
+            if (!_ready) return false;
+            lock (_io)
+            {
+                if (!_ready) return false;
+                int effect = _knownSelection;
+                if (effect < 1 || effect > 9) return false;
+                try
+                {
+                    bool taken = ApplyEffectSwitch((byte)effect, _armed ? _level : 0, drain: false);
+                    if (_armed) _sentLevel = _level;
+                    return taken;
+                }
+                catch (Exception ex)
+                {
+                    _log($"[RPM-LED] pattern re-select failed: {ex.Message}");
                     return false;
                 }
             }

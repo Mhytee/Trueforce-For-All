@@ -1049,6 +1049,12 @@ namespace TrueforceForAll.Core.Tests
             {
                 "src/TrueforceForAll.Plugin/SettingsControl.DevCodes.cs",
                 "src/TrueforceForAll.Plugin/TestCodesWindow.cs",
+                // The FLASHTEST and SLOTSAVETEST bench runners (2026-11-29).
+                // Developer tooling like the two above: reached only through
+                // their access codes, and what they assemble is the access-code
+                // reply and its report dialog. They go when the codes go.
+                "src/TrueforceForAll.Plugin/TrueforcePlugin.FlashTest.cs",
+                "src/TrueforceForAll.Plugin/TrueforcePlugin.SlotSaveTest.cs",
                 "src/TrueforceForAll.Plugin/Localization/LocDiagnostics.cs",
                 // The language-file writer: JSON punctuation and the "_meta"
                 // member spelled into a StringBuilder that becomes a language
@@ -1060,8 +1066,8 @@ namespace TrueforceForAll.Core.Tests
             };
             if (allow.Files.Count != expectedFiles.Length
                 || expectedFiles.Any(f => !allow.Files.Contains(f)))
-                failures.Add("cs-keep-literal.txt: the whole-file exemptions must be exactly the six listed in "
-                    + "LocCsLiteralBudget, two developer-tooling files, three builders that write a log line, "
+                failures.Add("cs-keep-literal.txt: the whole-file exemptions must be exactly the eight listed in "
+                    + "LocCsLiteralBudget, four developer-tooling files, three builders that write a log line, "
                     + "a report or a CSV, and the language-file writer; another one hides a file's labels "
                     + "with no warning");
             // prop went from 7 to 34 when the sweep learned about display text that

@@ -180,6 +180,33 @@ namespace TrueforceForAll.Plugin
         public Dictionary<string, string> CarLightPattern { get; set; }
             = new Dictionary<string, string>();
 
+        // ---- Event lighting: the redline, the pit limiter and flags in their
+        // own colors (see TrueforcePlugin.EventLights.cs) ----
+        //
+        // The looks themselves (the bank, the default looks, the links on
+        // patterns) live in the light-pattern library, because they travel
+        // with the patterns. There is no switch for them here: a picker left
+        // on its first entry asks for nothing (owner, 2026-11-29, simplifying
+        // the section). What is kept here is per-flag and per-car.
+
+        // Show a flag on the rev lights for a few seconds when it comes out.
+        // One switch per flag, each on its own: someone can want flags without
+        // touching the redline or pit limiter colors (owner, 2026-11-29). Default OFF, like every
+        // new feature. The meatball is the black flag with an orange disc.
+        public bool EventLightFlagYellow { get; set; } = false;
+        public bool EventLightFlagWhite { get; set; } = false;
+        public bool EventLightFlagMeatball { get; set; } = false;
+        public bool EventLightFlagCheckered { get; set; } = false;
+
+        // The user's own entry for a car, keyed "game/carId" to a look's id:
+        // "this car flashes blue". Data about the car, so it applies only while
+        // car matching is on (owner, 2026-11-29), and it outranks the published
+        // data. Default EMPTY, never null: the settings loader appends.
+        public Dictionary<string, string> CarRedlineLook { get; set; }
+            = new Dictionary<string, string>();
+        public Dictionary<string, string> CarPitLook { get; set; }
+            = new Dictionary<string, string>();
+
         // Drive the Dynamic OLED on the wheel's base (G PRO / RS50 only) while
         // Telemetry Based FFB (Mode B) is on. Same pipe and therefore the same
         // rule as the rev lights above: a non-force write to HID++ cuts any

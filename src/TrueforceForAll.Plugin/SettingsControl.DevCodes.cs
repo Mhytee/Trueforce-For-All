@@ -92,7 +92,15 @@ namespace TrueforceForAll.Plugin
             "LEDRATE<ms>    DEV: how often the rev lights may update, 10 to 1000 ms (default 40, measured safe on a G PRO; G HUB itself uses 160). Live only, resets on restart. For finding whether a faster bar costs anything on the shared HID++ pipe: drive it and watch the FORCE.\n" +
             "SLOTBLANK<n>   DEV: make custom slot n (1-5) read as NEVER PROGRAMMED, so the factory-wheel first run can be tested. Backs the slot up FIRST and refuses if it cannot. PERSISTS across a restart, which is the point, and your colors stay held in the backup the whole time. SLOTRESTORE<n> puts them back. SLOTBLANKALL does all five at once (the real factory-wheel case) and SLOTRESTOREALL gives them all back.\n" +
             "SLOTPICK<n>    Designate which LIGHTSYNC custom slot the plugin may borrow for the live pattern: 1-5 for CUSTOM n, 0 for automatic (the first slot never programmed, or CUSTOM 5 when all five are in use). The slot's contents are backed up before the first write and SLOTRESTORE<n> puts them back. Persists and travels in backups.\n" +
+            "FEATPROBE      List the HID++ features the wheel offers. The wheel has no feature-list page, so this asks about each feature id in the ranges Logitech uses (about 8,400 lookups, half a minute): index, feature id, flags, version, and a name where we know one, with the lighting-range features called out. READ-ONLY: writes nothing, selects nothing. No game running. Answers whether the wheel has any lighting feature besides the saved LIGHTSYNC slots.\n" +
             "SLOTPROBE      Ask the wheel whether it supports per-slot LIGHTSYNC colors (HID++ 0x807B) and dump what each of the five custom slots currently holds. READ-ONLY: writes nothing, selects nothing, safe with a game running. Answers whether custom colors are possible on this wheel at all.\n" +
+            "SLOTHOLDTEST   DEV: what does it take to keep the wheel from saving? Desk only, with one of your own patterns showing. Sending a slot its own colors again was measured not to hold the save off, and a full rewrite was measured to hold it. Round 1 writes one color, then selects the pattern the wheel is already on every 8 s for 70 s before the status line asks for the power pull; original colors back means the select alone is enough. Round 2 (only if round 1 held) does the same over a built-in sweep. Two pulls, about four minutes. Watch the rim for a flicker every 8 s. The slot is backed up first and put back at the end.\n" +
+            "SELSAVETEST    DEV: when does the wheel save which pattern it is on? Desk only, any pattern showing except a library pattern on loan to a slot. Leaves the wheel alone for 30 s, then switches through the built-in sweeps every 8 s (the bar visibly changes pattern, that is the test) for 70 s before the status line asks for the power pull. The pattern it comes back on says whether a switch is saved at once, on a clock, or only in a lull. One pull, about two minutes. No slot is written.\n" +
+            "SELDELAYTEST   DEV: how soon after a pattern switch does the wheel save it? Desk only, any pattern showing except a library pattern on loan to a slot. Each round leaves the wheel alone for 30 s, then counts down from 8 to a power pull and makes one switch a set time before zero: 3 s in round 1, then 1 s or 5 s depending on the answer. The bar changes pattern on the way; pull at zero anyway. The time that counts is measured, not assumed. Two pulls, about three minutes. No slot is written.\n" +
+            "EVHOLD         DEV: turn the event light hold-off off, or back on, for this session. On, while you drive, the plugin selects the pattern the wheel is already on every 8 s, which was measured to keep the wheel from saving a slot's colors. Off, the wheel saves in every lull, and the [EVENTLIGHT] log line counts them. Session only. Toggle.\n" +
+            "SLOTPOWERTEST  DEV: what does the wheel remember after its power is cut? Desk only, with one of your own patterns showing. It writes numbered colors into that slot and tells you, on this line, when to pull the wheel's POWER plug: four pulls over about seven minutes. Round 1 writes non-stop for 100 s (does the wheel save on a clock, or only after a quiet gap?), rounds 2 and 3 narrow how long that gap has to be, round 4 checks whether a pattern switch with no color write is saved. Answers how often our color changes reach the wheel's permanent memory. The slot is backed up first and put back at the end. Small risk: power cut during a save could leave that one slot holding garbage until it is written back.\n" +
+            "SLOTSAVETEST   DEV: does the wheel save every LIGHTSYNC slot rewrite to its permanent memory, or once when writes stop? Desk only (no game running), about a minute, unattended. Reads the slot back to back to learn the wheel's normal reply time, then rewrites the showing slot singly, in bursts of ten, and at the 250 ms pit-limiter pace, still reading, and reports when slow replies (a save pausing the wheel) land. Backed up first and put back after. Needs one of your own patterns on the wheel. Log lines under [SLOTSAVETEST].\n" +
+            "FLASHTEST      DEV: event-lighting test, unattended. Runs the three ways an event color can reach the wheel (rewriting the slot it is showing, switching to a second slot, CUSTOM 5 or 4, and switching to that slot from a built-in sweep) at holds of 1000, 300, 185, 100 and 0 ms, twelve changes between your pattern and all blue at each, timing every change and measuring whether it held up the force stream. Every slot is backed up first and put back after. At the desk (no game running) it starts at once, holds a steady push on the rim for the whole run (about a minute and a half) so you can feel for a blip, and ends with a report dialog. With a game running (Telemetry FFB on) it waits 10 s for you to get back in the car and reports on this line instead. Log lines under [FLASHTEST].\n" +
             "LIGHTSYNC      Hide the LIGHTSYNC & OLED tab and move the wheel lights + screen controls back onto the Telemetry FFB tab (nothing is duplicated). Type again to bring the tab back. On by default. Persists. Toggle.\n" +
             "CYCLEHINT      Re-arm the LIGHTSYNC intro modal and force the cycle-binding hint on screen even though the pattern cycle action is already bound. For testing them, since anyone working on them has it bound. Session only. Toggle.\n" +
             "MANUALPIN      Reveal the Diagnostics 'Pick device manually...' control (hidden by default; auto-discovery + self-heal handle almost every case). Persists. Toggle.\n" +
@@ -1413,6 +1421,209 @@ namespace TrueforceForAll.Plugin
                 return;
             }
 
+            // Does the hold-off really keep the wheel from saving? The same
+            // method as SLOTPOWERTEST, with the power plug.
+            if (code.Equals("SLOTHOLDTEST", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string holdErr = _plugin.StartSlotHoldTest(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Slot hold test", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = holdErr == null
+                        ? "SLOTHOLDTEST started. Two pulls, about four minutes. Watch this line: it counts down to each one."
+                        : "SLOTHOLDTEST did not start: " + holdErr + ".";
+                return;
+            }
+
+            // When does the wheel save which pattern it is on? One power pull.
+            if (code.Equals("SELSAVETEST", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string selErr = _plugin.StartSelectionSaveTest(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Selection save test", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = selErr == null
+                        ? "SELSAVETEST started. One pull, about two minutes. Watch this line: it counts down."
+                        : "SELSAVETEST did not start: " + selErr + ".";
+                return;
+            }
+
+            // How soon after a switch is the selection saved? Two power pulls.
+            if (code.Equals("SELDELAYTEST", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string delayErr = _plugin.StartSelectionDelayTest(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Selection delay test", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = delayErr == null
+                        ? "SELDELAYTEST started. Two pulls, about three minutes. Watch this line: it counts down to each one."
+                        : "SELDELAYTEST did not start: " + delayErr + ".";
+                return;
+            }
+
+            // The hold-off on or off for this session, to compare drives.
+            if (code.Equals("EVHOLD", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                bool on = _plugin.ToggleEventLightHoldOff();
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = on
+                        ? "Event light hold-off ON: while you drive, the showing pattern is selected again every 8 s so the wheel does not save a slot's colors in lulls."
+                        : "Event light hold-off OFF for this session: the wheel saves in every lull between color changes. Type EVHOLD again to turn it back on.";
+                return;
+            }
+
+            // The same question asked the direct way: write, cut the wheel's
+            // power, see what it remembers. Needs a hand on the power plug.
+            if (code.Equals("SLOTPOWERTEST", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string powerErr = _plugin.StartSlotPowerTest(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Slot power test", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = powerErr == null
+                        ? "SLOTPOWERTEST started. Four pulls, about seven minutes. Watch this line: it counts down to each one."
+                        : "SLOTPOWERTEST did not start: " + powerErr + ".";
+                return;
+            }
+
+            // Does the wheel save every slot rewrite, or once when writes stop?
+            // Desk only. The runner lives in TrueforcePlugin.SlotSaveTest.cs.
+            if (code.Equals("SLOTSAVETEST", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string saveErr = _plugin.StartSlotSaveTest(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Slot save test", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = saveErr == null
+                        ? "SLOTSAVETEST started. About a minute; nothing to do but leave the wheel alone."
+                        : "SLOTSAVETEST did not start: " + saveErr + ".";
+                return;
+            }
+
+            // Event lighting: both ways a color can reach the wheel for a moment
+            // (a redline flash color, a pit-limiter pattern), run unattended
+            // under the same conditions so they can be compared. The runner
+            // lives in TrueforcePlugin.FlashTest.cs.
+            if (code.Equals("FLASHTEST", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string flashErr = _plugin.StartFlashTest(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        // Only at the desk: in a car a dialog would take focus
+                        // from the game mid-drive.
+                        // The dialog's text cannot be selected, so the report
+                        // leaves by its own button (owner, 2026-11-29).
+                        if (showDialog
+                            && TrueforceDialog.Show(Window.GetWindow(this), "Event lighting test", report,
+                                                    DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = flashErr == null
+                        ? "FLASHTEST started. At the desk: hold the rim, it pushes one way for about a minute and a half while the lights change."
+                        : "FLASHTEST did not start: " + flashErr + ".";
+                return;
+            }
+
             // Dev-only: make a slot read as NEVER PROGRAMMED, so the first-run
             // path for a factory wheel can be tested at all. Adoption skips a
             // slot whose bytes are all zero, and there is otherwise no way to
@@ -1569,6 +1780,33 @@ namespace TrueforceForAll.Plugin
                     (msg ?? "(no detail)") + "\n\n" + detail,
                     ok ? DialogKind.Info : DialogKind.Warning);
                 if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                return;
+            }
+
+            // Read-only: every HID++ feature the wheel lists. For finding out
+            // whether it has a way to show colors that does not go through the
+            // saved slots. Writes nothing.
+            if (code.Equals("FEATPROBE", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string featErr = _plugin.StartFeatureProbe(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Wheel feature list (read-only)", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); } catch { }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = featErr == null
+                        ? "FEATPROBE started. About half a minute; leave the wheel alone."
+                        : "FEATPROBE did not start: " + featErr + ".";
                 return;
             }
 

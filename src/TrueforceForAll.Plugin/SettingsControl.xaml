@@ -4056,13 +4056,20 @@
                         ToolTip="{loc:T TelemetryFfb_RevLightStart_Tip}"/>
                 <Border Visibility="{Binding Visibility, ElementName=RevLightStartText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="RevLightStartText" FontSize="11"/></Border>
             </Grid>
-            <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,2" TextWrapping="Wrap"
-                       Text="{loc:T TelemetryFfb_RevLightStartHelp}"/>
-            <TextBlock x:Name="RevLightStartCarText" Style="{StaticResource HelpText}" Margin="22,0,0,2"
-                       TextWrapping="Wrap" Visibility="Collapsed"/>
-            <CheckBox x:Name="RevLightStartPerGameCheck" Margin="22,4,0,12" Visibility="Collapsed"
+            <!-- Straight under the slider it scopes, and named like the
+                 steering rotation's "Only for this car" (owner, 2026-11-29:
+                 below the help it was not clear which setting it meant, or
+                 whether anything else became per game). The line after it
+                 says what every other game is left on. -->
+            <CheckBox x:Name="RevLightStartPerGameCheck" Margin="22,2,0,2" Visibility="Collapsed"
                       Checked="RevLightStartPerGame_Changed" Unchecked="RevLightStartPerGame_Changed"
                       ToolTip="{loc:T TelemetryFfb_RevLightStartPerGame_Tip}"/>
+            <TextBlock x:Name="RevLightStartPerGameText" Style="{StaticResource HelpText}" Margin="44,0,0,4"
+                       TextWrapping="Wrap" Visibility="Collapsed"/>
+            <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,2" TextWrapping="Wrap"
+                       Text="{loc:T TelemetryFfb_RevLightStartHelp}"/>
+            <TextBlock x:Name="RevLightStartCarText" Style="{StaticResource HelpText}" Margin="22,0,0,12"
+                       TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel><!-- Advanced: Lights start at -->
 
             <!-- Hidden on wheels whose strip has a fixed look (G923): a
@@ -4600,7 +4607,14 @@
 
                             <!-- Library: order here is cycle order. -->
                             <StackPanel Grid.Column="0" Margin="0,0,14,0">
-                                <TextBlock Text="{loc:T Lightsync_PatternMakerYourPatterns}" Style="{StaticResource LabelText}" Margin="0,0,0,4"/>
+                                <!-- What the list holds. Looks for the redline
+                                     flash and the pit limiter are edited with the
+                                     same strip and color picker as a pattern, so
+                                     they live here rather than in an editor of
+                                     their own (owner, 2026-11-29). -->
+                                <ComboBox x:Name="PatternEditKindCombo" Margin="0,0,0,4" SelectionChanged="PatternEditKind_Changed"
+                                          ToolTip="{loc:T Lightsync_EditKind_Tip}"/>
+                                <StackPanel x:Name="PatternListPane">
                                 <ListBox x:Name="PatternList" Height="300" SelectionChanged="PatternList_SelectionChanged"
                                          HorizontalContentAlignment="Stretch"
                                          MouseDoubleClick="PatternList_MouseDoubleClick"
@@ -4623,6 +4637,24 @@
 
                                 <TextBlock Style="{StaticResource HelpText}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
                                            Text="{loc:T Lightsync_PatternMakerUpAndDownDecideWhere}"/>
+                                </StackPanel>
+
+                                <!-- The looks of one kind. Nothing here touches the
+                                     wheel on a click: a look is seen with Play. -->
+                                <StackPanel x:Name="LookListPane" Visibility="Collapsed">
+                                    <ListBox x:Name="LookList" Height="300" SelectionChanged="LookList_SelectionChanged"
+                                             HorizontalContentAlignment="Stretch"/>
+                                    <UniformGrid Columns="3" Margin="0,6,0,0">
+                                        <Button x:Name="EventLookNewBtn" Content="{loc:T Lightsync_PatternNew}" Margin="0,0,3,0" Padding="0,3"
+                                                Click="EventLookNew_Click"/>
+                                        <Button x:Name="EventLookCopyBtn" Content="{loc:T Lightsync_PatternCopy}" Margin="0,0,3,0" Padding="0,3"
+                                                Click="EventLookCopy_Click"/>
+                                        <Button x:Name="EventLookDeleteBtn" Content="{loc:T Common_Delete}" Padding="0,3"
+                                                Click="EventLookDelete_Click" Background="#FF8B2E2E" Foreground="White"/>
+                                    </UniformGrid>
+                                    <TextBlock Style="{StaticResource HelpText}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
+                                               Text="{loc:T EventLights_YourLooksHelp}"/>
+                                </StackPanel>
                             </StackPanel>
 
                             <!-- Editor -->
@@ -4635,17 +4667,43 @@
                                     <TextBlock Grid.Column="0" Text="{loc:T Lightsync_PatternMakerName}" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" x:Name="PatternNameBox" MaxLength="40" VerticalAlignment="Center" Margin="0,0,12,0"
                                              LostFocus="PatternName_Committed" KeyDown="PatternName_KeyDown"/>
-                                    <TextBlock Grid.Column="2" Text="{loc:T Lightsync_PatternMakerFills}" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" x:Name="PatternDirectionLabel" Text="{loc:T Lightsync_PatternMakerFills}" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="3" x:Name="PatternDirectionCombo" VerticalAlignment="Center"
                                               SelectionChanged="PatternDirection_Changed"
                                               ToolTip="{loc:T Lightsync_PatternDirection_Tip}"/>
                                 </Grid>
 
-                                <!-- Advanced, with the Color Trim it switches. -->
+                                <!-- Advanced, with the Color Trim it switches.
+                                     The host is what hides it while a look is
+                                     being edited: the box itself belongs to the
+                                     Advanced switch and must not be shown or
+                                     hidden by anything else. -->
+                                <StackPanel x:Name="PatternTrimHost">
                                 <CheckBox x:Name="PatternApplyTrimBox" Margin="0,0,0,6" Tag="Advanced"
                                           Content="{loc:T Lightsync_PatternApplyTrim}"
                                           Checked="PatternApplyTrim_Changed" Unchecked="PatternApplyTrim_Changed"
                                           ToolTip="{loc:T Lightsync_PatternApplyTrim_Tip}"/>
+                                </StackPanel>
+
+                                <!-- Optional links to event looks, for a themed
+                                     pattern that brings its own redline or pit
+                                     limiter look. "My default" stores nothing. -->
+                                <Grid x:Name="PatternLookLinksGrid" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{loc:T EventLights_PatternRedline}" Style="{StaticResource LabelText}"
+                                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <ComboBox Grid.Column="1" x:Name="PatternRedlineLookCombo" VerticalAlignment="Center" Margin="0,0,12,0"
+                                              SelectionChanged="PatternLookLink_Changed"
+                                              ToolTip="{loc:T EventLights_PatternLink_Tip}"/>
+                                    <TextBlock Grid.Column="2" Text="{loc:T EventLights_PatternPit}" Style="{StaticResource LabelText}"
+                                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <ComboBox Grid.Column="3" x:Name="PatternPitLookCombo" VerticalAlignment="Center"
+                                              SelectionChanged="PatternLookLink_Changed"
+                                              ToolTip="{loc:T EventLights_PatternLink_Tip}"/>
+                                </Grid>
 
                                 <TextBlock Style="{StaticResource HelpText}" Margin="0,0,0,5"
                                            Text="{loc:T Lightsync_PatternMakerClickAnLedToSelect}"/>
@@ -4654,6 +4712,37 @@
                                         <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
+
+                                <!-- Only while a look is being edited. A look
+                                     can have a second picture that trades places
+                                     with the first; the strip above edits one of
+                                     them and the small strip shows the other. -->
+                                <StackPanel x:Name="LookFramePanel" Visibility="Collapsed" Margin="0,0,0,10">
+                                    <CheckBox x:Name="EventLookSecondFrameBox" Content="{loc:T EventLights_SecondFrame}" Margin="0,0,0,6"
+                                              Checked="EventLookSecondFrame_Changed" Unchecked="EventLookSecondFrame_Changed"/>
+                                    <StackPanel x:Name="LookFramePickRow" Orientation="Horizontal" Margin="0,0,0,6">
+                                        <RadioButton x:Name="LookFrame1Radio" GroupName="LookFramePick" Content="{loc:T EventLights_EditFirst}"
+                                                     VerticalAlignment="Center" Margin="0,0,14,0" Checked="LookFramePick_Changed"/>
+                                        <RadioButton x:Name="LookFrame2Radio" GroupName="LookFramePick" Content="{loc:T EventLights_EditSecond}"
+                                                     VerticalAlignment="Center" Margin="0,0,18,0" Checked="LookFramePick_Changed"/>
+                                        <TextBlock Text="{loc:T EventLights_OtherPicture}" Style="{StaticResource LabelText}"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <ItemsControl x:Name="LookOtherStrip" VerticalAlignment="Center">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox x:Name="EventLookFlashBox" Content="{loc:T EventLights_Flash}" VerticalAlignment="Center" Margin="0,0,16,0"
+                                                  Checked="EventLookTiming_Changed" Unchecked="EventLookTiming_Changed"/>
+                                        <TextBlock Text="{loc:T EventLights_StateMs}" Style="{StaticResource LabelText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBox x:Name="EventLookMsBox" Width="60" MaxLength="4" HorizontalContentAlignment="Center"
+                                                 VerticalAlignment="Center"
+                                                 LostFocus="EventLookMs_Committed" KeyDown="EventLookMs_KeyDown"
+                                                 ToolTip="{loc:T EventLights_StateMs_Tip}"/>
+                                    </StackPanel>
+                                </StackPanel>
 
                                 <!-- Color picker: current color, sliders for any
                                      value, swatches for the common ones. -->
@@ -4716,11 +4805,92 @@
                                             Click="PatternMirror_Click" ToolTip="{loc:T Lightsync_PatternMirror_Tip}"/>
                                     <Button x:Name="PatternReverseBtn" Content="{loc:T Lightsync_PatternReverse}" Margin="6,0,0,0" Padding="10,5"
                                             Click="PatternReverse_Click" ToolTip="{loc:T Lightsync_PatternReverse_Tip}"/>
+                                    <Button x:Name="PatternUndoBtn" Content="{loc:T Lightsync_PatternUndo}" Margin="16,0,0,0" Padding="10,5"
+                                            Click="PatternUndo_Click" ToolTip="{loc:T Lightsync_PatternUndo_Tip}" IsEnabled="False"/>
+                                    <Button x:Name="PatternRedoBtn" Content="{loc:T Lightsync_PatternRedo}" Margin="6,0,0,0" Padding="10,5"
+                                            Click="PatternRedo_Click" ToolTip="{loc:T Lightsync_PatternRedo_Tip}" IsEnabled="False"/>
                                 </StackPanel>
                                 <TextBlock x:Name="PatternStatusText" FontSize="11" Opacity="0.8" TextWrapping="Wrap"/>
 
                             </StackPanel>
                         </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <!-- Event lighting: the redline, the pit limiter and
+                             flags in their own colors. How a look reaches the
+                             wheel is in TrueforcePlugin.EventLights.cs; this
+                             section's handlers are in
+                             SettingsControl.EventLights.cs. -->
+                        <Expander x:Name="EventLightsExpander" IsExpanded="False" Margin="0,10,0,0"
+                                  Expanded="EventLightsExpander_Expanded">
+                            <Expander.Header>
+                                <TextBlock Text="{loc:T EventLights_Header}" Style="{StaticResource SectionHeaderText}" VerticalAlignment="Center"/>
+                            </Expander.Header>
+                            <StackPanel Margin="0,8,0,0">
+                                <!-- Three rows are the whole setting: a look for
+                                     the redline, a look for the pit limiter, and
+                                     which flags to show, each with a Preview.
+                                     Left as they ship (the pattern's own colors,
+                                     Off, no flags) nothing changes and nothing is
+                                     written to the wheel, so there is no separate
+                                     switch to turn it on. There is no "More
+                                     options" either (owner, 2026-11-29: it
+                                     "carries A LOT"): looks are made in the
+                                     pattern editor, and the per-car choice is
+                                     the tick under the rows. -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110"/><ColumnDefinition Width="330"/><ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="{loc:T EventLights_DefaultRedline}" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="EventDefaultRedlineCombo" Margin="0,0,0,6"
+                                              SelectionChanged="EventDefaultLook_Changed"
+                                              ToolTip="{loc:T EventLights_DefaultLook_Tip}"/>
+                                    <Button Grid.Row="0" Grid.Column="2" Content="{loc:T Lightsync_PatternPreview}" Tag="redline" Margin="8,0,0,6" Padding="10,2"
+                                            Click="EventDefaultPreview_Click"/>
+                                    <TextBlock Grid.Row="1" Text="{loc:T EventLights_DefaultPit}" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="EventDefaultPitCombo" Margin="0,0,0,6"
+                                              SelectionChanged="EventDefaultLook_Changed"
+                                              ToolTip="{loc:T EventLights_DefaultLook_Tip}"/>
+                                    <Button Grid.Row="1" Grid.Column="2" Content="{loc:T Lightsync_PatternPreview}" Tag="pit" Margin="8,0,0,6" Padding="10,2"
+                                            Click="EventDefaultPreview_Click"/>
+                                    <!-- Flags. One switch each, and none of them
+                                         depends on the two rows above. -->
+                                    <TextBlock Grid.Row="2" Text="{loc:T EventLights_FlagsHeader}" Style="{StaticResource LabelText}" VerticalAlignment="Center"
+                                               ToolTip="{loc:T EventLights_FlagsHelp}"/>
+                                    <WrapPanel Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" ToolTip="{loc:T EventLights_FlagsHelp}">
+                                        <CheckBox x:Name="EventFlagYellowCheck" Content="{loc:T EventLights_FlagYellow}" Margin="0,2,14,2"
+                                                  Checked="EventFlag_Changed" Unchecked="EventFlag_Changed"/>
+                                        <CheckBox x:Name="EventFlagWhiteCheck" Content="{loc:T EventLights_FlagWhite}" Margin="0,2,14,2"
+                                                  Checked="EventFlag_Changed" Unchecked="EventFlag_Changed"/>
+                                        <CheckBox x:Name="EventFlagMeatballCheck" Content="{loc:T EventLights_FlagMeatball}" Margin="0,2,14,2"
+                                                  Checked="EventFlag_Changed" Unchecked="EventFlag_Changed"
+                                                  ToolTip="{loc:T EventLights_FlagMeatball_Tip}"/>
+                                        <CheckBox x:Name="EventFlagCheckeredCheck" Content="{loc:T EventLights_FlagCheckered}" Margin="0,2,0,2"
+                                                  Checked="EventFlag_Changed" Unchecked="EventFlag_Changed"/>
+                                    </WrapPanel>
+                                    <Button Grid.Row="2" Grid.Column="2" Content="{loc:T Lightsync_PatternPreview}" Margin="8,0,0,0" Padding="10,2"
+                                            VerticalAlignment="Center" Click="EventFlagsPreview_Click"
+                                            ToolTip="{loc:T EventLights_FlagsPreview_Tip}"/>
+                                </Grid>
+
+                                <!-- The two rows above for the car being driven
+                                     only. Per-car entries are data about the
+                                     car, so they apply only while car matching
+                                     is on, and the tick shows only then. -->
+                                <CheckBox x:Name="EventCarOnlyCheck" Content="{loc:T EventLights_OnlyCar}" Margin="0,0,0,2" Visibility="Collapsed"
+                                          Checked="EventCarOnly_Changed" Unchecked="EventCarOnly_Changed"
+                                          ToolTip="{loc:T EventLights_OnlyCar_Tip}"/>
+                                <TextBlock x:Name="EventCarOnlyText" Style="{StaticResource HelpText}" Margin="0,0,0,6" TextWrapping="Wrap"
+                                           Visibility="Collapsed"/>
+
+                                <TextBlock Style="{StaticResource HelpText}" Margin="0,2,0,4" TextWrapping="Wrap"
+                                           Text="{loc:T EventLights_Help}"/>
+                                <TextBlock x:Name="EventLightsPickStatusText" FontSize="11" Opacity="0.8" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="EventLightsStatusText" Style="{StaticResource HelpText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                           Visibility="Collapsed"/>
                             </StackPanel>
                         </Expander>
 

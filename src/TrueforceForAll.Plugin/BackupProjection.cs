@@ -59,6 +59,10 @@ namespace TrueforceForAll.Plugin
             // together and must never land on PC2 disagreeing about whether the
             // plugin is on.
             "PluginEnabled", "MasterMode", "ModeBRevLightsEnabled", "CarRevLightEffect", "CarLightPattern", "ShowFeedbackBox",
+            // Event lighting. Preferences about how the wheel presents, and
+            // per-car entries that name looks in the library, which travels too.
+            "CarRedlineLook", "CarPitLook",
+            "EventLightFlagYellow", "EventLightFlagWhite", "EventLightFlagMeatball", "EventLightFlagCheckered",
             // What the rim LEDs do when the revs cannot drive them. Travels
             // with the rev-light toggle for the same reason: it is a preference
             // about how the wheel presents, and the wheel goes to the second PC

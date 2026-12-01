@@ -166,6 +166,17 @@ namespace TrueforceForAll.Plugin
         /// traffic apart from a game's when reading the tap's count.</summary>
         public long LevelWritesIssued => _channel.LevelWritesIssued;
 
+        /// <summary>Hold the level pushes off the wire for a moment, without
+        /// stopping the level being computed.
+        ///
+        /// Event lighting rewrites the showing slot from its own worker, and that
+        /// write holds the channel for about 13 ms. A level push arriving in that
+        /// window would block the telemetry thread on the channel's lock for the
+        /// rest of it. Skipping the push costs nothing: the write leaves the
+        /// strip at the current level, and the next frame pushes whatever
+        /// changed in between.</summary>
+        public volatile bool SuspendPushes;
+
         public void OnFrame(double rpmPercent, double rpms, double maxRpm, bool redline, bool gateOpen)
         {
             if (_testing) return;   // test sweep owns the LEDs while it runs
@@ -182,6 +193,7 @@ namespace TrueforceForAll.Plugin
             if (!EnsureOpening()) return;
             if (!_channel.IsReady) return;
 
+            if (SuspendPushes) return;
             Commit(level, redline, force: false, NowMs());
         }
 
@@ -228,6 +240,7 @@ namespace TrueforceForAll.Plugin
             if (!EnsureOpening()) return;
             if (!_channel.IsReady) return;
 
+            if (SuspendPushes) return;
             Commit(level, redline: false, force: false, nowMs: NowMs());
         }
 
@@ -721,6 +734,43 @@ namespace TrueforceForAll.Plugin
                 }
                 catch (Exception ex) { _log($"[RPM-LED] auto-off error: {ex.Message}"); }
             });
+        }
+
+        /// <summary>Hold the strip for a bench test (FLASHTEST at the desk) and
+        /// light it to <paramref name="level"/>. Takes the same owner token as the
+        /// Test sweep, so live frames, the ambient modes, previews and a pending
+        /// auto-off all stand aside until <see cref="ReleaseStripFromBench"/>.
+        ///
+        /// Needed because with no game the last level is never released: no
+        /// frame arrives to close the gate, so IsDriving stays true and the strip
+        /// keeps whatever it last showed. The test used to trust that and leave
+        /// the strip alone, and ran with only the two outer LEDs of an outside-in
+        /// layout lit (rig, 2026-11-29).</summary>
+        public bool TakeStripForBench(int level)
+        {
+            if (TestOwnsLeds || !_channel.IsReady) return false;
+            System.Threading.Interlocked.Increment(ref _previewGen);
+            System.Threading.Interlocked.Increment(ref _holdGen);
+            TakeStrip(OwnerTest);
+            // No status text: the bench is a dev tool that reports through its
+            // own access-code line, and a string here would be one more to
+            // translate for nobody.
+            _testStatus = "";
+            try { _channel.SetLevel(Math.Max(0, Math.Min(level, _channel.StripLength))); } catch { }
+            return true;
+        }
+
+        /// <summary>Give the strip back after <see cref="TakeStripForBench"/> and
+        /// put it out. The next live frame or ambient level starts from nothing,
+        /// rather than from the level the bench held.</summary>
+        public void ReleaseStripFromBench()
+        {
+            if (_owner != OwnerTest) return;
+            DropStrip();
+            _testStatus = "";
+            try { if (_channel.IsReady) _channel.TurnOff(); } catch { }
+            _lastBucket = -1;
+            _hystLevel = -1;
         }
 
         /// <summary>Explicitly turn the rim LEDs off now. Called when the

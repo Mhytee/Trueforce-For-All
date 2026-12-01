@@ -27,6 +27,10 @@
 # criterion names both files as the allowlist's whole contents.
 file:src/TrueforceForAll.Plugin/SettingsControl.DevCodes.cs
 file:src/TrueforceForAll.Plugin/TestCodesWindow.cs
+# The FLASHTEST and SLOTSAVETEST bench runners. Reached only through their
+# access codes; what they build is the access-code reply and its report dialog.
+file:src/TrueforceForAll.Plugin/TrueforcePlugin.FlashTest.cs
+file:src/TrueforceForAll.Plugin/TrueforcePlugin.SlotSaveTest.cs
 
 # Three builders that assemble text nobody reads in the panel. They are here
 # because AppendLine became a sink in the one-hop pass, which was right: it found
