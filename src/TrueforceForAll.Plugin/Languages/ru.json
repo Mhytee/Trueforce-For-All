@@ -358,6 +358,7 @@
   "Effects_AbsModePulseRhythmic": "Пульс (ритмичный)",
   "Effects_AbsPulseControlsPulseLength": "Длина импульса:",
   "Effects_AbsPulseControlsPulseRateHz": "Частота импульсов (Гц):",
+  "Effects_AbsPulseControlsPerTick_Tip": "В режиме «По такту» эти ползунки задают ритм для игры, которая сообщает об ABS одним длинным сигналом, а не каждым качком: там вы почувствуете один щелчок, когда ABS срабатывает, а затем этот пульс.",
   "Effects_AbsUnsupportedBadge": "телеметрия Forza это не передаёт",
   "Effects_AbsUnsupportedBadge_Tip": "Телеметрия Data Out в Forza Horizon не содержит работу ABS, поэтому в FH4/FH5/FH6 этот эффект будет молчать, какие бы значения вы здесь ни задали.",
   "Effects_AdvancedDuckingAdvancedEnvelope": "Расширенно (огибающая)",

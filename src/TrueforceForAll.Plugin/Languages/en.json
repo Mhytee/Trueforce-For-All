@@ -350,6 +350,7 @@
   "Effects_AbsModePulseRhythmic": "Pulse (rhythmic)",
   "Effects_AbsPulseControlsPulseLength": "Pulse length:",
   "Effects_AbsPulseControlsPulseRateHz": "Pulse rate (Hz):",
+  "Effects_AbsPulseControlsPerTick_Tip": "In Per tick mode these set the rhythm for a game that reports ABS as one long signal instead of each pump: there you feel one click as ABS bites, then this pulse.",
   "Effects_AbsUnsupportedBadge": "not sent by Forza telemetry",
   "Effects_AbsUnsupportedBadge_Tip": "Forza Horizon's Data Out telemetry doesn't include ABS pump activity, so this effect will stay silent in FH4/FH5/FH6 regardless of the values you set here.",
   "Effects_AdvancedDuckingAdvancedEnvelope": "Advanced (Envelope)",

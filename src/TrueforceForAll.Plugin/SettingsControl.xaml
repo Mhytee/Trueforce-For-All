@@ -2381,8 +2381,10 @@
                                         TickFrequency="10" ValueChanged="AbsFreqSlider_ValueChanged" VerticalAlignment="Center"/>
                             <Border Visibility="{Binding Visibility, ElementName=AbsFreqText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="AbsFreqText" Text="80"/></Border>
                         </Grid>
-                        <!-- Pulse rate / length are only meaningful in Pulse mode.
-                             Greyed when AbsMode = PerTick. -->
+                        <!-- Pulse rate / length: the rhythm in Pulse mode, and in
+                             Per tick mode the rhythm a game that holds the ABS
+                             flag gets instead of clicks. Live in both modes; the
+                             Per tick tooltip is set in ApplyAbsPulseControlsMode. -->
                         <StackPanel x:Name="AbsPulseControls" Tag="Advanced">
                             <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>

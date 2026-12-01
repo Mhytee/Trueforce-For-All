@@ -1874,11 +1874,11 @@ namespace TrueforceForAll.Plugin
 
                 // Conditional dimming/hiding on dependent settings:
                 //  - Traction noise LP/HP only matter for the Noise waveform.
-                //  - ABS pulse rate/duty only matter in Pulse mode.
+                //  - ABS pulse rate/duty: live in both modes (see ApplyAbsPulseControlsMode).
                 bool tractionIsNoise = ts != null && ts.Waveform == Waveform.Noise;
                 TractionNoiseLpRow.Visibility = tractionIsNoise ? Visibility.Visible : Visibility.Collapsed;
                 TractionNoiseHpRow.Visibility = tractionIsNoise ? Visibility.Visible : Visibility.Collapsed;
-                AbsPulseControls.IsEnabled    = abs == null || abs.Mode == AbsMode.Pulse;
+                ApplyAbsPulseControlsMode(abs?.Mode ?? AbsMode.Pulse);
             }
             finally { _suppressEvents = false; }
 
@@ -14545,9 +14545,22 @@ namespace TrueforceForAll.Plugin
             var mode = (AbsMode)idx;
             _plugin.EnsureSectionDraft(TrueforcePlugin.SectionKind.Abs);
             _plugin.ActiveAbs.Mode = mode;
-            // Pulse rate / duty are unused in PerTick mode (grey them live).
-            AbsPulseControls.IsEnabled = mode == AbsMode.Pulse;
+            ApplyAbsPulseControlsMode(mode);
             Apply(EffectKind.Abs);
+        }
+
+        /// <summary>Pulse rate and length stay live in both modes: Per tick
+        /// plays the Pulse rhythm in a game that holds the ABS flag for the
+        /// whole stop instead of reporting each pump (AbsClickEffect,
+        /// owner 2026-11-29). Their tooltip says so in Per tick mode; set in
+        /// code because it is the one host with two states.</summary>
+        private void ApplyAbsPulseControlsMode(AbsMode mode)
+        {
+            if (AbsPulseControls == null) return;
+            AbsPulseControls.IsEnabled = true;
+            AbsPulseControls.ToolTip = mode == AbsMode.PerTick
+                ? Loc.T("Effects_AbsPulseControlsPerTick_Tip")
+                : null;
         }
         private void AbsWaveform_Changed(object sender, SelectionChangedEventArgs e)
         {

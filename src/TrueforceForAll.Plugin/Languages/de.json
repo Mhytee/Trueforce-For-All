@@ -350,6 +350,7 @@
   "Effects_AbsModePulseRhythmic": "Puls (rhythmisch)",
   "Effects_AbsPulseControlsPulseLength": "Pulslänge:",
   "Effects_AbsPulseControlsPulseRateHz": "Pulsrate (Hz):",
+  "Effects_AbsPulseControlsPerTick_Tip": "Im Modus Pro Takt legen diese den Rhythmus für ein Spiel fest, das ABS als ein langes Signal statt als einzelne Pumpstöße meldet: Dort spürst du einen Klick, wenn das ABS eingreift, und danach diesen Puls.",
   "Effects_AbsUnsupportedBadge": "von Forza-Telemetrie nicht gesendet",
   "Effects_AbsUnsupportedBadge_Tip": "Die Data-Out-Telemetrie von Forza Horizon enthält keine ABS-Pumpaktivität, daher bleibt dieser Effekt in FH4/FH5/FH6 stumm, ganz gleich welche Werte du hier setzt.",
   "Effects_AdvancedDuckingAdvancedEnvelope": "Erweitert (Hüllkurve)",

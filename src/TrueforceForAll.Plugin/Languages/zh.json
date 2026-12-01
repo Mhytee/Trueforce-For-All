@@ -346,6 +346,7 @@
   "Effects_AbsModePulseRhythmic": "脉冲（有节奏）",
   "Effects_AbsPulseControlsPulseLength": "脉冲长度：",
   "Effects_AbsPulseControlsPulseRateHz": "脉冲频率（Hz）：",
+  "Effects_AbsPulseControlsPerTick_Tip": "在“逐次”模式下，如果游戏把 ABS 报成一整段长信号而不是每次泵压，这两个滑块就决定它的节奏：ABS 介入时你会感到一下响，接着就是这个脉冲。",
   "Effects_AbsUnsupportedBadge": "Forza 遥测不发送",
   "Effects_AbsUnsupportedBadge_Tip": "Forza Horizon 的 Data Out 遥测里不包含 ABS 泵的动作，所以不管你在这里设什么数值，这个效果在 FH4/FH5/FH6 里都不会出声。",
   "Effects_AdvancedDuckingAdvancedEnvelope": "高级（包络）",

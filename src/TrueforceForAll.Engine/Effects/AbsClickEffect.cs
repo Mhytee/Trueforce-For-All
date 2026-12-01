@@ -6,6 +6,13 @@
 //            ABSActive. If the game's ABSActive flag tracks the actual ABS
 //            valve cycle, this gives the most authentic feel, what you
 //            feel matches what the simulated pump is doing.
+//            Not every game does: iRacing (through SimHub) holds the flag
+//            on for the whole stop, which gave one click and then nothing.
+//            A flag still on after HeldFlagMs cannot be one pump (a real
+//            cycle is well under 100 ms), so from there PerTick plays the
+//            Pulse rhythm, with the Pulse rate and length settings, until
+//            the flag drops (owner, 2026-11-29). Decided per stop, so a game
+//            that does report each pump never reaches it.
 
 using System;
 using System.Diagnostics;
@@ -60,6 +67,18 @@ namespace TrueforceForAll.Plugin.Effects
         private const double SampleRate = 4000.0;
         private const int HoldMs = 120;   // Pulse-mode hold
 
+        /// <summary>PerTick: how long the ABS flag may stay on before it is
+        /// read as a held flag (the game reports the stop, not each pump) and
+        /// the Pulse rhythm takes over. Real pump cycles at 10-15 Hz keep the
+        /// flag on for well under 100 ms.</summary>
+        internal const int HeldFlagMs = 150;
+        private static readonly long HeldFlagStopwatchTicks =
+            HeldFlagMs * Stopwatch.Frequency / 1000;
+
+        /// <summary>The clock both holds are timed on, in Stopwatch ticks.
+        /// Tests swap it for a virtual one.</summary>
+        internal Func<long> Clock { get; set; } = Stopwatch.GetTimestamp;
+
         // Standstill suppression threshold (km/h), the same one the pit limiter
         // uses. Anti-lock braking does nothing at zero speed, so a set flag down
         // there is never real. Two ways it gets set anyway:
@@ -81,6 +100,7 @@ namespace TrueforceForAll.Plugin.Effects
         private int    _tickEnvelopeRemaining;
         private int    _tickEnvelopeTotal;
         private int    _lastAbsValue;
+        private long   _flagOnSinceTicks;  // when the flag last switched on; 0 = off
 
         // Shared
         private double _carrierPhase;
@@ -94,7 +114,7 @@ namespace TrueforceForAll.Plugin.Effects
         {
             get
             {
-                if (Mode == AbsMode.PerTick)
+                if (Mode == AbsMode.PerTick && _amp <= 0)
                 {
                     int total = _tickEnvelopeTotal;
                     int rem = _tickEnvelopeRemaining;
@@ -114,24 +134,27 @@ namespace TrueforceForAll.Plugin.Effects
 
             if (Mode == AbsMode.PerTick)
             {
-                if (_tickEnvelopeRemaining <= 0) return;
-                int total = _tickEnvelopeTotal;
-                // DuckMultiplier is 1.0 unless the airborne ducker pulls it
-                // down (ABS sits above the sidechain tiers, so nothing else
-                // touches it).
-                float baseAmp = ActiveAmp * Gain * DuckMultiplier;
-                for (int i = 0; i < count && _tickEnvelopeRemaining > 0; i++)
+                if (_tickEnvelopeRemaining > 0)
                 {
-                    float env = (float)_tickEnvelopeRemaining / total;
-                    buffer[i] += WaveformMath.SampleAt(w, _carrierPhase) * env * baseAmp;
-                    _carrierPhase += cStep;
-                    if (_carrierPhase >= 1.0) _carrierPhase -= Math.Floor(_carrierPhase);
-                    _tickEnvelopeRemaining--;
+                    int total = _tickEnvelopeTotal;
+                    // DuckMultiplier is 1.0 unless the airborne ducker pulls it
+                    // down (ABS sits above the sidechain tiers, so nothing else
+                    // touches it).
+                    float baseAmp = ActiveAmp * Gain * DuckMultiplier;
+                    for (int i = 0; i < count && _tickEnvelopeRemaining > 0; i++)
+                    {
+                        float env = (float)_tickEnvelopeRemaining / total;
+                        buffer[i] += WaveformMath.SampleAt(w, _carrierPhase) * env * baseAmp;
+                        _carrierPhase += cStep;
+                        if (_carrierPhase >= 1.0) _carrierPhase -= Math.Floor(_carrierPhase);
+                        _tickEnvelopeRemaining--;
+                    }
                 }
-                return;
+                // A held flag hands PerTick to the pulse train below.
+                if (_amp <= 0) return;
             }
 
-            // Pulse mode
+            // Pulse train: Pulse mode, and PerTick once the game holds the flag.
             if (_amp <= 0) return;
             double pStep = Math.Max(0.0, PulseFreq) / SampleRate;
             float amp = _amp * DuckMultiplier;
@@ -195,17 +218,31 @@ namespace TrueforceForAll.Plugin.Effects
 
             if (Mode == AbsMode.PerTick)
             {
-                // Rising edge → fire one tick. Ignore the level itself; AC reports
-                // the ACTUAL pump cycle, so each rising edge is one valve-close.
+                // Rising edge → fire one tick. AC reports the ACTUAL pump
+                // cycle, so each rising edge is one valve-close.
+                long now = Clock();
                 if (absValue > 0 && _lastAbsValue == 0)
+                {
                     TriggerTick();
+                    _flagOnSinceTicks = now;
+                }
+                if (absValue == 0) _flagOnSinceTicks = 0;
+
+                // Still on past HeldFlagMs: the game is reporting the stop,
+                // not each pump, so the Pulse rhythm carries it (with the
+                // Pulse hold, so a brief flicker off does not chop it).
+                if (_flagOnSinceTicks != 0 && now - _flagOnSinceTicks >= HeldFlagStopwatchTicks)
+                    _lastActiveTicks = now;
+                bool pulsing = _lastActiveTicks != 0
+                    && (now - _lastActiveTicks) < HoldStopwatchTicks;
+                _amp = pulsing ? ActiveAmp * Gain : 0;
+                if (!pulsing) _lastActiveTicks = 0;
                 _lastAbsValue = absValue;
-                _amp = 0;   // pulse-mode amp unused
             }
             else
             {
                 // Pulse mode with hold (decouples our pulse rate from game flicker).
-                long now = Stopwatch.GetTimestamp();
+                long now = Clock();
                 if (absValue > 0) _lastActiveTicks = now;
                 bool stillEngaged = _lastActiveTicks != 0
                     && (now - _lastActiveTicks) < HoldStopwatchTicks;
@@ -222,12 +259,14 @@ namespace TrueforceForAll.Plugin.Effects
         {
             _amp = 0;
             _lastActiveTicks = 0;
+            _flagOnSinceTicks = 0;
         }
 
         public override void Reset()
         {
             _amp = 0;
             _lastActiveTicks = 0;
+            _flagOnSinceTicks = 0;
             _tickEnvelopeRemaining = 0;
             _lastAbsValue = 0;
             _carrierPhase = 0;

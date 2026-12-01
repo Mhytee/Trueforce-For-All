@@ -350,6 +350,7 @@
   "Effects_AbsModePulseRhythmic": "Pulso (ritmado)",
   "Effects_AbsPulseControlsPulseLength": "Duração do pulso:",
   "Effects_AbsPulseControlsPulseRateHz": "Taxa de pulso (Hz):",
+  "Effects_AbsPulseControlsPerTick_Tip": "No modo Por ciclo, estes definem o ritmo para um jogo que informa o ABS como um sinal longo em vez de cada pulso: nele você sente um clique quando o ABS entra e depois este pulso.",
   "Effects_AbsUnsupportedBadge": "não enviado pela telemetria do Forza",
   "Effects_AbsUnsupportedBadge_Tip": "A telemetria Data Out do Forza Horizon não inclui a atividade do ABS, então este efeito fica em silêncio no FH4/FH5/FH6, não importa os valores que você definir aqui.",
   "Effects_AdvancedDuckingAdvancedEnvelope": "Avançado (envelope)",
