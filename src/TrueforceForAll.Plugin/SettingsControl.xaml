@@ -1274,9 +1274,12 @@
                                  e.g. a lower 1st-gear limit. Rows are built in code by
                                  RebuildPerGearEditors. This is the ONLY per-gear editor
                                  (the Redline buzz section's duplicate was retired).
-                                 Hidden unless the Settings-tab ShowPerGearRedlineEditor
-                                 toggle is on OR the variant already has per-gear values
-                                 (so stored data is never invisibly active). -->
+                                 Shown in Advanced, and in Simple when the variant
+                                 already has per-gear values (so stored data is never
+                                 invisibly active). The Settings-tab toggle that used
+                                 to show it was retired on 2026-11-30 (owner; 9 of 915
+                                 installs had it on), and its setting with it, so
+                                 those installs follow the switch like everyone. -->
                             <Expander x:Name="CarFactsPerGearExpander" IsExpanded="False" Margin="0,6,0,0" Visibility="Collapsed">
                                 <Expander.Header>
                                     <TextBlock Text="{loc:T Header_CarFactsPerGearRedlines}" FontSize="12" Opacity="0.8" VerticalAlignment="Center"/>
@@ -1547,8 +1550,12 @@
                  shapes the whole Trueforce stream, audio rumble included, before
                  master gain. It sits outside TelemetryEffectsPanel so audio-only
                  games keep it. The curve editor and the band rows are built in
-                 code (SettingsControl.TrueforceEq.cs / EqCurveEditor.cs). -->
-            <Expander x:Name="TrueforceEqExpander" IsExpanded="False" Margin="0,0,0,8" Expanded="EffectExpander_Expanded">
+                 code (SettingsControl.TrueforceEq.cs / EqCurveEditor.cs).
+                 Advanced, the whole section (owner, 2026-11-30): it comes
+                 tuned, 7 of 415 installs had switched it off, and a header
+                 left behind in Simple would open onto nothing. The guide's
+                 link switches to Advanced on the way (JumpToTrueforceEq). -->
+            <Expander x:Name="TrueforceEqExpander" IsExpanded="False" Margin="0,0,0,8" Expanded="EffectExpander_Expanded" Tag="Advanced">
                 <Expander.Header>
                     <StackPanel Orientation="Horizontal">
                         <CheckBox x:Name="TrueforceEqEnabledCheck" Content="{loc:T Effects_TrueforceEqEnabled}"
@@ -4053,6 +4060,16 @@
                 <ComboBox x:Name="RevLightEffectCombo" Width="230" Margin="8,0,0,0"
                           ToolTip="{loc:T TelemetryFfb_RevLightEffect_Tip}"
                           SelectionChanged="RevLightEffect_Changed"/>
+                <!-- The Pattern Editor's two ways in (owner, 2026-11-30). The
+                     editor stays off the page until one is pressed, in either
+                     mode. Shown only where the editor exists, which is this
+                     block sitting on the LIGHTSYNC tab (SyncPatternEditorDoor). -->
+                <Button x:Name="RevLightEditPatternBtn" Content="{loc:T Common_Edit}" Margin="8,0,0,0" Visibility="Collapsed"
+                        Padding="10,2" VerticalAlignment="Center" Click="RevLightEditPattern_Click"
+                        ToolTip="{loc:T Lightsync_PatternEditOpen_Tip}"/>
+                <Button x:Name="RevLightNewPatternBtn" Content="{loc:T Lightsync_PatternNew}" Margin="6,0,0,0" Visibility="Collapsed"
+                        Padding="10,2" VerticalAlignment="Center" Click="RevLightNewPattern_Click"
+                        ToolTip="{loc:T Lightsync_PatternNewOpen_Tip}"/>
                 <Button x:Name="RevLightRememberBtn" Content="{loc:T TelemetryFfb_RevLightRemember}" Margin="8,0,0,0"
                         Padding="10,2" VerticalAlignment="Center" Click="RevLightRemember_Click"/>
                 <TextBlock x:Name="RevLightRememberStatus" VerticalAlignment="Center" Margin="10,0,0,0"
@@ -4539,8 +4556,14 @@
                              folder. The ten rectangles ARE the strip, left to
                              right, and index 0 is the leftmost LED (confirmed on
                              hardware), so what the user sees here is what lights
-                             there with no mental flip. -->
-                        <Expander x:Name="PatternMakerExpander" IsExpanded="False" Margin="0,16,0,4">
+                             there with no mental flip.
+                             Off the page until Edit or New beside the pattern
+                             picker asks for it, and closing the header puts it
+                             away again (SettingsControl.PatternEditorOpen.cs).
+                             Not Tag="Advanced": the two buttons are there in
+                             Simple too, so the editor stays findable. -->
+                        <Expander x:Name="PatternMakerExpander" IsExpanded="False" Margin="0,16,0,4" Visibility="Collapsed"
+                                  Collapsed="PatternMakerExpander_Collapsed">
                             <Expander.Header>
                                 <TextBlock Text="{loc:T Lightsync_PatternMakerPatternEditor}" Style="{StaticResource SectionHeaderText}" VerticalAlignment="Center"/>
                             </Expander.Header>
@@ -5719,11 +5742,6 @@
                     <CheckBox x:Name="ShowFeedbackBoxCheck" Content="{loc:T Settings_ShowFeedbackBox}"
                               Margin="0,0,0,2" Checked="ShowFeedbackBox_Changed" Unchecked="ShowFeedbackBox_Changed"
                               ToolTip="{loc:T Settings_ShowFeedbackBox_Tip}"/>
-                    <CheckBox x:Name="ShowPerGearRedlineEditorCheck" Content="{loc:T Settings_ShowPerGearRedlineEditor}"
-                              Margin="0,8,0,2" Checked="ShowPerGearRedlineEditor_Changed" Unchecked="ShowPerGearRedlineEditor_Changed"
-                              ToolTip="{loc:T Settings_ShowPerGearRedlineEditor_Tip}"/>
-                    <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,4" FontSize="12"
-                               Text="{loc:T Settings_WidgetsOffByDefaultToKeep}"/>
                     <!-- One time setup again (SettingsControl.OneTimeSetup.cs): the
                          only way an existing install meets it. -->
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">

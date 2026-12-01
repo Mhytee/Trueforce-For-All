@@ -479,10 +479,12 @@ namespace TrueforceForAll.Plugin
                 DispatcherPriority.Background);
         }
 
-        /// <summary>Effects tab, the Trueforce EQ open and scrolled to. It sits
-        /// outside the per-effect panels, so it is there in Simple mode too.</summary>
+        /// <summary>Effects tab, the Trueforce EQ open and scrolled to. The EQ
+        /// is Advanced, so a link from Simple switches modes on the way, or it
+        /// would land on nothing.</summary>
         private void JumpToTrueforceEq()
         {
+            ShowAdvancedMode();
             SelectTab(EffectsTab);
             if (TrueforceEqExpander != null) TrueforceEqExpander.IsExpanded = true;
             Dispatcher.BeginInvoke(new Action(() => TrueforceEqExpander?.BringIntoView()),

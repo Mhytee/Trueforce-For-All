@@ -708,6 +708,15 @@ that happened after at least one ping. It is not an opt-out rate.
   (`DashTheme`, `DashIdleStyle`, `CspBridgeFfbField`). If you find a string
   value that looks like something a person typed, that is a bug worth chasing
   immediately.
+- Two keys in the blob are not settings (from 0.6.0): `_patternsMade` and
+  `_builtinPatternsChanged`, counts from the light pattern library
+  (`TrueforcePlugin.AddPatternUsage`, `LightPatternStore.CountUserEdits`). They
+  measure Pattern Editor use: patterns the install made (a copy counts), and
+  shipped patterns whose name, fill direction or colors differ from the
+  shipped table. They are written only when the library was loaded that
+  session, which takes a programmable wheel (G PRO, RS50), so a blob without
+  them means "not known", never zero. Count over
+  `last_settings ? '_patternsMade'`, not over all installs.
 - A ping is once per UTC day per install, gated on `ShareUsageStats` and
   skipped entirely when the stored master mode is Off. "Active installs" means
   "installs that ran SimHub with the plugin not switched off", which is close

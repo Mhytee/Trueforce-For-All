@@ -1,3 +1,7 @@
+## Making and changing patterns
+
+On the **LIGHTSYNC & OLED** tab, **Edit** and **New** sit beside the pattern picker. Either one opens the **Pattern Editor** underneath, and closing its header puts it away again.
+
 ## Your top five patterns are saved to the wheel itself
 
 Move a pattern into the top five, reorder them, or edit one already there, and the wheel is updated to match. The patterns stay on the wheel with SimHub closed and in other games.

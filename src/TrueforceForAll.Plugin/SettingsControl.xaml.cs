@@ -517,8 +517,6 @@ namespace TrueforceForAll.Plugin
                 SyncSimpleMode();
                 if (ShowFeedbackBoxCheck != null)
                     ShowFeedbackBoxCheck.IsChecked = _plugin.Settings?.ShowFeedbackBox == true;
-                if (ShowPerGearRedlineEditorCheck != null)
-                    ShowPerGearRedlineEditorCheck.IsChecked = _plugin.Settings?.ShowPerGearRedlineEditor == true;
                 if (CommunityEnabledCheck != null)
                     CommunityEnabledCheck.IsChecked = _plugin.Settings?.CommunityEnabled == true;
                 if (EffectsTabShareButtonsCheck != null)
@@ -9292,17 +9290,6 @@ namespace TrueforceForAll.Plugin
             { try { _plugin.MaybeSendUsagePing(); } catch { } });
         }
 
-        // UI toggle: show or hide the Car facts per-gear redline editor. Pure UI
-        // preference; saved per-gear values keep applying to the wheel, and a
-        // variant that has them auto-shows the editor (see RebuildPerGearEditors).
-        private void ShowPerGearRedlineEditor_Changed(object sender, RoutedEventArgs e)
-        {
-            if (_suppressEvents || _plugin?.Settings == null) return;
-            _plugin.Settings.ShowPerGearRedlineEditor = ShowPerGearRedlineEditorCheck.IsChecked == true;
-            _plugin.PersistSettings();
-            RebuildPerGearEditors();
-        }
-
         // MOTD level radio: All / Important / None. None is honored literally
         // (the strip hides); the inline warning makes that tradeoff explicit.
         private void MotdLevel_Changed(object sender, RoutedEventArgs e)
@@ -13911,10 +13898,12 @@ namespace TrueforceForAll.Plugin
             if (_plugin == null) return;
             bool carDetected = !string.IsNullOrEmpty(_plugin.ActiveCarId);
             var list = carDetected ? _plugin.GetActiveVariantPerGearRedlines() : null;
-            // Hidden by default: the editor shows only when the user opts in via
-            // the Settings toggle, or when this variant already carries per-gear
-            // values, so stored data is never in effect without visible UI.
-            bool show = carDetected && (_plugin.Settings?.ShowPerGearRedlineEditor == true
+            // An Advanced control: Simple hides it unless this variant already
+            // carries per-gear values, so stored data is never in effect without
+            // visible UI. It replaced a Settings toggle (ShowPerGearRedlineEditor,
+            // removed 2026-11-30); an install that had that on follows the
+            // switch like any other (owner: nobody stays stuck with it on).
+            bool show = carDetected && (_plugin.Settings?.SimpleMode != true
                                         || (list != null && list.Count > 0));
             BuildPerGearRows(CarFactsPerGearRows, CarFactsPerGearExpander, list, show);
         }
@@ -15303,6 +15292,9 @@ namespace TrueforceForAll.Plugin
 
             MoveBlock(WheelLightsBlock, on ? LightsyncTabHost : ModeBSupportedPanel);
             MoveBlock(WheelScreenBlock, on ? LightsyncScreenHost : ModeBSupportedPanel);
+            // Edit and New ride on the picker row that just moved, and only
+            // mean something on the tab that holds the editor.
+            SyncPatternEditorDoor();
 
             if (LightsyncTab != null)
             {
@@ -15341,9 +15333,9 @@ namespace TrueforceForAll.Plugin
             // Same reasoning for the pattern maker: a library of custom slots is
             // no use on a strip that cannot hold one. The three PIDs behind this
             // flag are exactly the wheels WheelLedChannel will write a slot to,
-            // so it is the right gate rather than a proxy.
-            if (PatternMakerExpander != null)
-                PatternMakerExpander.Visibility = selectable ? Visibility.Visible : Visibility.Collapsed;
+            // so it is the right gate rather than a proxy. On a wheel that can,
+            // the editor still waits for Edit or New beside the picker.
+            SyncPatternEditorDoor();
             if (!selectable) return;
             if (RevLightEffectCombo.IsDropDownOpen) return;
             bool prev = _suppressEvents;

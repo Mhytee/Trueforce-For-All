@@ -818,12 +818,10 @@ namespace TrueforceForAll.Plugin
         // brings down, so turning it on cannot overwrite anyone's wording.
         public bool UseCommunityTranslations { get; set; } = true;
 
-        // Show the per-gear redline editor in the Car facts panel. Default off:
-        // community data showed nobody shares per-gear values, so the editor is
-        // opt-in clutter control. UI-only; saved per-gear values keep applying
-        // to the wheel, and a variant that has them shows the editor regardless
-        // (see RebuildPerGearEditors) so stored data is never invisibly active.
-        public bool ShowPerGearRedlineEditor { get; set; } = false;
+        // (ShowPerGearRedlineEditor lived here until 2026-11-30: a UI-only toggle
+        // for the Car facts per-gear redline editor. The editor is an Advanced
+        // control now, see RebuildPerGearEditors. The key in an older settings
+        // file or backup is ignored on load.)
 
         // TF4ALL Remote dash: rev-strip fill direction. false = left to right;
         // true = outside-in (default), both ends lighting first and converging

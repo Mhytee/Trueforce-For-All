@@ -123,7 +123,7 @@ namespace TrueforceForAll.Plugin
             // carrying the id there would put account -> anon-id in the backend and
             // make the telemetry joinable to a real identity.
             "ShareUsageStats",
-            "MotdLevel", "ShowEffectsTabShareButtons", "ShowPerGearRedlineEditor",
+            "MotdLevel", "ShowEffectsTabShareButtons",
             "UpdateCheckIntervalHours", "BetaUpdatesEnabled",
             "DashRevStripOutsideIn", "DashRevStripAuto",
             "DashRememberLastTab", "DashDefaultTab",

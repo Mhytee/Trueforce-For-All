@@ -403,6 +403,39 @@ namespace TrueforceForAll.Plugin
             return Builtins.Length;
         }
 
+        /// <summary>How much of a library its owner has made their own, for the
+        /// anonymous usage snapshot: patterns they made (a copy counts), and
+        /// shipped ones they changed. Patterns taken off the wheel count as
+        /// neither, since their original colors are not known.
+        ///
+        /// A shipped pattern counts as changed when its name, fill direction or
+        /// colors no longer match the Builtins table. That table is identical
+        /// in every release since the library first shipped (0.3.0), so a
+        /// mismatch is an edit. RETUNE A SHIPPED PATTERN and every install
+        /// still holding the old colors reads as edited from then on, so accept
+        /// the old values here in the same change.</summary>
+        public static void CountUserEdits(IEnumerable<LightPattern> patterns, out int made, out int builtinsChanged)
+        {
+            made = 0;
+            builtinsChanged = 0;
+            if (patterns == null) return;
+            foreach (var p in patterns)
+            {
+                if (p == null) continue;
+                if (string.Equals(p.Origin, "user", StringComparison.OrdinalIgnoreCase)) { made++; continue; }
+                if (!string.Equals(p.Origin, "builtin", StringComparison.OrdinalIgnoreCase)) continue;
+                bool asShipped = false;
+                foreach (var b in Builtins)
+                {
+                    if (!string.Equals(b.Name, p.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                    asShipped = b.Direction == p.DirectionWire
+                             && string.Equals(b.Hex, p.RgbHex, StringComparison.OrdinalIgnoreCase);
+                    break;
+                }
+                if (!asShipped) builtinsChanged++;
+            }
+        }
+
         // ---------------- slots ----------------
 
         /// <summary>Make every pattern's Slot agree with where it sits. The first

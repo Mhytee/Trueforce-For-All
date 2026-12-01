@@ -2,7 +2,7 @@ Some frequencies make a rig rattle, a button buzz or a mount ring, and others yo
 
 ## Where it is
 
-On the **Effects** tab, open **Trueforce EQ** under **Master gain**. It shows in both Simple and Advanced.
+On the **Effects** tab, switch to **Advanced** and open **Trueforce EQ** under **Master gain**.
 
 It is one curve for your wheel and rig rather than part of a preset, so it follows you into every game and car. It shapes only the plugin's vibration; the game's own force feedback is untouched. It starts on **Clean bass** (see Presets below). Pick **Flat** for no change.
 

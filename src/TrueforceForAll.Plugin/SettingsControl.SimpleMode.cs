@@ -17,6 +17,12 @@
 // changes how the wheel feels. That is deliberate: tune in Advanced, switch
 // back, and the tuning stays.
 //
+// One control outside the three tabs follows the switch (owner, 2026-11-30):
+// the per-gear redline editor in Car Facts, above the tabs. It is code-driven
+// rather than tagged (RebuildPerGearEditors reads the mode), because a car
+// that already has per-gear values shows it in Simple too. The Trueforce EQ
+// section on the Effects tab is Advanced as a whole since the same day.
+//
 // What hides is marked in the XAML, not listed here: any element on these
 // tabs with Tag="Advanced" collapses in Simple mode. Nothing else may set a
 // tagged element's Visibility. A row that other code also shows and hides (the
@@ -84,6 +90,14 @@ namespace TrueforceForAll.Plugin
             }
             var vis = simple ? Visibility.Collapsed : Visibility.Visible;
             foreach (var fe in _advancedElements) fe.Visibility = vis;
+            // The per-gear redline editor in Car Facts follows the switch too.
+            // It is code-driven (a car with per-gear values shows it in either
+            // mode), so it is rebuilt here rather than tagged.
+            RebuildPerGearEditors();
+            // An open Trueforce EQ runs a spectrum timer for as long as it is
+            // expanded. Hidden is not collapsed, so close it on the way out or
+            // the timer keeps drawing a graph nobody can see.
+            if (simple && TrueforceEqExpander != null) TrueforceEqExpander.IsExpanded = false;
 
             EnsureHelpFolds();
 

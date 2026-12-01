@@ -185,7 +185,8 @@ A report contains a random id minted by the plugin (not derived from your
 hardware, your identity, or the community car-data id, so reports cannot
 be tied to you or to your car-data submissions), the plugin version, the
 version this copy of the plugin first ran, your wheel model, the games you
-play, your settings, and two language codes:
+play, your settings, which of the plugin's features you use and how much,
+and two language codes:
 the language Windows is displayed in and the language of your Windows
 regional format setting, each as a two-letter code such as "en" or "de".
 They are there so we can see which languages a translated version of the

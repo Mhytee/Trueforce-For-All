@@ -26387,12 +26387,46 @@ namespace TrueforceForAll.Plugin
                         o[p.Name] = Newtonsoft.Json.Linq.JToken.FromObject(v, PresetPayloadSerializer);
                     }
                 }
+                AddPatternUsage(o);
                 return o.ToString(Newtonsoft.Json.Formatting.None);
             }
             catch (Exception ex)
             {
                 SimHub.Logging.Current.Warn("[TF4ALL] Usage snapshot build failed: " + ex.Message);
                 return null;
+            }
+        }
+
+        /// <summary>Pattern Editor use, as two counts on the settings snapshot:
+        /// how many light patterns this install made, and how many shipped ones
+        /// it changed. Added 2026-11-30 to learn how used the editor is. The
+        /// library lives in its own file, so the snapshot never showed it. The
+        /// keys start with "_" so they can never collide with a setting's name.
+        /// Counts only: a pattern's name is typed text and stays on the machine.
+        ///
+        /// Read only from a library this session has ALREADY loaded, which a
+        /// programmable wheel does on start. Going through LightPatterns would
+        /// build and save a library on a wheel that cannot use one. A snapshot
+        /// without the keys therefore means "not known", never zero.</summary>
+        private void AddPatternUsage(Newtonsoft.Json.Linq.JObject o)
+        {
+            try
+            {
+                LightPattern[] patterns;
+                lock (_lightPatternGate)
+                {
+                    if (_lightPatterns?.Patterns == null) return;
+                    patterns = _lightPatterns.Patterns.ToArray();
+                }
+                LightPatternStore.CountUserEdits(patterns, out int made, out int builtinsChanged);
+                o["_patternsMade"] = made;
+                o["_builtinPatternsChanged"] = builtinsChanged;
+            }
+            catch
+            {
+                // The editor can be changing the list on the UI thread while
+                // this runs on the pool. Skip the counts for this ping rather
+                // than lose the whole snapshot.
             }
         }
 
