@@ -91,12 +91,20 @@ $entries
 }
 "@
 
+# Line endings are not content. The here-string above takes this script's own, which
+# Git writes as CRLF in a checkout with core.autocrlf on, while the rows are joined
+# with LF. Compare in LF, and write in whatever the file on disk already uses, so a
+# CRLF checkout neither reads as stale nor gets a file with both.
+$body = $body.Replace("`r`n", "`n")
+$existing = $null
+if (Test-Path -LiteralPath $target) { $existing = Read-LocTextFile $target }
+
 if ($Check) {
-    if (-not (Test-Path -LiteralPath $target)) {
+    if ($null -eq $existing) {
         Write-Host ('STALE: {0} does not exist. Run tools\loc\fit-budget.ps1.' -f (Get-LocRelativePath $target $LocRepoRoot))
         exit 1
     }
-    $have = (Read-LocTextFile $target).Text
+    $have = $existing.Text.Replace("`r`n", "`n")
     if ($have -ne $body) {
         Write-Host ('STALE: {0} does not match the XAML. Run tools\loc\fit-budget.ps1.' -f (Get-LocRelativePath $target $LocRepoRoot))
         exit 1
@@ -105,6 +113,7 @@ if ($Check) {
     exit 0
 }
 
+if ($null -ne $existing -and $existing.Eol -eq "`r`n") { $body = $body.Replace("`n", "`r`n") }
 Write-LocTextFile $target $body $false
 Write-Host ('Wrote {0}: {1} constrained key(s) from {2} site(s), measured at {3}px.' -f `
     (Get-LocRelativePath $target $LocRepoRoot), $rooms.Count, $sites.Count, $fontSize)
