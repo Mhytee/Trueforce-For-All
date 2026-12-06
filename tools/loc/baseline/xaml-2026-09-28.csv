@@ -296,7 +296,7 @@
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","2023","TextBlock","AxleSlipExpander/StackPanel[1]/Grid[3]/TextBlock[1]","ToolTip","Volume of the deep rear pulse voice, under the main gain.",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","2026","TextBox","AxleSlipRearStrengthText","Text","0.21","numeric"
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","2030","TextBlock","AxleSlipExpander/StackPanel[1]/Grid[4]/TextBlock[1]","Text","Front pitch (Hz):",""
-"src/TrueforceForAll.Plugin/SettingsControl.xaml","2031","TextBlock","AxleSlipExpander/StackPanel[1]/Grid[4]/TextBlock[1]","ToolTip","Center of the front scrub tone (default 200). Lower = smoother rub, higher = sharper hiss. The tone still climbs as the front tires reach the limit.",""
+"src/TrueforceForAll.Plugin/SettingsControl.xaml","2031","TextBlock","AxleSlipExpander/StackPanel[1]/Grid[4]/TextBlock[1]","ToolTip","Center of the front scrub tone (default 150). Lower = smoother rub, higher = sharper hiss. The tone still climbs as the front tires reach the limit.",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","2034","TextBox","AxleSlipFrontPitchText","Text","200","numeric"
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","2038","TextBlock","AxleSlipExpander/StackPanel[1]/Grid[5]/TextBlock[1]","Text","Rear pitch (Hz):",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","2039","TextBlock","AxleSlipExpander/StackPanel[1]/Grid[5]/TextBlock[1]","ToolTip","Center of the rear thump (default 35). Lower = heavier, slower thud. Also the floor for the wheelspin-locked pulse.",""
