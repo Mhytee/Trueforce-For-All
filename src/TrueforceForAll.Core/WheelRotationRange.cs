@@ -109,17 +109,34 @@ namespace TrueforceForAll.Core
         public static bool FollowsWheelMenu(ushort pid, string product) =>
             TransportFor(pid, product) == Transport.Hidpp && HoldsOwnStopWhileStreaming(pid, product);
 
-        /// <summary>Which setting a rotation set on the wheel itself is saved
-        /// into: the one that supplied the rotation it replaced, the same
-        /// precedence the plugin applies (a game's entry is its switch, and a
-        /// car's own value wins inside it). None when nothing supplied one: the
-        /// plugin was leaving that wheel alone, and still does.</summary>
-        public enum SyncTarget { None, Car, Game, OtherGames }
+        /// <summary>How far inside a narrower range's edge the rim must be for
+        /// the range to be written: a range that lands with the rim past its
+        /// edge snaps the wheel (mescon's warning, measured on the direct-drive
+        /// wheels), and a write takes a few milliseconds while the rim moves.</summary>
+        public const float NarrowMarginDeg = 10f;
 
-        public static SyncTarget SyncTargetFor(bool gameHasEntry, bool carHasEntry, int otherGamesDeg)
+        /// <summary>True when a narrower range can be written with the rim
+        /// where it is (degrees from center, either side): inside the new edge
+        /// by NarrowMarginDeg. Owner, 2026-12-04: as soon as the rim is inside
+        /// the new range, not only once it is centered and still. A widening
+        /// is always safe and never asks.</summary>
+        public static bool CanNarrowWithRimAt(float rimDeg, int targetDeg)
         {
-            if (gameHasEntry) return carHasEntry ? SyncTarget.Car : SyncTarget.Game;
-            return otherGamesDeg > 0 ? SyncTarget.OtherGames : SyncTarget.None;
+            if (float.IsNaN(rimDeg) || targetDeg <= 0) return false;
+            float limit = targetDeg * 0.5f - NarrowMarginDeg;
+            return Math.Abs(rimDeg) <= Math.Max(limit, 5f);
+        }
+
+        /// <summary>Which remembered rotation applies, and which one the panel
+        /// edits: the car's when it has one (it needs no game entry, and wins
+        /// over the game's), else the game's. None when nothing is remembered:
+        /// the plugin leaves the wheel as it is (owner, 2026-12-01).</summary>
+        public enum RememberTarget { None, Car, Game }
+
+        public static RememberTarget RememberTargetFor(bool gameRemembered, bool carRemembered)
+        {
+            if (carRemembered) return RememberTarget.Car;
+            return gameRemembered ? RememberTarget.Game : RememberTarget.None;
         }
 
         /// <summary>A range the wheel will take: inside its bounds, and on the

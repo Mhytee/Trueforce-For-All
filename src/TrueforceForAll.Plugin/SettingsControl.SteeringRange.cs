@@ -1,9 +1,12 @@
-// FFB tab: Steering rotation. The wheel's own lock-to-lock range per game,
-// with an optional per-car override, and (G923 only) the strength of the stop
-// the plugin draws at its edge. The plugin side is TrueforcePlugin.SteeringRange.cs;
-// this file only edits settings and shows what the wheel is at. Every write to
-// the wheel happens there, debounced and only with the rim centered, so a
-// slider drag here writes nothing to the hardware until it settles.
+// FFB tab: Steering rotation. A control for the wheel's own lock-to-lock
+// range (owner, 2026-12-01): the slider sets the wheel, and "Remember for this
+// game" (ticked by default, owner 2026-12-04) or "Remember for this car" sets
+// it again each time, the car's winning. A rotation changed outside the plugin
+// is shown, with a one-click Remember button; it is never saved on its own. G923
+// only: the strength of the stop the plugin draws at the edge. The plugin
+// side is TrueforcePlugin.SteeringRange.cs; every write to the wheel happens
+// there, debounced and only with the rim centered, so a slider drag here
+// writes nothing to the hardware until it settles.
 
 using System;
 using System.Windows;
@@ -30,9 +33,10 @@ namespace TrueforceForAll.Plugin
             {
                 string game = _plugin.SteeringRangeGame;
                 bool hasGame = !string.IsNullOrEmpty(game);
+                bool hasCar = _plugin.SteeringRangeHasCar;
                 int gameDeg = hasGame ? _plugin.GetSteeringRangeForGame(game) : 0;
-                int carDeg = hasGame ? _plugin.GetSteeringRangeForActiveCar() : 0;
-                bool on = gameDeg > 0;
+                int carDeg = hasCar ? _plugin.GetSteeringRangeForActiveCar() : 0;
+                int remembered = carDeg > 0 ? carDeg : gameDeg;
 
                 int max = _plugin.SteeringRangeMaxDeg;
                 int min = _plugin.SteeringRangeMinDeg;
@@ -40,38 +44,34 @@ namespace TrueforceForAll.Plugin
                 {
                     SteeringRangeSlider.Minimum = min;
                     SteeringRangeSlider.Maximum = max;
-                    // Off for this game: show what the wheel is at, so ticking
-                    // the box starts from where it already is.
-                    int shown = carDeg > 0 ? carDeg : gameDeg > 0 ? gameDeg : _plugin.SteeringRangeCurrentDeg;
+                    // The remembered rotation when there is one (the gauge shows
+                    // the wheel); else a set still on its way; else what the
+                    // wheel is at, so the slider follows a change made on it.
+                    int ask = _plugin.SteeringRangeAskDeg;
+                    int shown = remembered > 0 ? remembered : ask > 0 ? ask : _plugin.SteeringRangeCurrentDeg;
                     if (shown < min) shown = min; else if (shown > max) shown = max;
                     SteeringRangeSlider.Value = shown;
-                    SteeringRangeSlider.IsEnabled = on;
-                    if (SteeringRangeText != null)
-                    {
-                        SteeringRangeText.Text = shown.ToString();
-                        SteeringRangeText.IsEnabled = on;
-                    }
+                    if (SteeringRangeText != null) SteeringRangeText.Text = shown.ToString();
                 }
-                if (SteeringRangeCheck != null)
+                // Greyed out, the tooltip says why (it shows while disabled).
+                if (SteeringRangeGameCheck != null)
                 {
-                    SteeringRangeCheck.IsChecked = on;
-                    SteeringRangeCheck.IsEnabled = hasGame;
+                    // Ticked by default (owner, 2026-12-04): unticked only once
+                    // the user unticks it for this game.
+                    SteeringRangeGameCheck.IsChecked = hasGame && _plugin.SteeringRangeRemembersGame(game);
+                    SteeringRangeGameCheck.IsEnabled = hasGame;
+                    SteeringRangeGameCheck.ToolTip = hasGame ? Loc.T("SteeringRange_RememberGame_Tip")
+                                                             : Loc.T("SteeringRange_RememberGame_NoGame_Tip");
                 }
                 if (SteeringRangeCarCheck != null)
                 {
-                    bool hasCar = _plugin.SteeringRangeHasCar;
                     SteeringRangeCarCheck.IsChecked = carDeg > 0;
-                    SteeringRangeCarCheck.IsEnabled = on && hasCar;
-                    // Greyed out, the tooltip says why (it shows while disabled).
-                    SteeringRangeCarCheck.ToolTip = !hasCar ? Loc.T("SteeringRange_ThisCarOnly_NoCar_Tip")
-                        : !on ? Loc.T("SteeringRange_ThisCarOnly_Off_Tip")
-                        : Loc.T("SteeringRange_ThisCarOnly_Tip");
+                    SteeringRangeCarCheck.IsEnabled = hasCar;
+                    SteeringRangeCarCheck.ToolTip = hasCar ? Loc.T("SteeringRange_RememberCar_Tip")
+                                                           : Loc.T("SteeringRange_RememberCar_NoCar_Tip");
                 }
                 if (SteeringRangeStopPanel != null)
                     SteeringRangeStopPanel.Visibility = _plugin.SteeringRangeDrawsStop
-                        ? Visibility.Visible : Visibility.Collapsed;
-                if (SteeringRangeSyncHelp != null)
-                    SteeringRangeSyncHelp.Visibility = _plugin.SteeringRangeFollowsWheelMenu
                         ? Visibility.Visible : Visibility.Collapsed;
                 if (SteeringRangeStopSlider != null)
                 {
@@ -79,12 +79,14 @@ namespace TrueforceForAll.Plugin
                     if (SteeringRangeStopText != null)
                         SteeringRangeStopText.Text = SteeringRangeStopSlider.Value.ToString("F2");
                 }
-                BuildSteeringRangePresets(min, max, on);
+                BuildSteeringRangePresets(min, max);
                 SyncSteeringRangePresets();
-                BuildSteeringRangeOtherCombo(min, max);
                 if (SteeringRangeHeaderValue != null)
                 {
-                    int headerDeg = on ? (carDeg > 0 ? carDeg : gameDeg) : 0;
+                    // What the wheel is at, when anything has said; else what is
+                    // remembered here.
+                    int headerDeg = _plugin.SteeringRangeKnownDeg;
+                    if (headerDeg <= 0) headerDeg = remembered;
                     if (headerDeg > max) headerDeg = max;
                     SteeringRangeHeaderValue.Text = headerDeg > 0 ? headerDeg + DegSign : "";
                 }
@@ -106,8 +108,8 @@ namespace TrueforceForAll.Plugin
         private int _presetsBuiltForMax = -1;
 
         /// <summary>The one-press rotations that fit this wheel. Rebuilt only
-        /// when the wheel's maximum changes; enabled with the slider.</summary>
-        private void BuildSteeringRangePresets(int min, int max, bool enabled)
+        /// when the wheel's maximum changes.</summary>
+        private void BuildSteeringRangePresets(int min, int max)
         {
             var host = SteeringRangePresets;
             if (host == null) return;
@@ -132,7 +134,6 @@ namespace TrueforceForAll.Plugin
                     host.Children.Add(b);
                 }
             }
-            host.IsEnabled = enabled;
         }
 
         /// <summary>Show the pick matching the slider as selected, none when the
@@ -250,15 +251,17 @@ namespace TrueforceForAll.Plugin
 
         // ---- Status tick (4 Hz) ----------------------------------------------------
 
-        // The adopt count makes a rotation saved from the wheel's own menu
-        // (G PRO, RS50) move the slider like a game change does.
+        // What the wheel is at is part of the key, so a change made on the
+        // wheel or in G HUB moves the slider and the header like a game change
+        // does.
         private string SteeringRangeUiKey() =>
             (_plugin?.SteeringRangeGame ?? "") + "|" + (_plugin?.ActiveCarId ?? "") + "|"
-            + (_plugin?.SteeringRangeMaxDeg ?? 0) + "|" + (_plugin?.SteeringRangeAdoptCount ?? 0);
+            + (_plugin?.SteeringRangeMaxDeg ?? 0) + "|" + (_plugin?.SteeringRangeKnownDeg ?? 0);
 
-        /// <summary>While the section is open: follow a game or car change, and
-        /// ask a HID++ wheel what range it is at (the plugin rate-limits that
-        /// to every 3 s). Nothing at all while it is shut.</summary>
+        /// <summary>While the section is on screen (its header shows what the
+        /// wheel is at, even collapsed): follow a game or car change, and ask a
+        /// HID++ wheel what range it is at (the plugin rate-limits that to
+        /// every 3 s, a read on a worker). Nothing at all off screen.</summary>
         private void SteeringRangeStatusTick()
         {
             if (_plugin == null || SteeringRangeExpander == null) return;
@@ -270,66 +273,56 @@ namespace TrueforceForAll.Plugin
             }
             if (!SteeringRangeExpander.IsVisible) return;
             if (SteeringRangeUiKey() != _steeringRangeUiKey) { RefreshSteeringRangeUi(); return; }
-            if (SteeringRangeExpander.IsExpanded) _plugin.RequestSteeringRangeReadback();
+            // The line follows a narrowing that waits for the rim, and the
+            // button a write that lands; both only touch the controls when
+            // their text changes.
+            UpdateSteeringRangeStatus();
+            _plugin.RequestSteeringRangeReadback();
         }
 
+        /// <summary>The line under the section, and the Remember button: it
+        /// keeps the angle the wheel is at, set on the wheel or in G HUB, in
+        /// one click whenever that is not what is remembered here.</summary>
         private void UpdateSteeringRangeStatus()
         {
             if (SteeringRangeStatusText == null || _plugin == null) return;
             string game = _plugin.SteeringRangeGame;
-            int onWheel = _plugin.SteeringRangeOnWheelDeg;
-            int reports = _plugin.SteeringRangeWheelReportsDeg;
-            int want = _plugin.SteeringRangeWantedForActiveGame();
+            int remembered = _plugin.SteeringRangeRememberedHere;
+            int known = _plugin.SteeringRangeKnownDeg;
+            int offer = _plugin.SteeringRangeOfferDeg;
+            int waiting = _plugin.SteeringRangeWaitingForRimDeg;
             string text;
-            if (string.IsNullOrEmpty(game))
+            if (waiting > 0)
+                text = Loc.F("SteeringRange_Status_Waiting_Fmt", waiting);
+            else if (remembered > 0 && offer > 0)
+                text = Loc.F("SteeringRange_Status_Outside_Fmt", known, remembered);
+            else if (remembered > 0)
+                text = Loc.F("SteeringRange_Status_Set_Fmt", remembered);
+            else if (string.IsNullOrEmpty(game))
                 text = Loc.F("SteeringRange_Status_NoGame_Fmt", _plugin.SteeringRangeMaxDeg);
-            else if (want <= 0)
-                text = Loc.F("SteeringRange_Status_Off_Fmt", _plugin.SteeringRangeCurrentDeg);
-            else if (onWheel != want)
-                text = Loc.T("SteeringRange_Status_Waiting");
-            else if (reports > 0 && reports != onWheel)
-                text = Loc.F("SteeringRange_Status_Differs_Fmt", onWheel, reports);
-            else if (_plugin.SteeringRangeGameUsesOtherGames(game))
-                text = Loc.F("SteeringRange_Status_OtherGames_Fmt", onWheel);
+            else if (known > 0)
+                text = Loc.F("SteeringRange_Status_LeftAt_Fmt", known);
             else
-                text = Loc.F("SteeringRange_Status_Set_Fmt", onWheel);
-            SteeringRangeStatusText.Text = text;
-        }
+                text = Loc.T("SteeringRange_Status_LeftAlone");
+            if (SteeringRangeStatusText.Text != text) SteeringRangeStatusText.Text = text;
 
-        // ---- Other games -------------------------------------------------------
-
-        /// <summary>"Leave the wheel as it is" plus the quick-pick rotations
-        /// that fit the wheel and its full travel, with the stored value added
-        /// if it is none of those. Rebuilt on every refresh (a handful of items)
-        /// so the first item follows a language change.</summary>
-        private void BuildSteeringRangeOtherCombo(int min, int max)
-        {
-            var combo = SteeringRangeOtherCombo;
-            if (combo == null || _plugin == null) return;
-            int stored = _plugin.GetSteeringRangeOtherGames();
-            var values = new System.Collections.Generic.List<int>();
-            foreach (int d in SteeringRangePresetDegs)
-                if (d >= min && d <= max) values.Add(d);
-            if (max > 0 && !values.Contains(max)) values.Add(max);
-            if (stored > 0 && !values.Contains(stored)) values.Add(stored);
-            values.Sort();
-
-            combo.Items.Clear();
-            combo.Items.Add(new ComboBoxItem { Content = Loc.T("SteeringRange_OtherGames_Leave"), Tag = 0 });
-            foreach (int d in values)
-                combo.Items.Add(new ComboBoxItem { Content = d + DegSign, Tag = d });
-            foreach (var item in combo.Items)
-                if (item is ComboBoxItem ci && ci.Tag is int t && t == stored) { combo.SelectedItem = ci; break; }
-        }
-
-        private void SteeringRangeOther_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_suppressEvents || _plugin == null || SteeringRangeOtherCombo == null) return;
-            if (SteeringRangeOtherCombo.SelectedItem is ComboBoxItem ci && ci.Tag is int d)
+            if (SteeringRangeRememberWheelButton != null)
             {
-                _plugin.SetSteeringRangeOtherGames(d);
-                UpdateSteeringRangeStatus();
+                if (offer > 0)
+                {
+                    string label = Loc.F("SteeringRange_RememberWheel_Fmt", offer);
+                    if (!Equals(SteeringRangeRememberWheelButton.Content, label)) SteeringRangeRememberWheelButton.Content = label;
+                }
+                var vis = offer > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (SteeringRangeRememberWheelButton.Visibility != vis) SteeringRangeRememberWheelButton.Visibility = vis;
             }
+        }
+
+        private void SteeringRangeRememberWheel_Click(object sender, RoutedEventArgs e)
+        {
+            if (_plugin == null) return;
+            _plugin.RememberSteeringRangeOnWheel();
+            RefreshSteeringRangeUi();
         }
 
         private void OnSteeringRangeApplied()
@@ -338,8 +331,8 @@ namespace TrueforceForAll.Plugin
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    // A rotation saved from the wheel's own menu moves the
-                    // slider and the header; anything else is status and gauge.
+                    // A change on the wheel moves the slider and the header;
+                    // anything else is status and gauge.
                     if (SteeringRangeExpander != null && SteeringRangeExpander.IsVisible
                         && SteeringRangeUiKey() != _steeringRangeUiKey)
                     {
@@ -353,51 +346,52 @@ namespace TrueforceForAll.Plugin
             catch { }
         }
 
-        private void SteeringRange_Changed(object sender, RoutedEventArgs e)
+        /// <summary>Remember for this game (ticked by default): ticking saves
+        /// the slider's rotation as the game's; unticking forgets it and makes
+        /// the slider's sets there one-time, and the wheel stays as it is
+        /// (nothing is put back). A car's own rotation is separate and stays.</summary>
+        private void SteeringRangeGame_Changed(object sender, RoutedEventArgs e)
         {
-            if (_suppressEvents || _plugin == null || SteeringRangeCheck == null) return;
+            if (_suppressEvents || _plugin == null || SteeringRangeGameCheck == null) return;
             string game = _plugin.SteeringRangeGame;
             if (string.IsNullOrEmpty(game)) return;
-            if (SteeringRangeCheck.IsChecked == true)
-            {
-                int deg = SteeringRangeSlider != null ? (int)Math.Round(SteeringRangeSlider.Value) : _plugin.SteeringRangeMaxDeg;
-                _plugin.SetSteeringRangeForGame(game, deg);
-            }
-            else
-            {
-                // Off for the game. A car's own value is kept for when it is
-                // switched back on. Nothing is put back: the game now gets the
-                // "Other games" rotation, or the wheel stays as it is.
-                _plugin.SetSteeringRangeForGame(game, 0);
-            }
+            bool on = SteeringRangeGameCheck.IsChecked == true;
+            int deg = on && SteeringRangeSlider != null ? (int)Math.Round(SteeringRangeSlider.Value) : 0;
+            _plugin.SetSteeringRangeForGame(game, deg, remember: on);
             RefreshSteeringRangeUi();
         }
 
+        /// <summary>Remember for this car: the same, for the car being driven.
+        /// It needs no game entry, and wins over the game's.</summary>
+        private void SteeringRangeCar_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_suppressEvents || _plugin == null || SteeringRangeCarCheck == null) return;
+            int deg = SteeringRangeCarCheck.IsChecked == true && SteeringRangeSlider != null
+                ? (int)Math.Round(SteeringRangeSlider.Value) : 0;
+            _plugin.SetSteeringRangeForActiveCar(deg);
+            RefreshSteeringRangeUi();
+        }
+
+        /// <summary>The slider (and the quick picks, through it): set the wheel
+        /// now, and update whichever rotation is remembered here, the car's
+        /// when it has one, else the game's. The save waits for the drag to
+        /// settle; the plugin reads the setting at once.</summary>
         private void SteeringRange_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (SteeringRangeText != null && SteeringRangeSlider != null)
                 SteeringRangeText.Text = ((int)Math.Round(SteeringRangeSlider.Value)).ToString();
             if (_suppressEvents || _plugin == null || SteeringRangeSlider == null) return;
-            string game = _plugin.SteeringRangeGame;
-            if (string.IsNullOrEmpty(game) || _plugin.GetSteeringRangeForGame(game) <= 0) return;
             int deg = (int)Math.Round(SteeringRangeSlider.Value);
-            if (SteeringRangeCarCheck?.IsChecked == true) _plugin.SetSteeringRangeForActiveCar(deg);
-            else _plugin.SetSteeringRangeForGame(game, deg);
-            if (SteeringRangeHeaderValue != null) SteeringRangeHeaderValue.Text = deg + DegSign;
+            string game = _plugin.SteeringRangeGame;
+            bool saved = false;
+            if (SteeringRangeCarCheck?.IsChecked == true)
+                saved = _plugin.SetSteeringRangeForActiveCar(deg, persist: false);
+            else if (SteeringRangeGameCheck?.IsChecked == true && !string.IsNullOrEmpty(game))
+                saved = _plugin.SetSteeringRangeForGame(game, deg, persist: false);
+            if (saved) SchedulePersistDebounced();
+            _plugin.SetSteeringRangeNow(deg);
             SyncSteeringRangePresets();
             UpdateSteeringRangeStatus();
-        }
-
-        private void SteeringRangeCar_Changed(object sender, RoutedEventArgs e)
-        {
-            if (_suppressEvents || _plugin == null || SteeringRangeCarCheck == null) return;
-            if (SteeringRangeCarCheck.IsChecked == true)
-            {
-                int deg = SteeringRangeSlider != null ? (int)Math.Round(SteeringRangeSlider.Value) : 0;
-                if (deg > 0) _plugin.SetSteeringRangeForActiveCar(deg);
-            }
-            else _plugin.SetSteeringRangeForActiveCar(0);   // back to the game's value
-            RefreshSteeringRangeUi();
         }
 
         private void SteeringRangeStop_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

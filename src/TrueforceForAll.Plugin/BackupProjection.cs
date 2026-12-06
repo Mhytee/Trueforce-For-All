@@ -94,7 +94,6 @@ namespace TrueforceForAll.Plugin
             // value is clamped to whatever wheel it lands on, so a 1080 set on
             // a G PRO becomes 900 on a G923 rather than a refused write.
             "SteeringRangeByGame", "SteeringRangeByCar", "SteeringRangeStopStrength",
-            "SteeringRangeOtherGames",
             // iRacing kerb strike softening. Travels: it reads the sim's own
             // shock speeds and torque, nothing wheel-specific in it.
             "IRacingKerbSofteningEnabled", "IRacingKerbSoftening", "IRacingKerbSensitivity",

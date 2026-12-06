@@ -1737,20 +1737,21 @@ namespace TrueforceForAll.Plugin
         // lets a determined push through.
         public float IRacingSoftLockStrength { get; set; } = 1.0f;
 
-        // Steering rotation: the wheel's own lock-to-lock range, set on the
-        // wheel by the plugin per game, with an optional per-car override
-        // (key "Game|carId", the R3EStrengthByCar convention). Asked for by a
-        // PlayStation G923 owner playing Forza, which has no rotation setting
-        // of its own (2026-11-28). Degrees lock-to-lock. G HUB's model (owner,
-        // 2026-11-29): a game's rotation is set when that game starts and is
-        // never put back; a game with no entry gets SteeringRangeOtherGames,
-        // or, with that at 0, the wheel is left exactly as it is. Nothing
-        // changes for anyone who never opens the section. Collections empty by
-        // default (a collection that defaults non-empty is appended to on
-        // every load).
+        // Steering rotation: the wheel's own lock-to-lock range as set from the
+        // panel, remembered per game and per car (key "Game|carId", the
+        // R3EStrengthByCar convention). Asked for by a PlayStation
+        // G923 owner playing Forza, which has no rotation setting of its own
+        // (2026-11-28). Degrees lock-to-lock. A remembered rotation is set when
+        // its game starts (or its car is driven), the car's winning, and is
+        // never put back; with nothing remembered the wheel is left exactly as
+        // it is (owner, 2026-12-01). Only the panel changes these, never a
+        // change made on the wheel or in G HUB. "Remember for this game" is
+        // ticked by default (owner, 2026-12-04), so a game's value of -1 marks
+        // one the user unticked (its slider sets are one-time). Collections
+        // empty by default (a collection that defaults non-empty is appended
+        // to on every load).
         public Dictionary<string, int> SteeringRangeByGame { get; set; } = new Dictionary<string, int>();
         public Dictionary<string, int> SteeringRangeByCar  { get; set; } = new Dictionary<string, int>();
-        public int SteeringRangeOtherGames { get; set; } = 0;
         // The rotation the plugin last set on each wheel, keyed "PID|product".
         // A PlayStation G923 cannot say what range it is at, and since nothing
         // is put back, a range set in one session is still on the wheel in the

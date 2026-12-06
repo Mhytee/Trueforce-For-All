@@ -2935,8 +2935,8 @@
                 <Border Visibility="{Binding Visibility, ElementName=FfbScaleText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="FfbScaleText" Text="1.00"/></Border>
             </Grid>
 
-            <!-- Steering rotation: the wheel's own lock-to-lock range, set by
-                 the plugin per game (and optionally per car), for games with
+            <!-- Steering rotation: the wheel's own lock-to-lock range, set from
+                 here and remembered per game or car when asked, for games with
                  no rotation setting of their own (Forza). On a G923 the
                  plugin also draws the stop at its edge, because that wheel
                  does not hold its own while the stream runs; the strength row
@@ -2947,11 +2947,9 @@
             <Expander x:Name="SteeringRangeExpander" IsExpanded="False" Visibility="Collapsed" Margin="0,0,0,10">
                 <Expander.Header>
                     <StackPanel Orientation="Horizontal">
-                        <CheckBox x:Name="SteeringRangeCheck" Content="{loc:T SteeringRange_Header}"
-                                  FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
-                                  Checked="SteeringRange_Changed" Unchecked="SteeringRange_Changed"
-                                  ToolTip="{loc:T SteeringRange_Header_Tip}"/>
-                        <!-- The game's rotation, readable with the section shut.
+                        <TextBlock Text="{loc:T SteeringRange_Header}" FontSize="14" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" ToolTip="{loc:T SteeringRange_Header_Tip}"/>
+                        <!-- What the wheel is at, readable with the section shut.
                              A number and a degree sign, filled by the code-behind. -->
                         <TextBlock x:Name="SteeringRangeHeaderValue" FontSize="14" FontWeight="SemiBold"
                                    Foreground="#5B9BEA" Margin="8,0,0,0" VerticalAlignment="Center"/>
@@ -2960,11 +2958,6 @@
                 <StackPanel Margin="0,8,0,0">
                 <TextBlock Style="{StaticResource HelpText}" Margin="0,0,0,6"
                            Text="{loc:T SteeringRange_Help}"/>
-                <!-- G PRO and RS50 only: a change made on the wheel itself during
-                     a game is saved into the setting that supplied the rotation
-                     (two-way sync, TrueforcePlugin.SteeringRange.cs). -->
-                <TextBlock x:Name="SteeringRangeSyncHelp" Style="{StaticResource HelpText}" Margin="0,0,0,6"
-                           Visibility="Collapsed" Text="{loc:T SteeringRange_SyncHelp}"/>
                 <!-- Live gauge: the arc is the wheel's full travel, the lit ticks
                      the range it is at now, the marker the rim. Ticks are built
                      in code (they depend on the wheel and the range); the marker
@@ -2998,22 +2991,18 @@
                      wheel that turns that far). Built in code from the wheel's
                      maximum; the one matching the slider shows as selected. -->
                 <WrapPanel x:Name="SteeringRangePresets" Margin="140,2,0,4"/>
-                <CheckBox x:Name="SteeringRangeCarCheck" Content="{loc:T SteeringRange_ThisCarOnly}" Margin="140,2,0,6"
+                <!-- Memory (owner, 2026-12-01): the slider sets the wheel; these
+                     set it again each time the game starts or the car is
+                     driven. The game's is ticked by default (2026-12-04);
+                     unticked, the slider's sets are one-time. Separate, the
+                     car's winning. Greyed out with no game or car, the tooltip
+                     saying why. -->
+                <CheckBox x:Name="SteeringRangeGameCheck" Content="{loc:T SteeringRange_RememberGame}" Margin="140,2,0,2"
+                          Checked="SteeringRangeGame_Changed" Unchecked="SteeringRangeGame_Changed"
+                          ToolTip="{loc:T SteeringRange_RememberGame_Tip}" ToolTipService.ShowOnDisabled="True"/>
+                <CheckBox x:Name="SteeringRangeCarCheck" Content="{loc:T SteeringRange_RememberCar}" Margin="140,2,0,8"
                           Checked="SteeringRangeCar_Changed" Unchecked="SteeringRangeCar_Changed"
-                          ToolTip="{loc:T SteeringRange_ThisCarOnly_Tip}" ToolTipService.ShowOnDisabled="True"/>
-                <!-- The rotation for every game without its own (G HUB's model:
-                     per-game profiles plus one for everything else). Global, so
-                     it can be set with no game running. Items built in code:
-                     "leave as it is" plus the quick-pick values that fit. -->
-                <Grid Margin="0,2,0,8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="{loc:T SteeringRange_OtherGames}" Style="{StaticResource LabelText}"
-                               ToolTip="{loc:T SteeringRange_OtherGames_Tip}"/>
-                    <ComboBox Grid.Column="1" x:Name="SteeringRangeOtherCombo" VerticalAlignment="Center"
-                              HorizontalAlignment="Left" MinWidth="200"
-                              SelectionChanged="SteeringRangeOther_SelectionChanged"
-                              ToolTip="{loc:T SteeringRange_OtherGames_Tip}"/>
-                </Grid>
+                          ToolTip="{loc:T SteeringRange_RememberCar_Tip}" ToolTipService.ShowOnDisabled="True"/>
                 <StackPanel x:Name="SteeringRangeStopPanel">
                 <Grid Margin="0,0,0,2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
@@ -3028,6 +3017,13 @@
                            Text="{loc:T SteeringRange_StopHelp}"/>
                 </StackPanel>
                 <TextBlock x:Name="SteeringRangeStatusText" Style="{StaticResource HelpText}" Margin="0,2,0,4"/>
+                <!-- Keeps the angle the wheel is at (set on its menu, by an
+                     onboard profile or in G HUB) in one click, shown whenever
+                     that is not what is remembered here. Only the panel changes
+                     what is remembered. Label set in code ("Remember 540°"). -->
+                <Button x:Name="SteeringRangeRememberWheelButton" Visibility="Collapsed" Padding="10,3"
+                        Margin="0,2,0,6" HorizontalAlignment="Left" Click="SteeringRangeRememberWheel_Click"
+                        ToolTip="{loc:T SteeringRange_RememberWheel_Tip}"/>
                 </StackPanel>
             </Expander>
 

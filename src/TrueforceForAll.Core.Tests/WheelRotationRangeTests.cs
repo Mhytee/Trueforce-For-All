@@ -124,16 +124,27 @@ namespace TrueforceForAll.Core.Tests
         }
 
         [Theory]
-        [InlineData(true,  true,  0,   WheelRotationRange.SyncTarget.Car)]
-        [InlineData(true,  true,  540, WheelRotationRange.SyncTarget.Car)]
-        [InlineData(true,  false, 540, WheelRotationRange.SyncTarget.Game)]
-        [InlineData(false, true,  540, WheelRotationRange.SyncTarget.OtherGames)] // a car's value is unused without the game's entry
-        [InlineData(false, false, 540, WheelRotationRange.SyncTarget.OtherGames)]
-        [InlineData(false, true,  0,   WheelRotationRange.SyncTarget.None)]       // the plugin leaves this wheel alone
-        [InlineData(false, false, 0,   WheelRotationRange.SyncTarget.None)]
-        public void AWheelChangeIsSavedWhereTheRotationCameFrom(bool game, bool car, int other, WheelRotationRange.SyncTarget expected)
+        [InlineData(true,  true,  WheelRotationRange.RememberTarget.Car)]    // the car's wins over the game's
+        [InlineData(false, true,  WheelRotationRange.RememberTarget.Car)]    // and needs no game entry
+        [InlineData(true,  false, WheelRotationRange.RememberTarget.Game)]
+        [InlineData(false, false, WheelRotationRange.RememberTarget.None)]   // the plugin leaves this wheel alone
+        public void TheCarsRotationWinsAndNeedsNoGameEntry(bool game, bool car, WheelRotationRange.RememberTarget expected)
         {
-            Assert.Equal(expected, WheelRotationRange.SyncTargetFor(game, car, other));
+            Assert.Equal(expected, WheelRotationRange.RememberTargetFor(game, car));
+        }
+
+        [Theory]
+        [InlineData(0f,    360, true)]
+        [InlineData(170f,  360, true)]    // inside the new edge (180) by the margin: no need to center
+        [InlineData(-170f, 360, true)]
+        [InlineData(171f,  360, false)]   // too near the edge it is about to get
+        [InlineData(300f,  360, false)]   // past it: the write would snap the wheel
+        [InlineData(4f,    180, true)]
+        [InlineData(85f,   180, false)]
+        [InlineData(float.NaN, 360, false)] // no idea where the rim is
+        public void ANarrowerRangeLandsOnceTheRimIsInsideIt(float rimDeg, int targetDeg, bool expected)
+        {
+            Assert.Equal(expected, WheelRotationRange.CanNarrowWithRimAt(rimDeg, targetDeg));
         }
     }
 
