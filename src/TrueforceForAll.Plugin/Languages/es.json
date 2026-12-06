@@ -382,7 +382,7 @@
   "Effects_AxleSlipEnabled": "Deslizamiento del eje",
   "Effects_AxleSlipFeelWhichAxleIsSlipping": "Nota qué eje se está yendo: una textura de arrastre aguda cuando el tren delantero se abre, un pulso profundo cuando el trasero se suelta. El eje que suena más alto es el que está perdiendo agarre. Necesita telemetría por neumático (Forza, Assetto Corsa y Farming Simulator con el mod TF4ALL Enhanced Telemetry).",
   "Effects_AxleSlipFrontPitchHz": "Tono delantero (Hz):",
-  "Effects_AxleSlipFrontPitchHz_Tip": "Centro del tono de arrastre delantero (200 por defecto). Más bajo = roce más suave, más alto = siseo más marcado. El tono sigue subiendo a medida que los neumáticos delanteros llegan al límite.",
+  "Effects_AxleSlipFrontPitchHz_Tip": "Centro del tono de arrastre delantero (150 por defecto). Más bajo = roce más suave, más alto = siseo más marcado. El tono sigue subiendo a medida que los neumáticos delanteros llegan al límite.",
   "Effects_AxleSlipFrontStrength": "Intensidad delantera:",
   "Effects_AxleSlipFrontStrength_Tip": "Volumen de la voz aguda de arrastre delantero, por debajo de la ganancia principal.",
   "Effects_AxleSlipOnsetThreshold": "Umbral de inicio:",

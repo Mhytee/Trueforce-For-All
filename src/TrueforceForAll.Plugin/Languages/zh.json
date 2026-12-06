@@ -378,7 +378,7 @@
   "Effects_AxleSlipEnabled": "车轴滑移",
   "Effects_AxleSlipFeelWhichAxleIsSlipping": "感受是哪根轴在滑：前轴推头时是一阵高频的摩擦质感，后轴甩出去时是一阵低沉的脉动。声音更大的那根轴就是正在失去抓地力的那根。需要逐轮遥测（Forza、Assetto Corsa，以及装了 TF4ALL Enhanced Telemetry 模组的 Farming Simulator）。",
   "Effects_AxleSlipFrontPitchHz": "前轴音高（Hz）：",
-  "Effects_AxleSlipFrontPitchHz_Tip": "前轴摩擦音的中心频率（默认 200）。更低 = 更柔和的摩擦，更高 = 更尖锐的嘶声。前轮接近极限时这个音还是会往上爬。",
+  "Effects_AxleSlipFrontPitchHz_Tip": "前轴摩擦音的中心频率（默认 150）。更低 = 更柔和的摩擦，更高 = 更尖锐的嘶声。前轮接近极限时这个音还是会往上爬。",
   "Effects_AxleSlipFrontStrength": "前轴强度：",
   "Effects_AxleSlipFrontStrength_Tip": "前轴高频摩擦声部的音量，受主增益约束。",
   "Effects_AxleSlipOnsetThreshold": "起始阈值：",

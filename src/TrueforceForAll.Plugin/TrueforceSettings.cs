@@ -3573,7 +3573,13 @@ namespace TrueforceForAll.Plugin
         // climb-with-slip character.
         public float FrontStrength { get; set; } = 0.30f;
         public float RearStrength  { get; set; } = 0.205f;
-        public float FrontPitchHz  { get; set; } = 200f;
+        // Front pitch moved 200 -> 150 (owner, 2026-12-06). The Clean bass
+        // EQ, the default from 0.6.0, notches 199 Hz by about 28 dB, which
+        // sat on the center of the front voice's 150..250 Hz sweep. At 150
+        // the sweep is 112..188 Hz: full level at onset, about 4 dB down at
+        // the center. A community preset found it; the built-ins carry the
+        // same value (Farming Simulator keeps its own 125).
+        public float FrontPitchHz  { get; set; } = 150f;
         public float RearPitchHz   { get; set; } = 35f;
         public float JudderDepth   { get; set; } = 0.8f;
         public float OnsetUtil     { get; set; } = 0.85f;

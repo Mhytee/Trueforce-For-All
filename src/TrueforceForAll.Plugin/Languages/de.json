@@ -382,7 +382,7 @@
   "Effects_AxleSlipEnabled": "Achsschlupf",
   "Effects_AxleSlipFeelWhichAxleIsSlipping": "Spüre, welche Achse rutscht: eine hohe Schrubbtextur, wenn die Front nach außen schiebt, ein tiefer Puls, wenn das Heck ausbricht. Die lautere Achse ist die, die den Grip verliert. Braucht Telemetrie pro Reifen (Forza, Assetto Corsa und Farming Simulator mit dem TF4ALL Enhanced Telemetry Mod).",
   "Effects_AxleSlipFrontPitchHz": "Tonhöhe vorn (Hz):",
-  "Effects_AxleSlipFrontPitchHz_Tip": "Mitte des vorderen Schrubbtons (Standard 200). Niedriger = weicheres Reiben, höher = schärferes Zischen. Der Ton steigt trotzdem, wenn die Vorderreifen ans Limit kommen.",
+  "Effects_AxleSlipFrontPitchHz_Tip": "Mitte des vorderen Schrubbtons (Standard 150). Niedriger = weicheres Reiben, höher = schärferes Zischen. Der Ton steigt trotzdem, wenn die Vorderreifen ans Limit kommen.",
   "Effects_AxleSlipFrontStrength": "Stärke vorn:",
   "Effects_AxleSlipFrontStrength_Tip": "Lautstärke der hohen vorderen Schrubbstimme, unterhalb der Hauptverstärkung.",
   "Effects_AxleSlipOnsetThreshold": "Einsatzschwelle:",

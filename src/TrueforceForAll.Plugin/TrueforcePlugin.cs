@@ -8386,7 +8386,7 @@ namespace TrueforceForAll.Plugin
                 // offline-editing a preset. In that case we don't clobber
                 // their in-progress edits; the SettingsControl banner stays
                 // up so they can decide (Save / Save as new / Discard).
-                if (!IsOfflineEditing) UpgradeUntouchedTruckSeed(gameName);
+                if (!IsOfflineEditing) UpgradeUntouchedSeed(gameName);
                 if (!IsOfflineEditing
                     && !string.IsNullOrEmpty(gameName) && Settings?.GameDefaults != null
                     && Settings.GameDefaults.TryGetValue(gameName, out var presetName)
@@ -22004,9 +22004,10 @@ namespace TrueforceForAll.Plugin
             // engine's proportional width (front 0.75x..1.25x of center,
             // rear 40/55x..70/55x, i.e. the original 150..250 / 40..70
             // shapes). The rear min also remains the floor of the
-            // wheelspin-locked pulse. Fallbacks are the owner-tuned baseline
-            // (2026-07-14), matching the settings-class defaults.
-            float frontCenter = SafeMath.SafeFloat(s.FrontPitchHz, 100.0f, 350.0f, 200.0f);
+            // wheelspin-locked pulse. Fallbacks match the settings-class
+            // defaults: the owner-tuned baseline (2026-07-14), with the front
+            // center at 150 since 2026-12-06 to clear the Clean bass notch.
+            float frontCenter = SafeMath.SafeFloat(s.FrontPitchHz, 100.0f, 350.0f, 150.0f);
             AxleSlip.FrontFreqMinHz = frontCenter * 0.75f;
             AxleSlip.FrontFreqMaxHz = frontCenter * 1.25f;
             float rearCenter = SafeMath.SafeFloat(s.RearPitchHz, 25.0f, 90.0f, 35.0f);
@@ -23813,47 +23814,66 @@ namespace TrueforceForAll.Plugin
                 $"[TF4ALL] No default for '{gameName}'; created preset '{presetName}' seeded from the Assetto Corsa baseline.");
         }
 
-        /// <summary>Give a truck player who never tuned anything the truck
-        /// built-in's effects. Before 0.6.0 ETS2 and ATS had no built-in, so
-        /// every truck player was seeded a preset copied from the Assetto
-        /// Corsa baseline. A seed still carrying the sentinel has never had a
-        /// section saved into it, so it holds nothing of the user's: it is
-        /// rewritten in place from the game's built-in, keeping its own
-        /// FFB-tab sections, which is what Reset effects writes for the same
-        /// preset. Nothing is rebound, renamed or deleted, and a preset the
-        /// user has saved anything into is never touched.
+        /// <summary>Keep an untouched seeded preset in step with the built-in
+        /// it stands in for. A seed still carrying the sentinel has never had
+        /// a section saved into it, so it holds nothing of the user's: it is
+        /// rewritten in place from its source, keeping its own FFB-tab
+        /// sections, which is what Reset effects writes for the same preset.
+        /// Nothing is rebound, renamed or deleted, and a preset the user has
+        /// saved anything into is never touched.
         ///
-        /// Owner's exception (2026-12-05) to "a default never moves an
-        /// existing user", scoped to the truck games on purpose. An untouched
-        /// seed of any other game stays as it is.
+        /// Without this a change to the baseline reaches only players bound
+        /// to a built-in, and everyone on a seeded copy is left behind. The
+        /// case that prompted it: the Axle slip front pitch moved off the
+        /// Clean bass notch (2026-12-06).
         ///
-        /// Runs on every load of a truck game and settles after one write:
-        /// once the seed mirrors the built-in there is nothing to do. A later
-        /// retune of the built-in reaches an untouched seed the same way it
-        /// reaches a player bound to the built-in itself.</summary>
-        private void UpgradeUntouchedTruckSeed(string gameName)
+        /// Runs on every game load and settles after one write: once the
+        /// seed mirrors its source there is nothing to do.</summary>
+        private void UpgradeUntouchedSeed(string gameName)
         {
             if (Settings?.Presets == null || Settings.GameDefaults == null) return;
-            if (string.IsNullOrEmpty(gameName) || !IsScsTruckGame(gameName)) return;
+            if (string.IsNullOrEmpty(gameName)) return;
             if (!Settings.GameDefaults.TryGetValue(gameName, out var presetName)
                 || string.IsNullOrEmpty(presetName) || IsBuiltinPreset(presetName)) return;
             if (!Settings.Presets.TryGetValue(presetName, out var seed) || !IsPristineSeed(seed)) return;
-            if (!BuiltinPresets.GameDefaultBindings.TryGetValue(gameName, out var builtinName)
-                || string.IsNullOrEmpty(builtinName) || !IsBuiltinPreset(builtinName)
-                || !Settings.Presets.TryGetValue(builtinName, out var builtin) || builtin == null) return;
-            // Bound to a game that is not a truck game as well: there the
-            // user chose this content, so it is not ours to change.
+            string sourceName = UntouchedSeedSourceFor(gameName);
+            if (sourceName == null
+                || !Settings.Presets.TryGetValue(sourceName, out var source) || source == null) return;
+            // Bound to a game that would follow a different source (or none):
+            // there the user chose this content, so it is not ours to change.
             foreach (var kv in Settings.GameDefaults)
-                if (string.Equals(kv.Value, presetName, StringComparison.Ordinal) && !IsScsTruckGame(kv.Key))
+                if (string.Equals(kv.Value, presetName, StringComparison.Ordinal)
+                    && !string.Equals(UntouchedSeedSourceFor(kv.Key), sourceName, StringComparison.Ordinal))
                     return;
 
-            string wanted = Newtonsoft.Json.JsonConvert.SerializeObject(BuildSeededSnapshot(builtin, seed));
+            string wanted = Newtonsoft.Json.JsonConvert.SerializeObject(BuildSeededSnapshot(source, seed));
             if (string.Equals(wanted, Newtonsoft.Json.JsonConvert.SerializeObject(seed), StringComparison.Ordinal))
                 return;
-            if (!WriteSeededGamePreset(presetName, builtin, seed)) return;
+            if (!WriteSeededGamePreset(presetName, source, seed)) return;
             RequestAutoBackup();   // preset file changed: arm auto-sync (no-op unless enabled)
             SimHub.Logging.Current.Info(
-                $"[TF4ALL] Untouched preset '{presetName}' for '{gameName}' now carries the effects of '{builtinName}' (FFB sections kept).");
+                $"[TF4ALL] Untouched preset '{presetName}' for '{gameName}' now carries the effects of '{sourceName}' (FFB sections kept).");
+        }
+
+        /// <summary>The built-in an untouched seed of this game follows, or
+        /// null when the seed is left alone.
+        ///  - No built-in of its own: the Assetto Corsa baseline it was
+        ///    seeded from.
+        ///  - ETS2 / ATS: the truck built-in. Their seeds predate it (0.6.0)
+        ///    and were copies of the baseline; the owner's call (2026-12-05)
+        ///    is that an untuned truck player gets the truck effects.
+        ///  - Any other game with a built-in: null. A seed there is either
+        ///    an old baseline copy from before the game had a built-in, or
+        ///    one Reset effects wrote from that built-in, and the file does
+        ///    not say which. Moving the first kind to the game's built-in
+        ///    is the owner's decision per game, as it was for the trucks.</summary>
+        private string UntouchedSeedSourceFor(string gameName)
+        {
+            if (string.IsNullOrEmpty(gameName)) return null;
+            bool hasBuiltin = BuiltinPresets.GameDefaultBindings.TryGetValue(gameName, out var bound)
+                && !string.IsNullOrEmpty(bound) && IsBuiltinPreset(bound);
+            if (!hasBuiltin) return SeedSourcePresetName;
+            return IsScsTruckGame(gameName) ? bound : null;
         }
 
         // The built-in every game without one of its own starts from.

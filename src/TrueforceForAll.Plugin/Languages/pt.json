@@ -382,7 +382,7 @@
   "Effects_AxleSlipEnabled": "Escorregamento do eixo",
   "Effects_AxleSlipFeelWhichAxleIsSlipping": "Sinta qual eixo está escorregando: uma textura aguda de raspagem quando a frente abre, um pulso grave quando a traseira sai. O eixo mais alto é o que está perdendo aderência. Precisa de telemetria por pneu (Forza, Assetto Corsa e Farming Simulator com o mod TF4ALL Enhanced Telemetry).",
   "Effects_AxleSlipFrontPitchHz": "Tom dianteiro (Hz):",
-  "Effects_AxleSlipFrontPitchHz_Tip": "Centro do tom de raspagem dianteiro (padrão 200). Mais baixo = atrito mais suave, mais alto = assobio mais agudo. O tom continua subindo conforme os pneus da frente chegam ao limite.",
+  "Effects_AxleSlipFrontPitchHz_Tip": "Centro do tom de raspagem dianteiro (padrão 150). Mais baixo = atrito mais suave, mais alto = assobio mais agudo. O tom continua subindo conforme os pneus da frente chegam ao limite.",
   "Effects_AxleSlipFrontStrength": "Intensidade dianteira:",
   "Effects_AxleSlipFrontStrength_Tip": "Volume da voz aguda de raspagem dianteira, abaixo do ganho principal.",
   "Effects_AxleSlipOnsetThreshold": "Limiar de início:",

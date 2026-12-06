@@ -382,7 +382,7 @@
   "Effects_AxleSlipEnabled": "Axle slip",
   "Effects_AxleSlipFeelWhichAxleIsSlipping": "Feel which axle is slipping: a high scrub texture as the front washes wide, a deep pulse as the rear steps out. The louder axle is the one losing grip. Needs per-tire telemetry (Forza, Assetto Corsa, and Farming Simulator with the TF4ALL Enhanced Telemetry mod).",
   "Effects_AxleSlipFrontPitchHz": "Front pitch (Hz):",
-  "Effects_AxleSlipFrontPitchHz_Tip": "Center of the front scrub tone (default 200). Lower = smoother rub, higher = sharper hiss. The tone still climbs as the front tires reach the limit.",
+  "Effects_AxleSlipFrontPitchHz_Tip": "Center of the front scrub tone (default 150). Lower = smoother rub, higher = sharper hiss. The tone still climbs as the front tires reach the limit.",
   "Effects_AxleSlipFrontStrength": "Front strength:",
   "Effects_AxleSlipFrontStrength_Tip": "Volume of the high front scrub voice, under the main gain.",
   "Effects_AxleSlipOnsetThreshold": "Onset threshold:",

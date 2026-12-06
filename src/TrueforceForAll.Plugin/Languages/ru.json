@@ -390,7 +390,7 @@
   "Effects_AxleSlipEnabled": "Скольжение оси",
   "Effects_AxleSlipFeelWhichAxleIsSlipping": "Почувствуйте, какая ось скользит: высокий шорох трения, когда передок уходит наружу, и глубокая пульсация, когда зад срывается. Та ось, что звучит громче, и теряет сцепление. Нужна телеметрия по каждому колесу (Forza, Assetto Corsa и Farming Simulator с модом TF4ALL Enhanced Telemetry).",
   "Effects_AxleSlipFrontPitchHz": "Тон передка (Гц):",
-  "Effects_AxleSlipFrontPitchHz_Tip": "Центр тона трения передка (по умолчанию 200). Ниже = мягче шорох, выше = резче шипение. Тон всё равно ползёт вверх, когда передние шины подходят к пределу.",
+  "Effects_AxleSlipFrontPitchHz_Tip": "Центр тона трения передка (по умолчанию 150). Ниже = мягче шорох, выше = резче шипение. Тон всё равно ползёт вверх, когда передние шины подходят к пределу.",
   "Effects_AxleSlipFrontStrength": "Сила передка:",
   "Effects_AxleSlipFrontStrength_Tip": "Громкость высокого голоса трения передка, в пределах основного усиления.",
   "Effects_AxleSlipOnsetThreshold": "Порог срабатывания:",
