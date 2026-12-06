@@ -8386,6 +8386,7 @@ namespace TrueforceForAll.Plugin
                 // offline-editing a preset. In that case we don't clobber
                 // their in-progress edits; the SettingsControl banner stays
                 // up so they can decide (Save / Save as new / Discard).
+                if (!IsOfflineEditing) UpgradeUntouchedTruckSeed(gameName);
                 if (!IsOfflineEditing
                     && !string.IsNullOrEmpty(gameName) && Settings?.GameDefaults != null
                     && Settings.GameDefaults.TryGetValue(gameName, out var presetName)
@@ -23812,6 +23813,49 @@ namespace TrueforceForAll.Plugin
                 $"[TF4ALL] No default for '{gameName}'; created preset '{presetName}' seeded from the Assetto Corsa baseline.");
         }
 
+        /// <summary>Give a truck player who never tuned anything the truck
+        /// built-in's effects. Before 0.6.0 ETS2 and ATS had no built-in, so
+        /// every truck player was seeded a preset copied from the Assetto
+        /// Corsa baseline. A seed still carrying the sentinel has never had a
+        /// section saved into it, so it holds nothing of the user's: it is
+        /// rewritten in place from the game's built-in, keeping its own
+        /// FFB-tab sections, which is what Reset effects writes for the same
+        /// preset. Nothing is rebound, renamed or deleted, and a preset the
+        /// user has saved anything into is never touched.
+        ///
+        /// Owner's exception (2026-12-05) to "a default never moves an
+        /// existing user", scoped to the truck games on purpose. An untouched
+        /// seed of any other game stays as it is.
+        ///
+        /// Runs on every load of a truck game and settles after one write:
+        /// once the seed mirrors the built-in there is nothing to do. A later
+        /// retune of the built-in reaches an untouched seed the same way it
+        /// reaches a player bound to the built-in itself.</summary>
+        private void UpgradeUntouchedTruckSeed(string gameName)
+        {
+            if (Settings?.Presets == null || Settings.GameDefaults == null) return;
+            if (string.IsNullOrEmpty(gameName) || !IsScsTruckGame(gameName)) return;
+            if (!Settings.GameDefaults.TryGetValue(gameName, out var presetName)
+                || string.IsNullOrEmpty(presetName) || IsBuiltinPreset(presetName)) return;
+            if (!Settings.Presets.TryGetValue(presetName, out var seed) || !IsPristineSeed(seed)) return;
+            if (!BuiltinPresets.GameDefaultBindings.TryGetValue(gameName, out var builtinName)
+                || string.IsNullOrEmpty(builtinName) || !IsBuiltinPreset(builtinName)
+                || !Settings.Presets.TryGetValue(builtinName, out var builtin) || builtin == null) return;
+            // Bound to a game that is not a truck game as well: there the
+            // user chose this content, so it is not ours to change.
+            foreach (var kv in Settings.GameDefaults)
+                if (string.Equals(kv.Value, presetName, StringComparison.Ordinal) && !IsScsTruckGame(kv.Key))
+                    return;
+
+            string wanted = Newtonsoft.Json.JsonConvert.SerializeObject(BuildSeededSnapshot(builtin, seed));
+            if (string.Equals(wanted, Newtonsoft.Json.JsonConvert.SerializeObject(seed), StringComparison.Ordinal))
+                return;
+            if (!WriteSeededGamePreset(presetName, builtin, seed)) return;
+            RequestAutoBackup();   // preset file changed: arm auto-sync (no-op unless enabled)
+            SimHub.Logging.Current.Info(
+                $"[TF4ALL] Untouched preset '{presetName}' for '{gameName}' now carries the effects of '{builtinName}' (FFB sections kept).");
+        }
+
         // The built-in every game without one of its own starts from.
         private const string SeedSourcePresetName = "Assetto Corsa (default)";
 
@@ -23847,15 +23891,7 @@ namespace TrueforceForAll.Plugin
             }
             try
             {
-                var clone = CloneSnapshot(seed);
-                if (ffbFrom != null) CopyFfbTabSections(ffbFrom, clone);
-                // Stamp a sentinel PackName so BackfillAuthorOnLocalPresets
-                // recognises this as a shipped seed, not user-authored
-                // work, and skips stamping the user's name on it.
-                // SaveSectionToActivePreset clears the sentinel on the
-                // user's first edit so the preset becomes "theirs" the
-                // moment they touch a slider.
-                clone.PackName = SeededPresetSentinel;
+                var clone = BuildSeededSnapshot(seed, ffbFrom);
                 string json = Newtonsoft.Json.JsonConvert.SerializeObject(
                     clone, Newtonsoft.Json.Formatting.Indented);
                 BuiltinPresetWriter.WriteGame(UserPresets.CurrentFolder, presetName, json);
@@ -23868,6 +23904,23 @@ namespace TrueforceForAll.Plugin
                 SimHub.Logging.Current.Warn($"[TF4ALL] Seeded preset write for '{presetName}' failed: {ex.Message}");
                 return false;
             }
+        }
+
+        // What a seeded preset file holds: a copy of the source, with the
+        // FFB-tab sections of ffbFrom when one is given.
+        private static GameSettingsSnapshot BuildSeededSnapshot(
+            GameSettingsSnapshot source, GameSettingsSnapshot ffbFrom)
+        {
+            var clone = CloneSnapshot(source);
+            if (ffbFrom != null) CopyFfbTabSections(ffbFrom, clone);
+            // Stamp a sentinel PackName so BackfillAuthorOnLocalPresets
+            // recognises this as a shipped seed, not user-authored
+            // work, and skips stamping the user's name on it.
+            // SaveSectionToActivePreset clears the sentinel on the
+            // user's first edit so the preset becomes "theirs" the
+            // moment they touch a slider.
+            clone.PackName = SeededPresetSentinel;
+            return clone;
         }
 
         // Deep-clone a snapshot via JSON round-trip so the new game's preset
