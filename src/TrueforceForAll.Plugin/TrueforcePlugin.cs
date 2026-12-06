@@ -4687,6 +4687,19 @@ namespace TrueforceForAll.Plugin
             {
                 Settings.SimpleMode = true;
                 Settings.OneTimeSetupPending = true;
+                // The wheel screen starts on the speed unit of the Windows region.
+                // Unreadable means the mph default stands. Fresh installs only, for
+                // the reason above: an existing settings file keeps the unit it has.
+                try
+                {
+                    bool? regionMph = RegionSpeedUnit.FromWindows();
+                    if (regionMph.HasValue) Settings.OledUseMph = regionMph.Value;
+                    SimHub.Logging.Current.Info("[TF4ALL] Fresh install: wheel screen speed unit "
+                        + (regionMph.HasValue
+                            ? (regionMph.Value ? "mph" : "km/h") + " from the Windows region."
+                            : "left at mph, the Windows region could not be read."));
+                }
+                catch { }
             }
             // Stamped HERE, and nowhere else. It has to happen before the badge-seed
             // block below, which overwrites LastSeenVersion with the running build:
