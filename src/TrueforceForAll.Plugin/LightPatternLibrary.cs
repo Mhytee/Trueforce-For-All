@@ -777,6 +777,48 @@ namespace TrueforceForAll.Plugin
                 && string.Equals(l.Kind, kind, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
+        /// <summary>The look One time setup's pit limiter switch turns on:
+        /// White and blue stripes (owner, 2026-11-30).</summary>
+        public const string SetupPitLookId = "pit-stripes";
+
+        /// <summary>Whether the pit limiter shows something of ours on every
+        /// pattern that has no answer of its own: a look that still exists, or
+        /// the pattern's own colors. Off and nothing picked are both "no".</summary>
+        public static bool PitDefaultOn(LightPatternLibrary lib)
+        {
+            if (lib == null) return false;
+            var look = FindLook(lib, lib.DefaultPitLookId);
+            bool exists = look != null && string.Equals(look.Kind, LightLook.KindPit, StringComparison.OrdinalIgnoreCase);
+            var pick = EventLookRules.Classify(lib.DefaultPitLookId, LightLook.KindPit, exists);
+            return pick == EventPick.Look || pick == EventPick.OwnColors;
+        }
+
+        /// <summary>One time setup's pit limiter switch. On picks White and
+        /// blue stripes, unless something is already picked, which stays: a
+        /// second run of setup must not undo a choice made on the LIGHTSYNC
+        /// tab. Off picks nothing, so the revs keep showing under the limiter.
+        /// Returns whether anything changed.</summary>
+        public static bool SetPitDefaultOn(LightPatternLibrary lib, bool on)
+        {
+            if (lib == null) return false;
+            string before = lib.DefaultPitLookId;
+            if (!on)
+            {
+                lib.DefaultPitLookId = null;
+            }
+            else if (!PitDefaultOn(lib))
+            {
+                // The stripes can have been deleted. Any pit limiter look
+                // beats none, and the pattern's own colors need no look at all.
+                var pits = LooksOfKind(lib, LightLook.KindPit);
+                var stripes = pits.FirstOrDefault(l => l.Id == SetupPitLookId);
+                lib.DefaultPitLookId = stripes != null ? stripes.Id
+                                     : pits.Count > 0 ? pits[0].Id
+                                     : LightLook.OwnColorsId;
+            }
+            return !string.Equals(before ?? string.Empty, lib.DefaultPitLookId ?? string.Empty, StringComparison.Ordinal);
+        }
+
         /// <summary>Add a look with a name that does not collide within its kind.</summary>
         public static LightLook AddLook(LightPatternLibrary lib, string kind, string name,
                                         string hex, string hex2, int blinkMs, string origin)

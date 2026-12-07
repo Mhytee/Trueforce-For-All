@@ -83,6 +83,11 @@ namespace TrueforceForAll.Plugin
                 lightsProgrammable: () => preview || _plugin.WheelHasSelectableLightPattern,
                 idleNow: s.IdleLedMode,
                 setIdle: SetIdleLightsFromSetup,
+                flagsNow: () => s.EventLightFlagYellow || s.EventLightFlagWhite
+                             || s.EventLightFlagMeatball || s.EventLightFlagCheckered,
+                setFlags: SetEventFlagsFromSetup,
+                pitNow: () => LightPatternStore.PitDefaultOn(_plugin.LightPatterns),
+                setPit: SetPitLookFromSetup,
                 isSignedIn: () => _plugin.AuthIsSignedIn,
                 // The same order as the standalone welcome: the proceed commit
                 // first, so the account is created with community features on
@@ -178,6 +183,40 @@ namespace TrueforceForAll.Plugin
                 try { LovelyCarDataCheck.IsChecked = on; }
                 finally { _suppressEvents = prev; }
             }
+        }
+
+        // Setup's one switch for the four flag colors. The separate ticks are
+        // on the LIGHTSYNC tab, in Advanced.
+        private void SetEventFlagsFromSetup(bool on)
+        {
+            var s = _plugin?.Settings;
+            if (s == null) return;
+            s.EventLightFlagYellow = on;
+            s.EventLightFlagWhite = on;
+            s.EventLightFlagMeatball = on;
+            s.EventLightFlagCheckered = on;
+            _plugin.PersistSettings();
+            RefreshEventLightsFromSetup();
+        }
+
+        // Setup's pit limiter switch: White and blue stripes, or nothing.
+        private void SetPitLookFromSetup(bool on)
+        {
+            if (_plugin == null) return;
+            if (!LightPatternStore.SetPitDefaultOn(_plugin.LightPatterns, on)) return;
+            _plugin.SaveLightPatterns();
+            _plugin.EventLightsInvalidate();
+            RefreshEventLightsFromSetup();
+        }
+
+        // The LIGHTSYNC tab's section shows the same answers. Its refresh also
+        // repaints the Pattern Editor, so it waits for an editor that has been
+        // built; a section never opened reads the settings when it first is.
+        private void RefreshEventLightsFromSetup()
+        {
+            if (_patternStore == null) return;
+            try { RefreshEventLightsUi(); }
+            catch (Exception ex) { SimHub.Logging.Current.Error("[TF4ALL] event lights refresh failed: " + ex.Message); }
         }
 
         private void RunOneTimeSetup_Click(object sender, RoutedEventArgs e) => MaybeShowOneTimeSetup(force: true);

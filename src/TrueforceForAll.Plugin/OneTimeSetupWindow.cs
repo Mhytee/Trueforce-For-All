@@ -14,7 +14,11 @@
 //             rev lights read their redline from it.
 //   Lights    what the wheel's lights do: car-matched rev lights
 //             (LovelyCarDataEnabled), only on a wheel whose patterns can be
-//             changed, and idle lighting (IdleLedMode) on every wheel. Shown once
+//             changed, with event lighting under it on the same wheels: one
+//             switch for the four flag colors (EventLightFlag*) and one for a
+//             pit limiter look (the library's DefaultPitLookId). That feature
+//             lives in Advanced, so this page is where a new user meets it
+//             (owner, 2026-11-30). Then idle lighting (IdleLedMode) on every wheel. Shown once
 //             any supported wheel is found. Asked as the user moves, so a
 //             wheel found after setup opened still brings the page in. A fixed strip already gets the
 //             timing half through community features.
@@ -93,6 +97,13 @@ namespace TrueforceForAll.Plugin
         private readonly Func<bool> _lightsProgrammable;
         private AmbientLedMode _idle;
         private readonly Action<AmbientLedMode> _setIdle;
+        // Read when the lights page is built, not when the window opens: the
+        // pit limiter answer comes from the pattern library, which only a
+        // programmable wheel has.
+        private readonly Func<bool> _flagsNow;
+        private readonly Action<bool> _setFlags;
+        private readonly Func<bool> _pitNow;
+        private readonly Action<bool> _setPit;
 
         public OneTimeSetupWindow(bool includeWelcome, bool includeAccount, Func<bool> includeLights,
                                   Func<bool> isElevated, Func<bool> isGHubRunning,
@@ -101,6 +112,8 @@ namespace TrueforceForAll.Plugin
                                   bool lovelyNow, Action<bool> setLovely,
                                   Func<bool> lightsProgrammable,
                                   AmbientLedMode idleNow, Action<AmbientLedMode> setIdle,
+                                  Func<bool> flagsNow, Action<bool> setFlags,
+                                  Func<bool> pitNow, Action<bool> setPit,
                                   Func<bool> isSignedIn, Action<Window> signIn,
                                   Func<Task<bool>> discordLinked, Func<Task<bool>> linkDiscord)
         {
@@ -119,6 +132,10 @@ namespace TrueforceForAll.Plugin
             _lightsProgrammable = lightsProgrammable;
             _idle = idleNow;
             _setIdle = setIdle;
+            _flagsNow = flagsNow;
+            _setFlags = setFlags;
+            _pitNow = pitNow;
+            _setPit = setPit;
 
             Title         = Loc.T("Setup_Title");
             Width         = 540;
@@ -421,6 +438,19 @@ namespace TrueforceForAll.Plugin
                     Foreground = MutedFg, FontSize = 11, TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 14),
                 });
+
+                // Event lighting, on the same wheels. Two switches, both off
+                // until ticked (owner, 2026-11-30): flags flash for a moment,
+                // while the pit limiter look replaces the revs for the whole
+                // pit lane, so people want one without the other. No redline
+                // question: matching the car above already brings its redline
+                // color. The four flag ticks and the choice of look are in
+                // Advanced on the LIGHTSYNC tab.
+                page.Children.Add(SubHeading(Loc.T("Setup_EventsHeading")));
+                page.Children.Add(Toggle(Loc.T("Setup_FlagsShow"), Loc.T("Setup_FlagsDetail"),
+                    Safe(_flagsNow, false), on => _setFlags?.Invoke(on)));
+                page.Children.Add(Toggle(Loc.T("Setup_PitShow"), Loc.T("Setup_PitDetail"),
+                    Safe(_pitNow, false), on => _setPit?.Invoke(on)));
             }
 
             // Every wheel: what the strip does while nobody is driving.

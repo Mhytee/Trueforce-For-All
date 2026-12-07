@@ -22,6 +22,9 @@
 // rather than tagged (RebuildPerGearEditors reads the mode), because a car
 // that already has per-gear values shows it in Simple too. The Trueforce EQ
 // section on the Effects tab is Advanced as a whole since the same day.
+// So is event lighting on the LIGHTSYNC tab: its section, and the Pattern
+// Editor's looks (the list switch and a pattern's links to looks). One time
+// setup's lights page introduces it instead.
 //
 // What hides is marked in the XAML, not listed here: any element on these
 // tabs with Tag="Advanced" collapses in Simple mode. Nothing else may set a
@@ -98,6 +101,9 @@ namespace TrueforceForAll.Plugin
             // expanded. Hidden is not collapsed, so close it on the way out or
             // the timer keeps drawing a graph nobody can see.
             if (simple && TrueforceEqExpander != null) TrueforceEqExpander.IsExpanded = false;
+            // The Pattern Editor's list switch hides in Simple, so a list left
+            // on redline or pit limiter looks goes back to patterns first.
+            if (simple) ShowPatternsInEditorList();
 
             EnsureHelpFolds();
 

@@ -4694,8 +4694,13 @@
                                      flash and the pit limiter are edited with the
                                      same strip and color picker as a pattern, so
                                      they live here rather than in an editor of
-                                     their own (owner, 2026-11-29). -->
-                                <ComboBox x:Name="PatternEditKindCombo" Margin="0,0,0,4" SelectionChanged="PatternEditKind_Changed"
+                                     their own (owner, 2026-11-29).
+                                     Advanced, with the section that uses the
+                                     looks (owner, 2026-11-30): in Simple the
+                                     editor makes patterns. ApplySimpleMode puts
+                                     the list back on patterns on the way there,
+                                     so nobody is left on looks with no way out. -->
+                                <ComboBox x:Name="PatternEditKindCombo" Margin="0,0,0,4" SelectionChanged="PatternEditKind_Changed" Tag="Advanced"
                                           ToolTip="{loc:T Lightsync_EditKind_Tip}"/>
                                 <StackPanel x:Name="PatternListPane">
                                 <ListBox x:Name="PatternList" Height="300" SelectionChanged="PatternList_SelectionChanged"
@@ -4770,7 +4775,12 @@
 
                                 <!-- Optional links to event looks, for a themed
                                      pattern that brings its own redline or pit
-                                     limiter look. "My default" stores nothing. -->
+                                     limiter look. "My default" stores nothing.
+                                     Advanced with the rest of the looks. The
+                                     wrapper carries the tag because
+                                     ApplyLookModeChrome shows and hides the
+                                     grid itself. -->
+                                <StackPanel Tag="Advanced">
                                 <Grid x:Name="PatternLookLinksGrid" Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
@@ -4787,6 +4797,7 @@
                                               SelectionChanged="PatternLookLink_Changed"
                                               ToolTip="{loc:T EventLights_PatternLink_Tip}"/>
                                 </Grid>
+                                </StackPanel><!-- Advanced: links to looks -->
 
                                 <TextBlock Style="{StaticResource HelpText}" Margin="0,0,0,5"
                                            Text="{loc:T Lightsync_PatternMakerClickAnLedToSelect}"/>
@@ -4904,8 +4915,13 @@
                              flags in their own colors. How a look reaches the
                              wheel is in TrueforcePlugin.EventLights.cs; this
                              section's handlers are in
-                             SettingsControl.EventLights.cs. -->
-                        <Expander x:Name="EventLightsExpander" IsExpanded="False" Margin="0,10,0,0"
+                             SettingsControl.EventLights.cs.
+                             Advanced (owner, 2026-11-30). Advanced costs it
+                             visibility, so One time setup introduces it: its
+                             lights page has one switch for the four flags
+                             and one for the pit limiter
+                             (OneTimeSetupWindow.LightsPage). -->
+                        <Expander x:Name="EventLightsExpander" IsExpanded="False" Margin="0,10,0,0" Tag="Advanced"
                                   Expanded="EventLightsExpander_Expanded">
                             <Expander.Header>
                                 <TextBlock Text="{loc:T EventLights_Header}" Style="{StaticResource SectionHeaderText}" VerticalAlignment="Center"/>
@@ -4970,7 +4986,7 @@
                                            Visibility="Collapsed"/>
 
                                 <TextBlock Style="{StaticResource HelpText}" Margin="0,2,0,4" TextWrapping="Wrap"
-                                           Text="{loc:T EventLights_Help}"/>
+                                           Text="{loc:T EventLights_HelpEditor}"/>
                                 <TextBlock x:Name="EventLightsPickStatusText" FontSize="11" Opacity="0.8" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="EventLightsStatusText" Style="{StaticResource HelpText}" Margin="0,4,0,0" TextWrapping="Wrap"
                                            Visibility="Collapsed"/>
