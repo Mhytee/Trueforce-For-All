@@ -60,15 +60,17 @@
     </EmbeddedResource>
     <!-- iRacing firing patterns. Static reference data, so it is embedded
          rather than written to PluginsData: no installer step and no folder
-         that can go stale or half-written. See IRacingEngineSeed. -->
-    <EmbeddedResource Include="..\..\builtins\iracing-engine-layouts.json">
-      <Link>iracing-engine-layouts.json</Link>
+         that can go stale or half-written. See IRacingEngineSeed. The two
+         engine tables live here in EngineData and NOT in ..\..\builtins: the
+         installer copies that whole folder into the install's factory
+         folder, where the preset scan lists any top-level JSON as a
+         built-in game preset. -->
+    <EmbeddedResource Include="EngineData\iracing-engine-layouts.json">
       <LogicalName>TrueforceForAll.Plugin.iracing-engine-layouts.json</LogicalName>
     </EmbeddedResource>
     <!-- RaceRoom firing patterns AND cylinder counts. RaceRoom publishes
          neither, so this file is the whole answer for its roster. -->
-    <EmbeddedResource Include="..\..\builtins\raceroom-engine-layouts.json">
-      <Link>raceroom-engine-layouts.json</Link>
+    <EmbeddedResource Include="EngineData\raceroom-engine-layouts.json">
       <LogicalName>TrueforceForAll.Plugin.raceroom-engine-layouts.json</LogicalName>
     </EmbeddedResource>
     <!-- Guide text for the header's "?" list, authored as Markdown and rendered

@@ -60,7 +60,12 @@ namespace TrueforceForAll.Plugin
               // The LIGHTSYNC pattern library lives in this folder so backups
               // carry it. It is not a preset, and without this the flat-folder
               // game scan would list it as one called "light-patterns".
-              "light-patterns.json" };
+              "light-patterns.json",
+              // The engine tables are embedded in the DLL (see EngineSeedJson)
+              // and are not presets. Installers up to 0.5.0 also copied them
+              // into the factory folder, where the flat-folder game scan
+              // listed each one as a built-in game preset.
+              "iracing-engine-layouts.json", "raceroom-engine-layouts.json" };
 
         public static bool IsReservedMetadataFile(string fileName)
         {
@@ -73,7 +78,8 @@ namespace TrueforceForAll.Plugin
         /// library preset with one of these names is a stray that leaked from a
         /// folder scan and should be pruned.</summary>
         public static IReadOnlyList<string> ReservedPresetNames { get; } =
-            new[] { "game-defaults", "car-defaults", "manifest", "installed-packs", "light-patterns" };
+            new[] { "game-defaults", "car-defaults", "manifest", "installed-packs", "light-patterns",
+                    "iracing-engine-layouts", "raceroom-engine-layouts" };
 
 
         /// <summary>Load every built-in from <paramref name="folder"/> by
