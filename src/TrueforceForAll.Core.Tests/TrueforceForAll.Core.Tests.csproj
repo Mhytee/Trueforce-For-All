@@ -76,6 +76,12 @@
     <Compile Include="..\TrueforceForAll.Plugin\LightCycle.cs">
       <Link>Linked\LightCycle.cs</Link>
     </Compile>
+    <!-- Event lighting's hand-off to other slot writers and its retry spacing
+         for a failed write-back: the two rules of that engine that need
+         neither SimHub nor a wheel. -->
+    <Compile Include="..\TrueforceForAll.Plugin\EventLightHandOff.cs">
+      <Link>Linked\EventLightHandOff.cs</Link>
+    </Compile>
     <!-- Rev-level decision. Links cleanly because the controller talks to
          WheelLedChannel (Core) and nothing else, and an unopened channel is
          inert, so the level maths can be exercised with no wheel present.

@@ -17000,6 +17000,10 @@ namespace TrueforceForAll.Plugin
             {
                 try
                 {
+                    // An event light preview holds the strip, and a pick made
+                    // while it played was refused. The pick wins: the preview
+                    // stops and puts the slot's colors back first.
+                    EventLightsEndPreview(wait: true);
                     if (!_rpmLeds.SelectPatternNow(effect))
                         SimHub.Logging.Current.Info(
                             "[RPM-LED] could not set the wheel selection (see log)");
@@ -17982,16 +17986,38 @@ namespace TrueforceForAll.Plugin
             // event and sits on a sweep the rest of the time. It hands the slot
             // back itself (TrueforcePlugin.EventLights.cs).
             if (_borrowedSlotCache == _evStageSlot) return;
+            // A slot write is under way (a pattern going into the slot event
+            // lighting had lent itself, say). The wheel only reaches the slot
+            // when it finishes, and giving the slot back in between undid the
+            // pattern just applied (audit, 2026-12-06).
+            long now = EvNowMs();
+            if (_evHandOff.WriterActive(now)) return;
+            // After a give-back that failed: not on every frame. Each try is a
+            // slot write, a read-back and two loads of the backup file.
+            if (now < Interlocked.Read(ref _borrowReleaseRetryAtMs)) return;
 
             SimHub.Logging.Current.Info(
                 $"[TF4ALL] wheel moved to effect {showing}; giving CUSTOM {_borrowedSlotCache + 1} back");
             ReleaseBorrowedSlot();
+            if (_borrowedSlotCache < 0) { _borrowReleaseFails = 0; return; }
+            if (++_borrowReleaseFails >= 3)
+            {
+                Interlocked.Exchange(ref _borrowReleaseRetryAtMs, long.MaxValue);
+                SimHub.Logging.Current.Info(
+                    $"[TF4ALL] CUSTOM {_borrowedSlotCache + 1} could not be given back after three tries; "
+                    + "it stays backed up and goes back when SimHub closes or next starts");
+            }
+            else Interlocked.Exchange(ref _borrowReleaseRetryAtMs, now + 30000);
         }
 
         /// <summary>Which slot we believe is borrowed, kept in memory so the
         /// per-frame check above never touches the disk. Set when a borrow is
         /// taken, cleared when it is returned.</summary>
         private int _borrowedSlotCache = -1;
+        // Spacing for ReleaseBorrowIfWheelMovedAway after a give-back failed.
+        // Reset by every new borrow.
+        private long _borrowReleaseRetryAtMs;
+        private int _borrowReleaseFails;
 
         /// <summary>Bumped every time WE change what the wheel is showing. The
         /// settings UI watches it so a pattern changed from a rim button moves the
@@ -18513,6 +18539,30 @@ namespace TrueforceForAll.Plugin
                                bool permanent = false, bool rawColors = false)
         {
             message = null;
+            if (MasterMode == TrueforceMasterMode.Off || _rpmLeds?.Channel == null || want == null)
+                return BorrowSlotCore(want, out message, displayLevel, slotName, permanent, rawColors, true);
+            // Event lighting may have an event color sitting in this slot, and
+            // its worker may want to put one there. It stands still from here to
+            // the end, so it cannot put an event color in between the steps
+            // below: after its own colors are back and before the read that
+            // keeps them as the user's original, or over what is written here
+            // (audit, 2026-12-06). Before anything, the slot's own colors go
+            // back, because the borrow below may read the slot.
+            bool slotFitToRead; int homeUnused;
+            bool noted = EventLightsBeginSlotWrite(want.Slot, note: true, aboutToRead: true,
+                                                   out slotFitToRead, out homeUnused);
+            try
+            {
+                return BorrowSlotCore(want, out message, displayLevel, slotName, permanent, rawColors, slotFitToRead);
+            }
+            finally { if (noted) EventLightsEndSlotWrite(); }
+        }
+
+        private bool BorrowSlotCore(WheelLedChannel.WheelLedSlot want, out string message,
+                                    int displayLevel, string slotName, bool permanent, bool rawColors,
+                                    bool slotFitToRead)
+        {
+            message = null;
             // Off means off, including the lights. Every color that reaches a slot
             // comes through here (the car-load auto-apply, the pattern library, the
             // blank/restore rehearsal, the dev codes), so this one refusal is what
@@ -18528,12 +18578,9 @@ namespace TrueforceForAll.Plugin
             var ch = _rpmLeds?.Channel;
             if (ch == null) { message = Loc.T("Plugin_NoSupportedWheelDetected"); return false; }
             if (want == null) { message = Loc.T("Plugin_NothingWrite"); return false; }
-            // Event lighting may have an event color sitting in this slot. Tell
-            // it before the write and again after (below), so it never puts a
-            // stale picture back over what is written here. Before, it also
-            // puts the slot's own colors back, because the borrow below may
-            // read the slot and keep what it finds as the user's original.
-            bool slotFitToRead = EventLightsNoteSlotWrite(want.Slot, aboutToRead: true);
+            // Event lighting was told before this (BorrowSlot) and is told again
+            // after the write (below), so it never puts a stale picture back
+            // over what is written here.
             // Parked with no game running the channel is closed, and every read
             // and write below would fail quietly.
             if (!EnsureLedChannelOpen())
@@ -18657,6 +18704,8 @@ namespace TrueforceForAll.Plugin
                 // written back when the slot is handed over.
                 if (!string.IsNullOrWhiteSpace(slotName)) WriteSlotName(want.Slot, slotName);
                 _borrowedSlotCache = want.Slot;
+                _borrowReleaseFails = 0;
+                Interlocked.Exchange(ref _borrowReleaseRetryAtMs, 0);
                 // A slot's contents just changed, so what the cycle believes about
                 // which slots are filled is now one write out of date.
                 InvalidateSlotProgrammedCache();
@@ -18730,6 +18779,34 @@ namespace TrueforceForAll.Plugin
                 return false;
             }
 
+            // Event lighting stands still from here to the end (see
+            // BorrowSlot), and says which pattern the user had the wheel on
+            // before this write moves it onto the slot.
+            bool fitUnused; int back;
+            bool noted = EventLightsBeginSlotWrite(slot, note: false, aboutToRead: false,
+                                                   out fitUnused, out back);
+            try
+            {
+                return RestoreSlotCore(ch, slot, out message, undoBlank);
+            }
+            finally
+            {
+                if (noted)
+                {
+                    // A restore's write selects the slot. When the wheel was on
+                    // another pattern before it (a built-in sweep an event had
+                    // lent this slot over, or a pattern the user dialed to on
+                    // the base), it goes back there. Event lighting's own
+                    // give-back does this itself and is not "noted".
+                    try { EventLightsSelectBackAfterRestore(slot, back); } catch { }
+                    EventLightsEndSlotWrite();
+                }
+            }
+        }
+
+        private bool RestoreSlotCore(WheelLedChannel ch, int slot, out string message, bool undoBlank)
+        {
+            message = null;
             try
             {
                 var store = SlotBackups;

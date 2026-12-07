@@ -105,6 +105,12 @@ namespace TrueforceForAll.Core
         // writes never touch it and this lives on its own.
         private const ushort PageBrightness = 0x8040;
         private readonly byte SwId         = 0x0D;   // fn-byte sw-id nibble of the captured host
+        // ReadSelection's own sw-id. The level keepalive sends fn2 with SwId
+        // about once a second and never reads the replies, so they pile up on
+        // the reply stream: a fn2 asked with SwId would be matched to one of
+        // those, up to half a minute old. Nothing else here uses 0x0E (0x0A is
+        // the OLED channel, 0x0B root lookups, 0x0C the settings channel).
+        private const byte SelReadSwId = 0x0E;
 
         /// <summary>Default / maximum strip length. The real per-wheel length
         /// comes from fn0 at resolve time (10 on G PRO/RS50, 5 on a G923);
@@ -653,6 +659,8 @@ namespace TrueforceForAll.Core
                         try { s.Dispose(); } catch { }
                 _log($"[RPM-LED] resolved {ResolvedInfo}  (short/long/vlong = "
                      + $"{_short != null}/{_long != null}/{_veryLong != null})");
+                Interlocked.Increment(ref _openCount);
+                _selReadOk = false; _selReadFails = 0; _selReadPauseUntilMs = 0;
                 return true;
             }
             catch (Exception ex)
@@ -1866,6 +1874,90 @@ namespace TrueforceForAll.Core
         public int EffectAtOpen => _effectAtOpen;
         private volatile int _effectAtOpen = -1;
 
+        /// <summary>How many times this channel has opened. A change means the
+        /// wheel went away and came back (unplugged, switched off, a power
+        /// cut), so anything believed about what its slots hold is void: a
+        /// slot change it had not saved yet is gone.</summary>
+        public int OpenCount => Volatile.Read(ref _openCount);
+        private int _openCount;
+
+        // ReadSelection's record: whether a read has ever been answered on
+        // this connection, how many in a row have not, and a pause after one
+        // went unanswered. Reset when the channel opens.
+        private bool _selReadOk;
+        private int _selReadFails;
+        private long _selReadPauseUntilMs;
+        /// <summary>A read that was not asked, so the caller goes by
+        /// <see cref="KnownSelection"/>: the wheel never answered selection
+        /// reads on this connection (three tries), or one went unanswered
+        /// under 30 s ago. Each unanswered read costs two timed-out reads,
+        /// which SimHub logs as errors.</summary>
+        public const int SelectionReadUnavailable = -2;
+
+        /// <summary>Ask the wheel which pattern it is on, and believe the
+        /// answer. <see cref="KnownSelection"/> is otherwise only what we last
+        /// wrote or the wheel last announced, and a pattern picked on the
+        /// base's own menu is not announced to us on its own: nothing reads
+        /// the reply stream between our own exchanges. Event lighting asks
+        /// before it moves the wheel, so it does not move it back off the
+        /// user's pick.
+        ///
+        /// One SHORT fn2 (GET_STATE, the same read the open does) with a sw-id
+        /// of its own; frames queued ahead of the reply are walked and their
+        /// announcements noted on the way, so nothing timed out and nothing is
+        /// drained. Returns the effect (0 = displaying nothing), -1 when there
+        /// was no answer, or <see cref="SelectionReadUnavailable"/>.</summary>
+        public int ReadSelection()
+        {
+            if (!_ready) return -1;
+            lock (_io)
+            {
+                if (!_ready) return -1;
+                return ReadSelectionLocked();
+            }
+        }
+
+        /// <summary>Caller holds _io.</summary>
+        private int ReadSelectionLocked()
+        {
+            if (!_selReadOk && _selReadFails >= 3) return SelectionReadUnavailable;
+            if (NowMs() < _selReadPauseUntilMs) return SelectionReadUnavailable;
+            var s = _replyStream;
+            if (s == null || _idxRev == 0) return -1;
+            byte fn = (byte)(0x20 | SelReadSwId);
+            var resp = new byte[LenVeryLong];
+            bool answered;
+            try
+            {
+                WriteShort(new byte[] { RepShort, DevWired, _idxRev, fn, 0x00, 0x00, 0x00 });
+                answered = TryMatchReply(s, _idxRev, fn, resp, maxTimeouts: 2);
+            }
+            catch (Exception ex)
+            {
+                _log($"[RPM-LED] selection read failed: {ex.Message}");
+                answered = false;
+            }
+            if (!answered)
+            {
+                if (++_selReadFails == 3 && !_selReadOk)
+                    _log("[RPM-LED] the wheel does not answer selection reads; a pattern picked on the "
+                         + "base is only noticed when the wheel announces it");
+                // A wheel that has answered before: a busy moment. Not asked
+                // again for a while, rather than on every pass.
+                if (_selReadOk) _selReadPauseUntilMs = NowMs() + 30000;
+                return -1;
+            }
+            _selReadFails = 0;
+            _selReadOk = true;
+            int effect = resp[4];
+            if (effect >= 1 && effect <= 9 && effect != _knownSelection)
+            {
+                _log($"[RPM-LED] the wheel is on effect {effect}, not {_knownSelection} as last known");
+                _knownSelection = effect;
+            }
+            return effect;
+        }
+
         /// <summary>Remember a pick for the next arm, for when the pipe is
         /// not writable right now (a game running its own FFB). A later
         /// <see cref="SelectPatternNow"/> supersedes it.</summary>
@@ -1882,7 +1974,11 @@ namespace TrueforceForAll.Core
         /// <param name="quiet">Leave the line a successful switch logs out of
         /// the log, and skip the drains (see TryQuery). Event lighting
         /// switches at every redline over a sweep.</param>
-        public bool SelectPatternNow(int effect, bool quiet = false)
+        /// <param name="evenIfKnown">Send it even when the wheel is believed to
+        /// be there already. For putting the wheel back after a slot write that
+        /// was not acknowledged: its first step selects the slot, so the wheel
+        /// may have moved while the belief did not.</param>
+        public bool SelectPatternNow(int effect, bool quiet = false, bool evenIfKnown = false)
         {
             if (effect < 1) return false;
             if (effect > 9) effect = 9;
@@ -1891,7 +1987,7 @@ namespace TrueforceForAll.Core
             {
                 if (!_ready) return false;
                 _pendingSelect = 0;   // this write supersedes any staged pick
-                if (_knownSelection == effect) return true;
+                if (_knownSelection == effect && !evenIfKnown) return true;
                 try
                 {
                     ApplyEffectSwitch((byte)effect, _armed ? _level : 0, drain: !quiet);
@@ -1921,14 +2017,26 @@ namespace TrueforceForAll.Core
         /// on the slot and with it on a built-in sweep (SLOTHOLDTEST, owner's
         /// G PRO, 2026-11-29). It does not hold off the save of the selection
         /// itself after a real switch. Quiet: no drains, nothing logged on
-        /// success. False when the wheel did not acknowledge the select.</summary>
+        /// success. False when the wheel did not acknowledge the select.
+        ///
+        /// The wheel is asked which pattern it is on first (ReadSelection), and
+        /// that is the one selected again. Re-selecting what we last wrote put
+        /// the wheel back on it when the user had picked another pattern on
+        /// the base meanwhile (audit, 2026-12-06). With no answer it falls
+        /// back to the last known pattern, as it did before the read existed:
+        /// holding the save off matters more than the rare pick that lands in
+        /// the same moment a read goes unanswered.</summary>
         public bool ReassertSelection()
         {
             if (!_ready) return false;
             lock (_io)
             {
                 if (!_ready) return false;
-                int effect = _knownSelection;
+                int live = ReadSelectionLocked();
+                // No answer: the last known pattern, as before reads existed.
+                // Sending nothing let the wheel save an event color the hold-off
+                // exists to keep out of its memory.
+                int effect = live < 0 ? _knownSelection : live;
                 if (effect < 1 || effect > 9) return false;
                 try
                 {

@@ -199,6 +199,51 @@ namespace TrueforceForAll.Plugin
         private volatile bool _evStop;
         private bool _evReadWarned;
 
+        // ---- from the 2026-12-06 audit ----
+        /// <summary>End has run on this instance: no event color may be put on
+        /// and no worker may start. Set once, by EventLightsShutdown; a plugin
+        /// restart is a new instance.</summary>
+        private volatile bool _evClosed;
+        /// <summary>Guards starting the worker, apart from _evGate, which a
+        /// preview holds for seconds.</summary>
+        private readonly object _evWorkerStartLock = new object();
+        /// <summary>Another writer is in the middle of a slot write; the worker
+        /// stands still until it is done (EventLightsBeginSlotWrite).</summary>
+        private readonly EventSlotHandOff _evHandOff = new EventSlotHandOff();
+        /// <summary>Threads waiting for _evGate to write a slot of their own. A
+        /// preview gives way to them.</summary>
+        private int _evGateWaiters;
+        /// <summary>Bumped to stop the preview playing (EventLightsEndPreview).</summary>
+        private int _evPreviewGen;
+        /// <summary>Previews asked for and not finished.</summary>
+        private int _evPreviewBusy;
+        /// <summary>Stands in _evOnWheel when a slot write of an event picture
+        /// was not acknowledged, or a preview could not put the colors back:
+        /// the slot may hold an event picture, and which one is not known. It
+        /// is never a wanted frame, so the next pass writes the picture again,
+        /// and the end of the event writes the slot's own colors back.</summary>
+        private static readonly EvFrame EvUnknown = new EvFrame();
+        // Spacing for writing a slot's own colors back after a failure.
+        private long _evBackRetryAtMs;
+        private int _evBackFails;
+        /// <summary>After giving the lent slot back failed: not again before this.</summary>
+        private long _evStageReleaseRetryAtMs;
+        // The channel open last seen by the worker, to notice the wheel coming
+        // back after it went away.
+        private WheelLedChannel _evOpenSeenCh;
+        private int _evOpenSeen;
+        /// <summary>A note left by a session that died with an event color on
+        /// the wheel could not be acted on at launch. Until it is, nothing new
+        /// goes on the wheel and the note is not deleted at exit. Starts true:
+        /// until the launch check has looked, an event written early (SimHub
+        /// restarted with a game already running) could read the old event
+        /// color as the slot's own and replace the note with it.</summary>
+        private volatile bool _evRecoverPending = true;
+        private bool _evRecoverLogged;
+        private long _evRecoverRetryAtMs;
+        /// <summary>When the worker last asked the wheel which pattern it is on.</summary>
+        private long _evLiveReadMs = long.MinValue / 2;
+
         private static long EvNowMs() => Stopwatch.GetTimestamp() * 1000L / Stopwatch.Frequency;
 
         private static void EvLog(string m) => SimHub.Logging.Current.Info("[TF4ALL] [EVENTLIGHT] " + m);
@@ -262,7 +307,11 @@ namespace TrueforceForAll.Plugin
             EventFlag flagMask = EvFlagMask(s);
             // A picture is ten LEDs, so this is for the wheels that have ten
             // and can change their colors. The dash mirrors the same strip.
-            bool enabled = (looksOn || carOn || flagMask != EventFlag.None) && barFree
+            // Never after End: a source with its own thread (AC, Forza, Farming
+            // Simulator, the arcade readers) keeps sending frames until its
+            // Dispose, and a late one used to start a new worker that put the
+            // event color back while SimHub closed (audit, 2026-12-06).
+            bool enabled = !_evClosed && (looksOn || carOn || flagMask != EventFlag.None) && barFree
                         && leds != null && ch != null && !leds.IsTesting
                         && WheelHasSelectableLightPattern
                         && leds.MirrorSteps == WheelLedChannel.LedCount;
@@ -487,6 +536,10 @@ namespace TrueforceForAll.Plugin
                 string id = lib.CurrentId;
                 return lib.Patterns.FirstOrDefault(p => p != null && p.Id == id);
             }
+            // Until the one-time import of the wheel's own slots has run, the
+            // library's top five are not what the slots hold, so no pattern
+            // lives in a slot yet and none of their links apply.
+            if (!lib.ImportedFromWheel) return null;
             return lib.Patterns.FirstOrDefault(p => p != null && p.Slot == slot);
         }
 
@@ -666,10 +719,10 @@ namespace TrueforceForAll.Plugin
 
         private void EnsureEventWorker()
         {
-            if (_evWorker != null) return;
-            lock (_evGate)
+            if (_evWorker != null || _evClosed) return;
+            lock (_evWorkerStartLock)
             {
-                if (_evWorker != null) return;
+                if (_evWorker != null || _evClosed) return;
                 _evStop = false;
                 _evWorker = new Thread(() =>
                 {
@@ -720,6 +773,9 @@ namespace TrueforceForAll.Plugin
         {
             if (!_evUnsaved) return;
             long now = EvNowMs();
+            // Another writer is mid-write, and its own select steps hold the
+            // save off as well as ours would.
+            if (!closing && _evHandOff.WriterActive(now)) return;
             long quiet = now - _evTouchMs;
             bool driving = !closing && now - Interlocked.Read(ref _evWheelTickMs) < EvTickStaleMs;
 
@@ -773,10 +829,50 @@ namespace TrueforceForAll.Plugin
             lock (_evGate)
             {
                 long now = EvNowMs();
+                // Another writer is in the middle of a slot write (BorrowSlot,
+                // RestoreSlot). Acting now could put an event picture into the
+                // slot it is about to back up, or over what it just wrote
+                // (audit, 2026-12-06). It wakes the worker when it is done.
+                if (!closing && _evHandOff.WriterActive(now)) return;
+                EvNoteChannelOpen(ch);
+                // A session that died with an event color on the wheel left a
+                // note the launch could not act on (the wheel was off, the plugin
+                // Off, a read failed). Until it is settled nothing new goes on:
+                // the slot it names may still hold that color, and a new event
+                // would read it as the slot's own.
+                if (_evRecoverPending)
+                {
+                    if (closing) return;
+                    if (now >= _evRecoverRetryAtMs)
+                    {
+                        _evRecoverRetryAtMs = now + EvStageRetryMs;
+                        EventLightsRecoverAfterCrash();
+                    }
+                    if (_evRecoverPending) return;
+                }
+
                 long lastTick = Interlocked.Read(ref _evTickMs);
-                bool live = !closing && now - lastTick < EvTickStaleMs;
+                bool live = !closing && !_evClosed && now - lastTick < EvTickStaleMs;
                 var want = live ? _evWant : null;
+                // Starting or ending an event moves the wheel, so ask the wheel
+                // where it is rather than trusting what we last wrote: a pattern
+                // picked on the base's own menu is not otherwise seen, and was
+                // switched back (audit, 2026-12-06). Not for the frames in
+                // between, which only rewrite the slot already showing.
+                // At most once a second, so an event that is wanted but cannot
+                // start yet (a loan in its retry wait, a slot that will not read)
+                // does not ask on every pass.
+                // Not at all while the pass is only waiting out a retry, since
+                // it will not move the wheel then.
+                bool ours = _evStageShowing || _evOnWheel != null;
                 int sel = ch.KnownSelection;
+                bool waiting = ours ? now < _evBackRetryAtMs
+                                    : now < _evStageRetryAtMs || now < _evStageReleaseRetryAtMs;
+                if ((want != null) != ours && !waiting && now - _evLiveReadMs >= 1000)
+                {
+                    _evLiveReadMs = now;
+                    sel = EvLiveSelection(ch);
+                }
 
                 if (_evStageShowing)
                 {
@@ -808,15 +904,19 @@ namespace TrueforceForAll.Plugin
                     {
                         // The wheel moved to another pattern meanwhile. Give the
                         // slot its colors back, and since a slot write selects
-                        // the slot, select what the wheel had moved to.
-                        EvWrite(leds, ch, _evSlot, _evRev.DirectionWire, _evRev.Rgb, EvCountBack);
+                        // the slot, select what the wheel had moved to. Nothing
+                        // new starts until the colors are back: what the slot
+                        // held and the restore note cover one slot at a time, and
+                        // forgetting a failed write-back left the event color in
+                        // the user's slot for good (audit, 2026-12-06).
+                        if (!EvPutBack(leds, ch, sel, live, closing)) return;
                         if (sel >= 1 && sel <= 9) ch.SelectPatternNow(sel, quiet: true);
                         EvForget();
                     }
                     else if (want == null)
                     {
                         // The event is over: the rev colors go back.
-                        if (!EvWrite(leds, ch, _evSlot, _evRev.DirectionWire, _evRev.Rgb, EvCountBack)) return;
+                        if (!EvPutBack(leds, ch, sel, live, closing)) return;
                         EvForget();
                     }
                     else
@@ -841,7 +941,9 @@ namespace TrueforceForAll.Plugin
                     // on a sweep has no job now, and may be this very slot.
                     if (_evStageSlot >= 0)
                     {
-                        EvStageRelease(leds, ch, sel);
+                        // Not given back means it is still lent, and may be this
+                        // very slot with an event picture in it: not to be read.
+                        if (now < _evStageReleaseRetryAtMs || !EvStageRelease(leds, ch, sel)) return;
                         if (ch.KnownSelection != sel) return;
                     }
                     int slot = sel - 5;
@@ -858,7 +960,16 @@ namespace TrueforceForAll.Plugin
                     }
                     _evReadWarned = false;
                     _evRev = rev; _evSlot = slot; _evWheelBytes = rev.Rgb;
-                    if (!EvWrite(leds, ch, slot, rev.DirectionWire, want.Wire, want.Counter)) { EvForget(); return; }
+                    if (!EvWrite(leds, ch, slot, rev.DirectionWire, want.Wire, want.Counter))
+                    {
+                        // Not acknowledged, which does not mean it did not land.
+                        // Keep what the slot held, so the slot is never read
+                        // again as its own colors while an event picture may be
+                        // in it. The next pass tries the picture again; the end
+                        // of the event writes the colors back.
+                        _evOnWheel = EvUnknown;
+                        return;
+                    }
                     _evOnWheel = want;
                     return;
                 }
@@ -870,6 +981,72 @@ namespace TrueforceForAll.Plugin
         private void EvForget()
         {
             _evOnWheel = null; _evRev = null; _evSlot = -1; _evWheelBytes = null;
+            _evBackFails = 0; _evBackRetryAtMs = 0;
+        }
+
+        /// <summary>Where the wheel is, asked of the wheel, or the last known
+        /// selection when it does not answer.</summary>
+        private static int EvLiveSelection(WheelLedChannel ch)
+        {
+            int live = ch.ReadSelection();
+            return live >= 0 ? live : ch.KnownSelection;
+        }
+
+        /// <summary>Write the slot's own colors back over an event picture. The
+        /// debt is kept until a write is acknowledged, and the attempts are
+        /// spaced (EventPutBackRules) rather than made on every pass. Caller
+        /// holds _evGate.</summary>
+        /// <param name="force">Try now, whatever the spacing says: the plugin
+        /// is closing and this is the last pass.</param>
+        private bool EvPutBack(RpmLedController leds, WheelLedChannel ch, int sel, bool live, bool force)
+        {
+            long now = EvNowMs();
+            if (!force && now < _evBackRetryAtMs) return false;
+            if (EvWrite(leds, ch, _evSlot, _evRev.DirectionWire, _evRev.Rgb, EvCountBack))
+            {
+                if (_evBackFails > 0) EvLog($"CUSTOM {_evSlot + 1} has its own colors back.");
+                _evBackFails = 0; _evBackRetryAtMs = 0;
+                return true;
+            }
+            if (_evBackFails == 0) EvLog($"CUSTOM {_evSlot + 1} could not be given its own colors back; trying again.");
+            bool away = sel != 5 + _evSlot;
+            _evBackFails = Math.Min(_evBackFails + 1, 4);
+            _evBackRetryAtMs = now + EventPutBackRules.RetryMs(_evBackFails, away && live);
+            // The write's first step selects the slot, acknowledged or not. If
+            // the wheel had been moved to another pattern, put it back there.
+            if (away) EvSelectBack(leds, ch, sel, 5 + _evSlot);
+            return false;
+        }
+
+        /// <summary>After a slot write that was not acknowledged: its first
+        /// step selects the slot, so the wheel may be on it whatever the
+        /// channel believes. Put it on <paramref name="target"/>, unless it
+        /// has been moved somewhere else again meanwhile. Caller holds _evGate.</summary>
+        private void EvSelectBack(RpmLedController leds, WheelLedChannel ch, int target, int slotEffect)
+        {
+            if (target < 1 || target > 9 || target == slotEffect) return;
+            int c = ch.KnownSelection;
+            if (c != target && c != slotEffect) return;
+            bool ok;
+            leds.SuspendPushes = true;
+            try { ok = ch.SelectPatternNow(target, quiet: true, evenIfKnown: true); }
+            finally { leds.SuspendPushes = false; }
+            if (ok && _evUnsaved) _evTouchMs = EvNowMs();     // a select step, so it holds the save off too
+        }
+
+        /// <summary>The wheel went away and came back since the last pass (a
+        /// power cut, a replug). A slot change it had not saved is gone, so
+        /// nothing is known any more about what the slots hold: the next
+        /// event writes its picture instead of only switching to it.</summary>
+        private void EvNoteChannelOpen(WheelLedChannel ch)
+        {
+            int n = ch.OpenCount;
+            if (ReferenceEquals(ch, _evOpenSeenCh) && n == _evOpenSeen) return;
+            bool again = _evOpenSeenCh != null;
+            _evOpenSeenCh = ch; _evOpenSeen = n;
+            if (!again) return;
+            _evStageBytes = null;
+            _evWheelBytes = null;
         }
 
         /// <summary>Write a picture into one of the user's own slots, unless the
@@ -900,6 +1077,9 @@ namespace TrueforceForAll.Plugin
                 _evHoldSlot = slot;
                 EvTouched();
             }
+            // Not acknowledged is not the same as not landed: what the slot
+            // holds is no longer known, so the next write is a real one.
+            else _evWheelBytes = null;
             return ok;
         }
 
@@ -946,7 +1126,15 @@ namespace TrueforceForAll.Plugin
             _evStageShowing = true;     // before the wheel moves, so nobody reads the move as the user's
             bool same = _evStageDir == dir && _evStageBytes != null && _evStageBytes.SequenceEqual(want.Wire);
             bool ok = same ? EvSwitch(leds, ch, 5 + _evStageSlot) : EvStageWrite(leds, ch, dir, want);
-            if (ok) _evOnWheel = want; else _evStageShowing = false;
+            if (ok) _evOnWheel = want;
+            else
+            {
+                _evStageShowing = false;
+                // The write's first step selected the lent slot, acknowledged or
+                // not. Left there, the next read would take it for the user's
+                // choice and the sweep would be lost.
+                EvSelectBack(leds, ch, home, 5 + _evStageSlot);
+            }
         }
 
         /// <summary>Take a slot on loan for event lighting and put the event's
@@ -1002,6 +1190,8 @@ namespace TrueforceForAll.Plugin
                 _evStageShowing = false;
                 _evStageSlot = -1;
                 EvJournalStage(-1, 0);
+                // The failed write, or the restore after it, selected the slot.
+                EvSelectBack(leds, ch, home, 5 + slot);
                 if (!_evStageWarned)
                 {
                     _evStageWarned = true;
@@ -1039,25 +1229,44 @@ namespace TrueforceForAll.Plugin
                 _evHoldSlot = _evStageSlot;
                 EvTouched();
             }
+            else _evStageBytes = null;      // what the lent slot holds is no longer known
             return ok;
         }
 
         /// <summary>Give the lent slot back, then leave the wheel on
-        /// <paramref name="stay"/> (a restore selects the slot it writes).</summary>
-        private void EvStageRelease(RpmLedController leds, WheelLedChannel ch, int stay)
+        /// <paramref name="stay"/> (a restore selects the slot it writes).
+        /// False when it is still lent: the restore was not confirmed and the
+        /// backup still holds the slot's own colors. It is tried again after
+        /// <see cref="EvStageRetryMs"/>, and RestoreOwedSlots gives it back at
+        /// exit if it never goes. Until then it stays ours, so nothing reads it
+        /// as the user's and the per-frame give-back elsewhere leaves it alone
+        /// (audit, 2026-12-06: forgetting it set that off on every frame).</summary>
+        private bool EvStageRelease(RpmLedController leds, WheelLedChannel ch, int stay)
         {
             int slot = _evStageSlot;
-            if (slot < 0) return;
+            if (slot < 0) return true;
             string msg = null;
-            bool ok;
+            bool ok, over;
             _evSelfThread = Thread.CurrentThread.ManagedThreadId;
             leds.SuspendPushes = true;
             try
             {
                 ok = RestoreSlot(slot, out msg);
-                if (stay >= 1 && stay <= 9 && ch.KnownSelection != stay) ch.SelectPatternNow(stay, quiet: true);
+                // Not restored here, but no loan left either: settled elsewhere.
+                over = ok || HeldBorrowedSlot() != slot;
+                if (over && stay >= 1 && stay <= 9 && ch.KnownSelection != stay) ch.SelectPatternNow(stay, quiet: true);
             }
             finally { leds.SuspendPushes = false; _evSelfThread = 0; }
+
+            if (!over)
+            {
+                _evStageReleaseRetryAtMs = EvNowMs() + EvStageRetryMs;
+                EvSelectBack(leds, ch, stay, 5 + slot);
+                EvLog($"giving CUSTOM {slot + 1} back was not confirmed ({msg ?? "no detail"}); it is still backed "
+                    + "up, is tried again in 30 s, and goes back at exit.");
+                return false;
+            }
+            _evStageReleaseRetryAtMs = 0;
 
             if (_evStageShowing) { _evStageShowing = false; _evOnWheel = null; }
             _evStageSlot = -1; _evStageBytes = null;
@@ -1067,8 +1276,8 @@ namespace TrueforceForAll.Plugin
             EvTouched();
             EvJournalStage(-1, 0);
             EvLog(ok ? $"gave CUSTOM {slot + 1} back."
-                     : $"giving CUSTOM {slot + 1} back was not confirmed ({msg ?? "no detail"}); "
-                       + "it is still backed up and goes back at exit.");
+                     : $"CUSTOM {slot + 1} had already been given back.");
+            return true;
         }
 
         /// <summary>No event is showing. Decide whether the lent slot still has
@@ -1077,12 +1286,14 @@ namespace TrueforceForAll.Plugin
                                       long sinceTickMs, bool closing)
         {
             if (_evStageSlot < 0) return;
+            // After a give-back that failed, not on every pass.
+            bool mayTry = closing || EvNowMs() >= _evStageReleaseRetryAtMs;
             if (sel >= 5 && sel <= 9)
             {
                 // The wheel is on one of the user's own slots, where an event
                 // rewrites the slot instead. If it is the lent slot itself, its
                 // own colors have to be back in it before anyone looks.
-                EvStageRelease(leds, ch, sel);
+                if (mayTry) EvStageRelease(leds, ch, sel);
                 return;
             }
             if (sel >= 1 && sel <= 4 && sel != _evStageHome)
@@ -1092,8 +1303,112 @@ namespace TrueforceForAll.Plugin
             }
             // Driving has stopped. Only while the lights are ours to write: a
             // restore is three exchanges on the pipe a game's own force shares.
-            if (closing || (!live && sinceTickMs >= EvStageIdleMs && PreviewSweepAllowed))
-                EvStageRelease(leds, ch, sel >= 1 && sel <= 4 ? sel : _evStageHome);
+            if (mayTry && (closing || (!live && sinceTickMs >= EvStageIdleMs && PreviewSweepAllowed)))
+            {
+                // Asked of the wheel: in the idle seconds before this the user
+                // may have picked another pattern on the base.
+                // A CUSTOM pattern picked there is kept too; only an answer of
+                // nothing at all falls back to the sweep the loan was made over.
+                if (!closing) sel = EvLiveSelection(ch);
+                EvStageRelease(leds, ch, sel >= 1 && sel <= 9 ? sel : _evStageHome);
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Other writers
+        // ---------------------------------------------------------------------
+
+        /// <summary>Another writer (BorrowSlot, RestoreSlot) is about to write
+        /// <paramref name="slot"/>. Until <see cref="EventLightsEndSlotWrite"/>
+        /// the worker stands still, so it cannot put an event picture into the
+        /// slot between that writer's steps: before it backs the slot up as the
+        /// user's own colors, or over what it has just written (audit,
+        /// 2026-12-06). A preview playing is stopped first.
+        ///
+        /// False, with nothing to end, on the engine's own thread (its own
+        /// borrow and give-back).</summary>
+        /// <param name="note">Settle what the engine believes about the slot
+        /// now (BorrowSlot, which may read the slot next). False leaves that to
+        /// <see cref="EventLightsNoteSlotWrite"/> just before the write
+        /// (RestoreSlot, which may yet decide not to write).</param>
+        /// <param name="homeSelection">The pattern the user has the wheel on, as
+        /// the pickers see it: over a sweep with an event up, the sweep, not
+        /// the lent slot. Taken before anything moves, for putting the wheel
+        /// back after a give-back.</param>
+        internal bool EventLightsBeginSlotWrite(int slot, bool note, bool aboutToRead,
+                                               out bool fitToRead, out int homeSelection)
+        {
+            fitToRead = true; homeSelection = 0;
+            if (_evSelfThread == Thread.CurrentThread.ManagedThreadId) return false;
+            EventLightsEndPreview(wait: false);
+            Interlocked.Increment(ref _evGateWaiters);
+            bool waiting = true;
+            try
+            {
+                lock (_evGate)
+                {
+                    Interlocked.Decrement(ref _evGateWaiters);
+                    waiting = false;
+                    homeSelection = EventHomeSelection(_rpmLeds?.Channel?.KnownSelection ?? 0);
+                    if (note) fitToRead = EvNoteSlotLocked(slot, aboutToRead);
+                    // Last, so a throw above leaves nothing begun that no one
+                    // would end. The worker cannot run before it: we hold the gate.
+                    _evHandOff.Begin(EvNowMs());
+                }
+            }
+            finally { if (waiting) Interlocked.Decrement(ref _evGateWaiters); }
+            return true;
+        }
+
+        /// <summary>The writer that began is done. Wakes the worker to look again.</summary>
+        internal void EventLightsEndSlotWrite()
+        {
+            _evHandOff.End();
+            _evSignal.Set();
+        }
+
+        /// <summary>For RestoreSlot, when it was not the engine's own: the
+        /// restore's write selected the slot, so put the wheel back on the
+        /// pattern it was on before (<paramref name="back"/>, taken by
+        /// <see cref="EventLightsBeginSlotWrite"/>). A slot lent for an event
+        /// over a sweep, given back by another path (the plugin switched Off,
+        /// car matching switched off), left the wheel on that CUSTOM slot, and
+        /// a wheel the user had dialed away from a borrowed slot was pulled
+        /// back onto it (audit, 2026-12-06). Nothing is sent when the write did
+        /// not move the wheel, or when the user was on that slot anyway.</summary>
+        internal void EventLightsSelectBackAfterRestore(int slot, int back)
+        {
+            var ch = _rpmLeds?.Channel;
+            if (ch == null || !ch.IsReady) return;
+            if (back < 1 || back > 9 || back == 5 + slot) return;
+            if (ch.KnownSelection != 5 + slot) return;
+            if (!ch.SelectPatternNow(back, quiet: true))
+                EvLog($"CUSTOM {slot + 1} was given back, but the wheel could not be put back on effect {back}.");
+        }
+
+        /// <summary>Stop a preview that is playing. It puts the slot's own
+        /// colors back and gives the strip up within about one frame.</summary>
+        /// <param name="wait">Return only once it has.</param>
+        internal void EventLightsEndPreview(bool wait)
+        {
+            if (Volatile.Read(ref _evPreviewBusy) == 0) return;
+            if (_evSelfThread == Thread.CurrentThread.ManagedThreadId) return;
+            Interlocked.Increment(ref _evPreviewGen);
+            if (wait) lock (_evGate) { }
+        }
+
+        /// <summary>Whether <paramref name="slot"/> may hold an event picture
+        /// right now rather than its own colors: an event or a preview has
+        /// written it, or it is lent to event colors (its own colors are then
+        /// in the slot backup). For a reader that would keep what it finds as
+        /// the slot's colors. Errs on yes when it cannot tell at once.</summary>
+        internal bool EventLightsSlotMayHoldEventPicture(int slot)
+        {
+            if (_evStageSlot == slot) return true;
+            if (Volatile.Read(ref _evPreviewBusy) > 0) return true;
+            if (!Monitor.TryEnter(_evGate, 50)) return true;
+            try { return _evOnWheel != null && !_evStageShowing && _evSlot == slot; }
+            finally { Monitor.Exit(_evGate); }
         }
 
         /// <summary>Something else is about to write, or has just written, this
@@ -1109,9 +1424,19 @@ namespace TrueforceForAll.Plugin
         /// event color and must not be read as anybody's original.</returns>
         internal bool EventLightsNoteSlotWrite(int slot, bool aboutToRead = false)
         {
-            if (_evWorker == null) return true;     // never engaged: one field read
             if (_evSelfThread == Thread.CurrentThread.ManagedThreadId) return true;   // our own borrow or restore
-            lock (_evGate)
+            // No shortcut for "never engaged" any more: a preview run before
+            // any driving leaves state here too (audit, 2026-12-06).
+            bool fit;
+            lock (_evGate) fit = EvNoteSlotLocked(slot, aboutToRead);
+            if (fit) _evSignal.Set();
+            return fit;
+        }
+
+        /// <summary>The body of <see cref="EventLightsNoteSlotWrite"/>. Caller
+        /// holds _evGate.</summary>
+        private bool EvNoteSlotLocked(int slot, bool aboutToRead)
+        {
             {
                 // Whatever we would have sent this slot again is out of date,
                 // and what the other writer puts there should be saved.
@@ -1141,7 +1466,6 @@ namespace TrueforceForAll.Plugin
                     EvJournalStage(-1, 0);
                 }
             }
-            _evSignal.Set();
             return true;
         }
 
@@ -1230,31 +1554,58 @@ namespace TrueforceForAll.Plugin
         /// behind. If one of the user's slots still holds one of the pictures
         /// that note lists, put its own colors back; anything else in the slot
         /// is somebody's deliberate change and is left alone. If a slot was
-        /// lent for a sweep, put the wheel back on that sweep.</summary>
+        /// lent for a sweep, put the wheel back on that sweep.
+        ///
+        /// When it cannot act yet (the plugin Off, the wheel not detected or
+        /// not reachable, a read or write that failed) the note is kept and
+        /// the worker tries again every 30 s. Until then no event color goes
+        /// on, the note is not overwritten by this session's own, and a clean
+        /// exit does not delete it. It used to be tried once at launch and then
+        /// lost (audit, 2026-12-06).</summary>
         private void EventLightsRecoverAfterCrash()
+        {
+            // Under the gate: the launch task and the worker's retry can both
+            // call this, and neither may run beside an event write.
+            bool settled;
+            lock (_evGate) settled = EvRecoverCore();
+            if (!settled && !_evRecoverLogged)
+            {
+                _evRecoverLogged = true;
+                EvLog("a note from a session that did not close cleanly is kept until the wheel can be checked; "
+                    + "event colors wait until then.");
+            }
+            _evRecoverPending = !settled;
+        }
+
+        /// <summary>True when nothing is left for later: the note was acted on,
+        /// there was none, or it belongs to another wheel.</summary>
+        private bool EvRecoverCore()
         {
             try
             {
                 string path = EvJournalPath;
-                if (!File.Exists(path)) return;
-                if (MasterMode == TrueforceMasterMode.Off) return;          // off means off; the note keeps
+                if (!File.Exists(path)) return true;
+                if (MasterMode == TrueforceMasterMode.Off) return false;          // off means off; the note keeps
                 var j = JsonConvert.DeserializeObject<EvJournal>(File.ReadAllText(path), SafeJson.Settings);
-                if (j == null) { File.Delete(path); return; }
-                if (!string.Equals(j.WheelId, SlotWheelId, StringComparison.OrdinalIgnoreCase)) return;
+                if (j == null) { File.Delete(path); return true; }
+                if (!string.Equals(j.WheelId, SlotWheelId, StringComparison.OrdinalIgnoreCase))
+                    // Not detected yet: try again once it is. Another wheel: its
+                    // note is left for when that wheel is back.
+                    return WheelStatusState == WheelStatusKind.Detected;
 
                 bool rewrite = j.EventHexes != null && !string.IsNullOrEmpty(j.RevHex)
                             && j.Slot >= 0 && j.Slot < WheelLedChannel.CustomSlotCount;
                 bool stage = j.StageSlot >= 0 && j.StageSlot < WheelLedChannel.CustomSlotCount
                           && j.StageHome >= 1 && j.StageHome <= 4;
-                if (!rewrite && !stage) { File.Delete(path); return; }
+                if (!rewrite && !stage) { File.Delete(path); return true; }
 
                 var ch = _rpmLeds?.Channel;
-                if (ch == null || !EnsureLedChannelOpen()) return;
+                if (ch == null || !EnsureLedChannelOpen()) return false;
 
                 if (rewrite)
                 {
                     WheelLedChannel.WheelLedSlot have;
-                    if (!ch.TryReadSlot(j.Slot, out have) || have?.Rgb == null) return;   // try again next launch
+                    if (!ch.TryReadSlot(j.Slot, out have) || have?.Rgb == null) return false;   // tried again later
 
                     string haveHex = LightSlotBackupStore.ToHex(have.Rgb);
                     if (!string.Equals(haveHex, j.RevHex, StringComparison.OrdinalIgnoreCase)
@@ -1266,7 +1617,7 @@ namespace TrueforceForAll.Plugin
                             Slot = (byte)j.Slot, DirectionWire = j.DirectionWire,
                             Rgb = LightSlotBackupStore.FromHex(j.RevHex),
                         }, 0);
-                        if (!ok) return;
+                        if (!ok) return false;
                         if (sel >= 1 && sel <= 9 && sel != 5 + j.Slot) ch.SelectPatternNow(sel);
                         EvLog($"CUSTOM {j.Slot + 1} was left holding an event color by a session "
                             + "that did not close cleanly; its own colors are back.");
@@ -1281,10 +1632,14 @@ namespace TrueforceForAll.Plugin
                         + "that did not close cleanly lent a slot to event colors.");
 
                 File.Delete(path);
+                return true;
             }
             catch (Exception ex)
             {
+                // A note that cannot be read is no use to anyone, so it does not
+                // hold event lighting up; it stays on disk for the log's sake.
                 EvLog("launch check failed: " + ex.Message);
+                return true;
             }
         }
 
@@ -1295,19 +1650,33 @@ namespace TrueforceForAll.Plugin
         {
             try
             {
-                _evWant = null;
-                _evStop = true;
-                _evSignal.Set();
-                var t = _evWorker;
-                if (t != null) { try { t.Join(500); } catch { } }
-                _evWorker = null;       // a plugin restart in the same process starts a fresh one
-                EventLightsApply(true);
-                bool clean;
-                lock (_evGate) clean = _evOnWheel == null && _evStageSlot < 0;
-                if (clean)
+                // Closed first, under the lock that starts the worker, so no
+                // late frame can start another one once this has looked.
+                Thread t;
+                lock (_evWorkerStartLock)
                 {
-                    try { if (File.Exists(EvJournalPath)) File.Delete(EvJournalPath); } catch { }
-                    _evJournal = null;
+                    _evClosed = true;
+                    _evStop = true;
+                    t = _evWorker;
+                }
+                // A preview holding the gate would make the Join below wait out
+                // its full time; stopped first, it lets go within a frame.
+                EventLightsEndPreview(wait: false);
+                _evWant = null;
+                _evSignal.Set();
+                if (t != null) { try { t.Join(500); } catch { } }
+                _evWorker = null;
+                EventLightsApply(true);
+                lock (_evGate)
+                {
+                    // Clean only with nothing of ours left on the wheel, no
+                    // write-back still owed (_evOnWheel is kept until it is
+                    // paid), and no earlier session's note waiting to be acted on.
+                    if (_evOnWheel == null && _evStageSlot < 0 && !_evRecoverPending)
+                    {
+                        try { if (File.Exists(EvJournalPath)) File.Delete(EvJournalPath); } catch { }
+                        _evJournal = null;
+                    }
                 }
                 EventLightsLogCounts(0, true);
             }
@@ -1427,7 +1796,6 @@ namespace TrueforceForAll.Plugin
         private EventPreviewRefusal EvPreview(params EvPreviewPart[] parts)
         {
             if (parts == null || parts.Length == 0 || parts[0]?.F1 == null) return EventPreviewRefusal.NoLook;
-            var first = parts[0].F1;
             if (MasterMode == TrueforceMasterMode.Off) return EventPreviewRefusal.Off;
             var leds = _rpmLeds;
             var ch = leds?.Channel;
@@ -1436,23 +1804,59 @@ namespace TrueforceForAll.Plugin
             if (!EnsureLedChannelOpen()) return EventPreviewRefusal.Unreachable;
             int sel0 = ch.KnownSelection;
             if (sel0 < 1 || sel0 > 9) return EventPreviewRefusal.NoSelection;
+            if (_evClosed) return EventPreviewRefusal.Off;
 
-            System.Threading.Tasks.Task.Run(() =>
+            // This preview replaces any still playing, and anything else that
+            // needs the wheel stops it (EventLightsEndPreview). It used to hold
+            // the gate for its whole run, so a pattern click meanwhile froze the
+            // SimHub window for up to ten seconds (audit, 2026-12-06).
+            int my = Interlocked.Increment(ref _evPreviewGen);
+            Interlocked.Increment(ref _evPreviewBusy);
+            Func<bool> go = () => Volatile.Read(ref _evPreviewGen) == my
+                               && Volatile.Read(ref _evGateWaiters) == 0
+                               && !_evClosed && MasterMode != TrueforceMasterMode.Off;
+            try
+            {
+                System.Threading.Tasks.Task.Run(() => { try { EvPreviewRun(leds, ch, parts, go); }
+                                                        finally { Interlocked.Decrement(ref _evPreviewBusy); } });
+            }
+            catch
+            {
+                Interlocked.Decrement(ref _evPreviewBusy);
+                throw;
+            }
+            return EventPreviewRefusal.None;
+        }
+
+        private void EvPreviewRun(RpmLedController leds, WheelLedChannel ch, EvPreviewPart[] parts, Func<bool> go)
+        {
+            var first = parts[0].F1;
             {
                 try
                 {
                     lock (_evGate)
                     {
-                        if (_evOnWheel != null || _evStageShowing) return;      // a real event is showing: leave it be
-                        int sel = ch.KnownSelection;
+                        // A real event is showing, a write-back is still owed, a
+                        // note from a crashed session is waiting, or another
+                        // writer is at work: leave the wheel be.
+                        if (!go() || _evOnWheel != null || _evStageShowing || _evRecoverPending
+                            || _evHandOff.WriterActive(EvNowMs())) return;
+                        // Asked of the wheel: the base's own menu may have moved it.
+                        int sel = EvLiveSelection(ch);
                         if (sel < 1 || sel > 9) return;
+                        // On the lent slot itself with no event up: it holds an
+                        // event picture, not the user's colors, and is about to
+                        // be given back.
+                        if (sel == 5 + _evStageSlot) return;
                         int steps = ch.StripLength;
                         bool sweep = sel <= 4;
                         byte dir;
-                        int slot;
+                        int slot = -1;
                         WheelLedChannel.WheelLedSlot rev = null;
-                        bool lentHere = false;
-                        bool strip = leds.TakeStripForBench(steps);
+                        bool lentHere = false, wrote = false;
+                        // A bench test or another preview owns the strip.
+                        if (!leds.TakeStripForBench(steps)) return;
+                        bool strip = true;
                         try
                         {
                             if (sweep)
@@ -1467,7 +1871,12 @@ namespace TrueforceForAll.Plugin
                                 {
                                     _evStageHome = sel;
                                     _evStageShowing = true;
-                                    if (!EvStageWrite(leds, ch, dir, first)) { _evStageShowing = false; return; }
+                                    if (!EvStageWrite(leds, ch, dir, first))
+                                    {
+                                        _evStageShowing = false;
+                                        EvSelectBack(leds, ch, sel, 5 + _evStageSlot);
+                                        return;
+                                    }
                                 }
                                 slot = _evStageSlot;
                             }
@@ -1483,7 +1892,7 @@ namespace TrueforceForAll.Plugin
                                 }
                             }
 
-                            for (int p = 0; p < parts.Length; p++)
+                            for (int p = 0; p < parts.Length && go(); p++)
                             {
                                 var f1 = parts[p].F1; var f2 = parts[p].F2; int blink = parts[p].Blink;
                                 // Long enough to see it repeat: at least eight
@@ -1497,18 +1906,21 @@ namespace TrueforceForAll.Plugin
                                 // Over a sweep the very first picture is already
                                 // in the lent slot: opening the loan wrote it.
                                 int shown = sweep && p == 0 ? 0 : -1; bool wasLit = true;
+                                bool stopped = false;
                                 while (sw.ElapsedMilliseconds < runMs)
                                 {
+                                    if (!go()) { stopped = true; break; }
                                     int f; bool lit;
                                     EventLookRules.FrameAt(f2 != null, blink, sw.ElapsedMilliseconds, out f, out lit);
                                     if (f != shown)
                                     {
                                         var frame = f == 1 ? f2 : f1;
+                                        wrote = true;
                                         bool ok = ch.TryWriteSlot(new WheelLedChannel.WheelLedSlot
                                         { Slot = (byte)slot, DirectionWire = dir, Rgb = frame.Wire },
                                             lit ? steps : 0, quiet: true);
                                         writes++; if (!ok) failed++;
-                                        if (sweep) _evStageBytes = frame.Wire;
+                                        if (sweep) _evStageBytes = ok ? frame.Wire : null;
                                         shown = f;
                                     }
                                     if (lit != wasLit) { ch.SetLevel(lit ? steps : 0); wasLit = lit; toggles++; }
@@ -1518,7 +1930,9 @@ namespace TrueforceForAll.Plugin
                                 // this line is the only record of what a preview did.
                                 EvLog($"preview{(parts.Length > 1 ? " " + (p + 1) + " of " + parts.Length : "")}: "
                                     + $"{(f2 != null ? "two pictures" : stateMs > 0 ? "one picture, flashing" : "one picture, steady")}, "
-                                    + $"{stateMs} ms a state, {runMs / 1000.0:0.0} s, over {(sweep ? "built-in sweep " + sel : "CUSTOM " + (slot + 1))}: "
+                                    + $"{stateMs} ms a state, {sw.ElapsedMilliseconds / 1000.0:0.0} s"
+                                    + $"{(stopped ? " (stopped early: something else needed the wheel)" : "")}, "
+                                    + $"over {(sweep ? "built-in sweep " + sel : "CUSTOM " + (slot + 1))}: "
                                     + $"{writes} picture changes written ({failed} failed), {toggles} on/off changes.");
                             }
                         }
@@ -1528,12 +1942,30 @@ namespace TrueforceForAll.Plugin
                             {
                                 if (_evStageShowing)
                                 {
-                                    ch.SelectPatternNow(sel, quiet: true);
+                                    // Sent even when believed there already: if every
+                                    // write failed, the belief never moved but the
+                                    // wheel may have.
+                                    if (!ch.SelectPatternNow(sel, quiet: true, evenIfKnown: true))
+                                        EvSelectBack(leds, ch, sel, 5 + _evStageSlot);
                                     _evStageShowing = false;
                                 }
                                 if (lentHere) EvStageRelease(leds, ch, sel);
                             }
-                            else if (rev != null) ch.TryWriteSlot(rev, 0, quiet: true);
+                            else if (rev != null && wrote && !ch.TryWriteSlot(rev, 0, quiet: true))
+                            {
+                                // The slot may still hold a picture of the preview.
+                                // The debt goes to the worker, which writes the
+                                // colors back on its spaced retries; until then
+                                // nothing reads the slot as its own, and the
+                                // restore note written above is kept at exit.
+                                // It used to be dropped here (audit, 2026-12-06).
+                                _evRev = rev; _evSlot = slot; _evWheelBytes = null; _evOnWheel = EvUnknown;
+                                _evBackFails = 1;
+                                _evBackRetryAtMs = EvNowMs() + EventPutBackRules.RetryMs(1, false);
+                                EvLog($"preview: CUSTOM {slot + 1} could not be given its own colors back; trying again.");
+                                EnsureEventWorker();
+                                _evSignal.Set();
+                            }
                             if (strip) leds.ReleaseStripFromBench();
                         }
                     }
@@ -1542,8 +1974,7 @@ namespace TrueforceForAll.Plugin
                 {
                     EvLog("preview failed: " + ex.Message);
                 }
-            });
-            return EventPreviewRefusal.None;
+            }
         }
 
         /// <summary>DEV (EVHOLD): turn the hold-off off or back on for this
