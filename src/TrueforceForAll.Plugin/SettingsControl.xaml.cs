@@ -1113,10 +1113,26 @@ namespace TrueforceForAll.Plugin
                         // The truck games: SimHub's SCS reader marks ABS, pit
                         // limiter and DRS NotAvailable, so all three are dead
                         // there too (the dash's DashFxSupported mirrors this).
-                        ShowEffect(AbsExpander,          !springGame && !fzGame && !scsGame);
+                        //
+                        // An arcade cabinet's game has no ABS, DRS or pit
+                        // limiter at all, and a car preset saved under one is
+                        // judged by its own game while it is being edited.
+                        // Collapsed, not disabled: the settings are
+                        // preset-scoped and still apply in the games that do
+                        // have these systems.
+                        //
+                        // THE ONLY WRITER of these three sections' Visibility.
+                        // The arcade rule used to be a second write further
+                        // down this method, and being later it won: it put all
+                        // three back on screen in Forza, Farming Simulator and
+                        // the truck games from 0.4.0 on, where they do nothing.
+                        // A new reason to hide one is a new term here.
+                        bool assistsExist = !springGame && !fzGame && !scsGame
+                            && !_plugin.HideAssistEffectsForActiveGame;
+                        ShowEffect(AbsExpander,          assistsExist);
                         // Horizon has no pits and no DRS either (owner call).
-                        ShowEffect(PitLimiterExpander,   !springGame && !fzGame && !scsGame);
-                        ShowEffect(DrsExpander,          !springGame && !fzGame && !scsGame);
+                        ShowEffect(PitLimiterExpander,   assistsExist);
+                        ShowEffect(DrsExpander,          assistsExist);
                         // Collision (100 Hz speed-delta surge) and Axle slip
                         // (per-axle rollups) are driven in FS and stay
                         // visible. Traction loss hides there: Axle slip is
@@ -1851,15 +1867,8 @@ namespace TrueforceForAll.Plugin
                 AbsOverrideBadge.Visibility      = (_plugin.IsAbsOverridden      && carDetected) ? Visibility.Visible : Visibility.Collapsed;
                 if (AbsUnsupportedBadge != null)
                     AbsUnsupportedBadge.Visibility = _plugin.ShowAbsUnsupportedBadge ? Visibility.Visible : Visibility.Collapsed;
-                // ABS, DRS and a pit limiter do not exist in an arcade cabinet's game at all, so
-                // their sections go away entirely rather than sitting there badged as unsupported.
-                // Collapsed, not disabled: the settings are preset-scoped and still apply in the
-                // games that do have these systems.
-                Visibility assists = _plugin.HideAssistEffectsForActiveGame
-                    ? Visibility.Collapsed : Visibility.Visible;
-                if (AbsExpander != null) AbsExpander.Visibility = assists;
-                if (DrsExpander != null) DrsExpander.Visibility = assists;
-                if (PitLimiterExpander != null) PitLimiterExpander.Visibility = assists;
+                // Whether the ABS, DRS and Pit limiter sections show at all is decided once, in
+                // the per-game effect availability block above. Do not set their Visibility here.
                 RefreshStationarySpringBadge();
                 if (PitLimiterOverrideBadge != null)
                     PitLimiterOverrideBadge.Visibility = (_plugin.IsPitLimiterOverridden && carDetected) ? Visibility.Visible : Visibility.Collapsed;
