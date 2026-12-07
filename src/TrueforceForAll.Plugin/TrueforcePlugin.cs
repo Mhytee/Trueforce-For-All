@@ -5450,7 +5450,7 @@ namespace TrueforceForAll.Plugin
                         SimHub.Logging.Current.Info(
                             "[TF4ALL] Startup re-attach: cycling the device once to clear "
                             + "the G923 stale-state audio wedge (expected, not an error).");
-                        d.DebugForceStreamFault();
+                        d.DebugForceStreamFault(TrueforceDevice.StartupReattachSite);
                     }
                     catch { }
                 });
@@ -39196,16 +39196,22 @@ namespace TrueforceForAll.Plugin
             string site = d.LastStreamFaultSite;
             if (fault == null)
             {
-                // No exception means nothing actually failed: the only way to
-                // raise the flag without one is the FAULT test code. This
+                // No exception means nothing actually failed: the only ways to
+                // raise the flag without one are the FAULT test code and the
+                // startup re-attach, and `site` names which. This
                 // deliberately reads as a simulation, because a support log
                 // that shows a real-sounding hardware failure nobody had is
-                // worse than no line at all.
-                SimHub.Logging.Current.Warn(
-                    "[TF4ALL] Simulated stream fault raised by "
+                // worse than no line at all. The startup re-attach runs on every
+                // start, so it logs at Info: a warning on every launch would
+                // teach people to ignore warnings.
+                string line = "[TF4ALL] Simulated stream fault raised by "
                     + (site ?? "the FAULT test code")
                     + ". Nothing failed: the wheel is fine and the recovery path is "
-                    + "being exercised on purpose.");
+                    + "being exercised on purpose.";
+                if (site == TrueforceDevice.StartupReattachSite)
+                    SimHub.Logging.Current.Info(line);
+                else
+                    SimHub.Logging.Current.Warn(line);
                 return;
             }
             // Collapse a repeating identical fault. The signature is the site

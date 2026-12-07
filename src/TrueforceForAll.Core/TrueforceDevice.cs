@@ -561,14 +561,20 @@ namespace TrueforceForAll.Core
         /// recovery watchdog re-attaches, without physically unplugging.
         /// Sets the same flags the real write-failure path sets, so the
         /// StreamLoop tears down and StreamFaulted reports true.</summary>
-        public void DebugForceStreamFault()
+        /// <summary>The site name the plugin's startup re-attach passes, so
+        /// its fault can be told apart from the FAULT access code.</summary>
+        public const string StartupReattachSite = "the startup re-attach";
+
+        public void DebugForceStreamFault(string site = null)
         {
-            // Name the hook and leave the exception null. The plugin keys its
+            // Name the caller and leave the exception null. The plugin keys its
             // log line off that null: with no exception there was no failure,
             // so it reports a simulated fault instead of claiming the wheel
             // stopped accepting packets. A support log must never be able to
-            // show a real-sounding hardware failure that nobody had.
-            CaptureStreamFault("the FAULT test hook", null);
+            // show a real-sounding hardware failure that nobody had. The
+            // startup re-attach passes its own name, so its fault is not
+            // mistaken for someone running the FAULT access code.
+            CaptureStreamFault(site ?? "the FAULT test hook", null);
             _streamFaulted = true;
             _shuttingDown  = true;
         }
