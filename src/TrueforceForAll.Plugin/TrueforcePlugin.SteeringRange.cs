@@ -38,9 +38,11 @@
 //   * "The game" is the profile SimHub is set to, running or not (owner,
 //     2026-12-06). Its rotation is set when the profile is selected or
 //     SimHub starts on it, and again when the game's process starts. "The
-//     car" is the one last driven, held through pauses and menus. Neither
-//     is ever a car preset being edited or a car picked in the car picker:
-//     editing a preset must not move the wheel.
+//     car" is the one last driven, held through pauses and menus, and a car
+//     counts as driven only once the game names it live: never a car preset
+//     being edited, a car picked in the car picker, or an id a source goes
+//     on holding after the game stopped (Forza's last ordinal, the Farming
+//     Simulator pipe). Editing a preset must not move the wheel.
 //   * A remembered rotation stays asked for until a write lands. A write
 //     that fails is retried every few seconds and the panel says so.
 //   * Narrowing waits until the rim is inside the new range by a small
@@ -107,7 +109,9 @@ namespace TrueforceForAll.Plugin
         private volatile bool _rangeClosing;           // End() is closing the channels: open nothing
         private int _rangeReadFails;                   // reads in a row that got no answer
         private long _rangeReadbackHoldTicks;          // the panel's read-back stands down until then
-        private volatile string _carPickedForEditing;  // a car pinned by the car picker, not driven
+        private volatile string _carNamedLiveId;       // the car the game last named live (DataUpdate), never a pick or a held id
+        private volatile bool _rangeChannelLost;       // a channel that had answered went silent: ask for the rotation again
+        private bool _rangeReadAnswered;               // a read answered on the open channel (worker, under the busy flag)
         private volatile bool _rangeEditHold;          // a car preset edit is starting or ending
         private volatile bool _rangeWheelLost;         // a wheel whose stream faulted is back: start over
         private volatile bool _rangeFaultSeen;         // the stream faulted; the wheel is not back yet
@@ -343,8 +347,19 @@ namespace TrueforceForAll.Plugin
         private int ReadRangeOnWorker(WheelLedChannel ch, bool drain = false)
         {
             int deg = ch.TryReadRotationRange(drain);
-            if (deg > 0) { _rangeReadFails = 0; return deg; }
-            if (++_rangeReadFails >= 2) DropRangeChannels();
+            if (deg > 0) { _rangeReadFails = 0; _rangeReadAnswered = true; return deg; }
+            if (++_rangeReadFails >= 2)
+            {
+                // A channel that had answered went silent: the wheel dropped
+                // off. A power cycle keeps its identity, and in LIGHTSYNC only
+                // mode there is no stream to fault, so nothing else notices;
+                // it comes back at its own range, and the tick asks for the
+                // remembered rotation again. Not for a channel that never
+                // answered: that wheel cannot be read, and asking again would
+                // write each time the 20 s follow read gave up.
+                if (_rangeReadAnswered) _rangeChannelLost = true;
+                DropRangeChannels();
+            }
             return deg;
         }
 
@@ -354,6 +369,7 @@ namespace TrueforceForAll.Plugin
         private void DropRangeChannels()
         {
             _rangeReadFails = 0;
+            _rangeReadAnswered = false;
             var ch = _rangeHidpp; _rangeHidpp = null;
             try { ch?.Dispose(); } catch { }
             var f8 = _rangeF8; _rangeF8 = null;
@@ -653,6 +669,7 @@ namespace TrueforceForAll.Plugin
                 {
                     _rangeGame = _activeGame;
                     _rangeCarId = null;      // the last game's car is not this game's
+                    _carNamedLiveId = null;
                     RaiseRangeReassert();    // a new session: whoever touched the wheel since, ours wins
                     // A set made for the last game, still waiting for the rim,
                     // is not a set for this one.
@@ -669,6 +686,7 @@ namespace TrueforceForAll.Plugin
                 {
                     _rangeGame = null;
                     _rangeCarId = null;
+                    _carNamedLiveId = null;
                     _rangeGameGoneSinceTicks = 0;
                 }
             }
@@ -688,11 +706,11 @@ namespace TrueforceForAll.Plugin
                 else if (now - _rangeNotRunningSinceTicks > RangeGameGraceTicks)
                 {
                     // The car driven in the last run is not being driven now;
-                    // the game's own rotation applies until it names one. Forza
-                    // keeps the last car as the active one after it closes, so
-                    // that id is marked as not driven until Forza names it.
+                    // the game's own rotation applies until it names one live
+                    // again (Forza and the Farming Simulator pipe go on holding
+                    // the last run's car, and Forza keeps it as the active one).
                     _rangeCarId = null;
-                    _carPickedForEditing = _activeCarId;
+                    _carNamedLiveId = null;
                     RaiseRangeReassert();
                 }
                 _rangeGameRunning = running;
@@ -705,15 +723,19 @@ namespace TrueforceForAll.Plugin
             // remembered rotation is set again each time it is driven.
             if (!editing)
             {
-                // A pick lasts until the game names a car itself (DataUpdate's
-                // car tracking clears it there); until then it is not driven.
+                // Driven means the game named it live (DataUpdate's car
+                // tracking keeps _carNamedLiveId). The active car alone is not
+                // enough: the car picker pins it, and a source that goes on
+                // holding the last run's car re-pins it over a pick (marking
+                // the picked car instead let a held car through once a second
+                // pick moved the mark off it).
                 // A new car counts on its second tick in a row: a pick set from
                 // the UI thread and a car the game names again a frame later
                 // can cross for one tick, and one tick must not move the wheel.
                 string car = _activeCarId;
                 if (!string.IsNullOrEmpty(car) && !IsSimHubPlaceholderCarId(car)
                     && !string.Equals(car, _rangeCarId, StringComparison.Ordinal)
-                    && !string.Equals(car, _carPickedForEditing, StringComparison.Ordinal))
+                    && string.Equals(car, _carNamedLiveId, StringComparison.Ordinal))
                 {
                     if (string.Equals(car, _rangeCarCandidate, StringComparison.Ordinal))
                     {
@@ -725,6 +747,14 @@ namespace TrueforceForAll.Plugin
                 }
                 else _rangeCarCandidate = null;
             }
+
+            // A channel that had answered went silent and was dropped
+            // (ReadRangeOnWorker). If the wheel comes back, it is at its own
+            // range: asked again here, the rotation is written once the wheel
+            // answers (the worker reads first and sends nothing when the wheel
+            // is already there). While it is away, the tries fail and back off
+            // like any failed write, and the panel says so.
+            if (_rangeChannelLost) { _rangeChannelLost = false; RaiseRangeReassert(); }
 
             // The remembered rotation (0 = leave the wheel as it is; nothing is
             // ever put back), and the panel's one-time set. A game starting
@@ -845,7 +875,8 @@ namespace TrueforceForAll.Plugin
         /// <summary>Where the rim is, in degrees from center, for the narrowing
         /// check (WheelRotationRange.CanNarrowWithRimAt): the wheel's own axis,
         /// which spans the range it has NOW, else the game's steering, but
-        /// only while that is MOVING. A game's steering that is merely fresh
+        /// only while that is MOVING and the game is being driven (a replay's
+        /// or a cutscene's car steers by itself). A game's steering that is merely fresh
         /// can be a number the game is holding: Forza sends 0 through a pause
         /// and the countdown, and a title that lost the wheel keeps its last
         /// value, and a narrowing judged from that would land with the rim
@@ -856,10 +887,23 @@ namespace TrueforceForAll.Plugin
             float steer;
             var sr = _steeringReader ?? _rangeRimReader;
             if (sr != null && sr.IsRunning && sr.LastUpdateTicks != 0) steer = sr.SteerNorm;
-            else if (now - System.Threading.Interlocked.Read(ref _lastSteerTicks) <= SteerMaxAgeTicks
-                     && now - System.Threading.Interlocked.Read(ref _lastSteerMovedTicks) <= SteerMaxAgeTicks)
-                steer = _lastSteerNorm;
-            else return float.NaN;
+            else
+            {
+                // The value first, then its stamps: the writer zeroes the
+                // moved stamp before it stores a jump, so a jump that lands
+                // between the reads is refused, not trusted.
+                float game = _lastSteerNorm;
+                // Paused, in a menu or a replay: a value that moves there is
+                // not the rim (the stationary spring refuses it the same way).
+                var src = _telemetrySource;
+                bool notDriving = _gameNotDrivingState
+                    || (src != null && src.HasAuthoritativeSessionState && !src.IsSessionActive);
+                if (!notDriving
+                    && now - System.Threading.Interlocked.Read(ref _lastSteerTicks) <= SteerMaxAgeTicks
+                    && now - System.Threading.Interlocked.Read(ref _lastSteerMovedTicks) <= SteerMaxAgeTicks)
+                    steer = game;
+                else return float.NaN;
+            }
             return steer * currentDeg * 0.5f;
         }
 
@@ -1149,6 +1193,8 @@ namespace TrueforceForAll.Plugin
             // (up to half a minute) must not hold back the wheel that is here.
             System.Threading.Interlocked.Exchange(ref _rangeNextTryTicks, 0);
             _rangeReadFails = 0;
+            _rangeReadAnswered = false;
+            _rangeChannelLost = false;   // starting over asks again anyway
             // What follows is carried over from an earlier session: good for
             // the panel and the stop's ramp, not for deciding what is safe.
             _rangeOnWheelThisSession = false;

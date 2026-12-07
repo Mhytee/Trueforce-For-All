@@ -8525,7 +8525,8 @@ namespace TrueforceForAll.Plugin
             // False when the id below comes from a source that goes on holding
             // the last run's car after the game stops sending (Forza's UDP
             // ordinal, the Farming Simulator pipe): that is not the game
-            // naming a car now, which is what ends a car-picker pick.
+            // naming a car now, which is what makes a car the driven one for
+            // the steering rotation.
             bool carNamedNow = true;
             // RaceRoom (R3E) exposes a friendly car name in telemetry; capture
             // it so CarFacts (header, Rename prefill) shows e.g. "Honda Accord
@@ -8639,10 +8640,10 @@ namespace TrueforceForAll.Plugin
             {
                 carId = "Car_" + carId.Substring("Forza_".Length);
             }
-            // The game named a car itself: a car picked in the car picker is
-            // no longer only a pick (the steering rotation takes a picked car
-            // for driven once the game names it, never before).
-            if (carNamedNow && !string.IsNullOrEmpty(carId)) _carPickedForEditing = null;
+            // The game named this car itself, live: the steering rotation
+            // takes a car for driven only then, never a pick in the car
+            // picker or an id a source goes on holding.
+            if (carNamedNow && !string.IsNullOrEmpty(carId)) _carNamedLiveId = carId;
             // Forza un-sets the active car whenever the game loses focus
             // (alt-tab, screensaver, etc.), then re-sets it the moment focus
             // returns. Treating those transient nulls as a real "car gone"
@@ -24905,7 +24906,6 @@ namespace TrueforceForAll.Plugin
         public bool SelectCarForEditing(string carId, string presetName)
         {
             if (string.IsNullOrEmpty(carId) || string.IsNullOrEmpty(presetName)) return false;
-            _carPickedForEditing = carId;                    // picked, not driven: the steering rotation stays the driven car's
             _activeCarId = carId;                            // pin as active
             return SwitchActiveCarPreset(carId, presetName); // carId == _activeCarId now -> reloads + applies
         }
@@ -24922,7 +24922,6 @@ namespace TrueforceForAll.Plugin
         public bool ClearActiveCarPreset(string carId)
         {
             if (string.IsNullOrEmpty(carId) || Settings == null) return false;
-            _carPickedForEditing = carId;
             _activeCarId = carId;   // pin so the apply targets this car
             ClearCarPresetBindingCore(carId);
             // Re-derive the full in-memory effective view. Fine HERE because
@@ -33542,11 +33541,6 @@ namespace TrueforceForAll.Plugin
             _offlineEditCarPresetName = null;
             if (_preEditCarSnapshot != null) ApplyGamePreset(_preEditCarSnapshot);
             _activePresetName = _preEditCarActivePresetName;
-            // The car put back may itself have been only a pick in the car
-            // picker (the edit's own pick replaced that mark): mark it again,
-            // so the steering rotation does not take it for driven. The game
-            // naming a car clears the mark as usual.
-            _carPickedForEditing = _preEditCarActiveId;
             _activeCarId      = _preEditCarActiveId;
             _activeGame       = _preEditCarActiveGame;
             _preEditCarSnapshot         = null;
