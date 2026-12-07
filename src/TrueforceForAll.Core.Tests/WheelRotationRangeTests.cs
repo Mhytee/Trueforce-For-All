@@ -146,6 +146,29 @@ namespace TrueforceForAll.Core.Tests
         {
             Assert.Equal(expected, WheelRotationRange.CanNarrowWithRimAt(rimDeg, targetDeg));
         }
+
+        [Theory]
+        [InlineData(0,   0,   900, 900)]   // nothing known on this connection: assume full travel
+        [InlineData(360, 0,   900, 360)]   // G HUB's write, seen on the bus
+        [InlineData(0,   540, 900, 540)]   // what the plugin set this session
+        [InlineData(360, 540, 900, 540)]   // two answers: the wider one is the safe one
+        [InlineData(1080, 0,  900, 900)]   // never past the wheel's travel
+        public void TheNarrowingCheckAssumesTheWidestRangeItCannotRuleOut(int seen, int set, int max, int expected)
+        {
+            Assert.Equal(expected, WheelRotationRange.NarrowingBaseDeg(seen, set, max));
+        }
+
+        [Fact]
+        public void ARangeLeftFromAnEarlierSessionIsNotTakenForNoChange()
+        {
+            // Yesterday the plugin set 540; the wheel has been widened to 900
+            // since, and the rim sits at 400. With yesterday's number as the
+            // base, writing 540 looks like no change and goes out. Against
+            // the full travel it is a narrowing, and the rim is outside it.
+            int baseDeg = WheelRotationRange.NarrowingBaseDeg(0, 0, 900);
+            Assert.True(540 < baseDeg);
+            Assert.False(WheelRotationRange.CanNarrowWithRimAt(400f, 540));
+        }
     }
 
     // The stop drawn at the edge of a range we set on a G923. The axis reads 1
@@ -230,6 +253,54 @@ namespace TrueforceForAll.Core.Tests
             Assert.InRange(half, 0.45f, 0.55f);
             SteeringRangeStop.Compute(1f - share - 0.01f, 0f, 0f, 1f, out var inside, out _);
             Assert.Equal(0f, inside);
+        }
+    }
+
+    // The stop is laid over the finished packet in the device, after the user's
+    // FFB strength and the filters, so a wall is a wall at any strength.
+    public class RotationStopBlendTests
+    {
+        [Fact]
+        public void NoStopLeavesTheForceAlone()
+        {
+            Assert.Equal(12345, TrueforceDevice.BlendRotationStop(12345, 0f, 1f, true));
+            Assert.Equal(-12345, TrueforceDevice.BlendRotationStop(-12345, -0.5f, 1f, false));
+            Assert.Equal(777, TrueforceDevice.BlendRotationStop(777, float.NaN, 1f, true));
+            Assert.Equal(777, TrueforceDevice.BlendRotationStop(777, 1f, float.NaN, true));
+        }
+
+        [Fact]
+        public void AFullStopIsFullScaleWhateverTheGameForceWas()
+        {
+            // 3000 is a game force already trimmed to a low FFB strength: the
+            // wall does not inherit the trim.
+            Assert.Equal(32767, TrueforceDevice.BlendRotationStop(3000, 1f, 1f, false));
+            Assert.Equal(-32767, TrueforceDevice.BlendRotationStop(-20000, 1f, -1f, false));
+            Assert.Equal(32767, TrueforceDevice.BlendRotationStop(0, 5f, 1f, false));   // amount is capped at 1
+        }
+
+        [Fact]
+        public void TheSignCorrectionAppliesToTheWallAsItDidToTheForce()
+        {
+            // The provider's target is in its own sign space; where the device
+            // inverts the force, it inverts the wall with it.
+            Assert.Equal(-32767, TrueforceDevice.BlendRotationStop(0, 1f, 1f, true));
+            Assert.Equal(32767, TrueforceDevice.BlendRotationStop(0, 1f, -1f, true));
+        }
+
+        [Fact]
+        public void PartWayIsAStraightBlendWithNoStepWhereItBegins()
+        {
+            Assert.InRange(TrueforceDevice.BlendRotationStop(10000, 0.5f, 1f, false), 21382, 21384);
+            // The first sliver of the band barely moves the force.
+            Assert.InRange(TrueforceDevice.BlendRotationStop(10000, 0.001f, 1f, false), 10000, 10030);
+        }
+
+        [Fact]
+        public void TheTargetIsHeldToFullScale()
+        {
+            Assert.Equal(32767, TrueforceDevice.BlendRotationStop(0, 1f, 3f, false));
+            Assert.Equal(-32767, TrueforceDevice.BlendRotationStop(0, 1f, -3f, false));
         }
     }
 }

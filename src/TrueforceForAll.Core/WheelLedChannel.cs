@@ -355,8 +355,11 @@ namespace TrueforceForAll.Core
             return true;
         }
 
-        /// <summary>Read the wheel's rotation range in degrees, or -1.</summary>
-        public int TryReadRotationRange()
+        /// <summary>Read the wheel's rotation range in degrees, or -1. drain:
+        /// throw away whatever replies are queued first, so the answer is to
+        /// THIS question. For the read a write is decided on; the repeating
+        /// reads leave it off (see below).</summary>
+        public int TryReadRotationRange(bool drain = false)
         {
             lock (_io)
             {
@@ -368,8 +371,12 @@ namespace TrueforceForAll.Core
                 // logs as an error with a stack trace, and this read repeats
                 // while sync runs. TryMatchReply steps over whatever queued up
                 // since, and a late reply to an earlier read still carries a
-                // range the wheel really had, which the next read corrects.
-                if (!TryQueryOn(idx, fn, 0x00, resp, drain: false)) return -1;
+                // range the wheel really had. It is not corrected by the next
+                // read, though: that one takes the reply this one left queued,
+                // so every later read runs one behind until something drains.
+                // Good enough for a number on a panel; a read that decides
+                // whether a write is safe passes drain.
+                if (!TryQueryOn(idx, fn, 0x00, resp, drain)) return -1;
                 int deg = WheelRotationRange.ParseDegrees(resp, _lastReplyLength);
                 if (deg > 0) _knownRangeDeg = deg;
                 return deg;

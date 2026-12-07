@@ -5,8 +5,8 @@
 // is shown, with a one-click Remember button; it is never saved on its own. On
 // a G923 a help line says the plugin draws the stop at the edge. The plugin
 // side is TrueforcePlugin.SteeringRange.cs; every write to the wheel happens
-// there, debounced and only with the rim centered, so a slider drag here
-// writes nothing to the hardware until it settles.
+// there, debounced, and a narrower rotation only once the rim is inside it,
+// so a slider drag here writes nothing to the hardware until it settles.
 
 using System;
 using System.Windows;
@@ -65,22 +65,25 @@ namespace TrueforceForAll.Plugin
                 }
                 if (SteeringRangeCarCheck != null)
                 {
-                    SteeringRangeCarCheck.IsChecked = carDeg > 0;
+                    // Ticked is the car having an entry, which holds no number
+                    // until there is a rotation to keep.
+                    SteeringRangeCarCheck.IsChecked = hasCar && _plugin.SteeringRangeRemembersCar;
                     SteeringRangeCarCheck.IsEnabled = hasCar;
                     SteeringRangeCarCheck.ToolTip = hasCar ? Loc.T("SteeringRange_RememberCar_Tip")
                                                            : Loc.T("SteeringRange_RememberCar_NoCar_Tip");
                 }
                 if (SteeringRangeStopPanel != null)
-                    SteeringRangeStopPanel.Visibility = _plugin.SteeringRangeDrawsStop
+                    SteeringRangeStopPanel.Visibility =
+                        _plugin.SteeringRangeDrawsStop && _plugin.Settings?.SteeringRangeStopOff != true
                         ? Visibility.Visible : Visibility.Collapsed;
                 BuildSteeringRangePresets(min, max);
                 SyncSteeringRangePresets();
                 if (SteeringRangeHeaderValue != null)
                 {
-                    // What the wheel is at, when anything has said; else what is
-                    // remembered here.
+                    // What the wheel is at, when anything has said. Never what
+                    // is remembered here: until the write lands (or when it
+                    // cannot) that is a number the wheel is not at.
                     int headerDeg = _plugin.SteeringRangeKnownDeg;
-                    if (headerDeg <= 0) headerDeg = remembered;
                     if (headerDeg > max) headerDeg = max;
                     SteeringRangeHeaderValue.Text = headerDeg > 0 ? headerDeg + DegSign : "";
                 }
@@ -124,7 +127,10 @@ namespace TrueforceForAll.Plugin
                         Margin = new Thickness(0, 0, 6, 4),
                     };
                     if (style != null) b.Style = style;
-                    b.Checked += SteeringRangePreset_Checked;
+                    // Click, not Checked: the pick already showing must still
+                    // work, to send a remembered rotation again after the wheel
+                    // was changed somewhere else.
+                    b.Click += SteeringRangePreset_Click;
                     host.Children.Add(b);
                 }
             }
@@ -147,11 +153,28 @@ namespace TrueforceForAll.Plugin
             finally { _suppressEvents = prev; }
         }
 
-        private void SteeringRangePreset_Checked(object sender, RoutedEventArgs e)
+        private void SteeringRangePreset_Click(object sender, RoutedEventArgs e)
         {
             if (_suppressEvents || SteeringRangeSlider == null) return;
             if (sender is RadioButton b && b.Tag is int d)
-                SteeringRangeSlider.Value = d;   // ValueChanged saves it, the same as dragging
+            {
+                if ((int)Math.Round(SteeringRangeSlider.Value) != d)
+                {
+                    SteeringRangeSlider.Value = d;   // ValueChanged saves it, the same as dragging
+                    return;
+                }
+                // Already showing it: set the wheel again. What is kept here
+                // is left alone when there is something: the slider shows it
+                // as THIS wheel takes it (a 1080 kept on a G PRO reads 900 on
+                // a G923), and saving that back would shrink a number that
+                // travels. With nothing kept yet, this is the first set.
+                int kept = _plugin == null ? 0
+                    : SteeringRangeCarCheck?.IsChecked == true ? _plugin.GetSteeringRangeForActiveCar()
+                    : SteeringRangeGameCheck?.IsChecked == true ? _plugin.GetSteeringRangeForGame(_plugin.SteeringRangeGame)
+                    : 0;
+                if (kept > 0) { _plugin.SetSteeringRangeNow(d); UpdateSteeringRangeStatus(); }
+                else SteeringRange_ValueChanged(SteeringRangeSlider, null);
+            }
         }
 
         // ---- Live gauge ----------------------------------------------------------
@@ -249,13 +272,14 @@ namespace TrueforceForAll.Plugin
         // wheel or in G HUB moves the slider and the header like a game change
         // does.
         private string SteeringRangeUiKey() =>
-            (_plugin?.SteeringRangeGame ?? "") + "|" + (_plugin?.ActiveCarId ?? "") + "|"
+            (_plugin?.SteeringRangeGame ?? "") + "|" + (_plugin?.SteeringRangeCarId ?? "") + "|"
             + (_plugin?.SteeringRangeMaxDeg ?? 0) + "|" + (_plugin?.SteeringRangeKnownDeg ?? 0);
 
         /// <summary>While the section is on screen (its header shows what the
         /// wheel is at, even collapsed): follow a game or car change, and ask a
         /// HID++ wheel what range it is at (the plugin rate-limits that to
-        /// every 3 s, a read on a worker). Nothing at all off screen.</summary>
+        /// every 3 s, a read on a worker). Nothing at all off screen, and no
+        /// read while the window is minimized.</summary>
         private void SteeringRangeStatusTick()
         {
             if (_plugin == null || SteeringRangeExpander == null) return;
@@ -271,7 +295,11 @@ namespace TrueforceForAll.Plugin
             // button a write that lands; both only touch the controls when
             // their text changes.
             UpdateSteeringRangeStatus();
-            _plugin.RequestSteeringRangeReadback();
+            // Minimized, the section still counts as visible, and nobody is
+            // looking at the number a read would refresh.
+            var win = Window.GetWindow(this);
+            if (win == null || win.WindowState != WindowState.Minimized)
+                _plugin.RequestSteeringRangeReadback();
         }
 
         /// <summary>The line under the section, and the Remember button: it
@@ -285,10 +313,21 @@ namespace TrueforceForAll.Plugin
             int known = _plugin.SteeringRangeKnownDeg;
             int offer = _plugin.SteeringRangeOfferDeg;
             int waiting = _plugin.SteeringRangeWaitingForRimDeg;
+            // What the plugin is trying to put on the wheel: the remembered
+            // rotation, else a one-time set still on its way.
+            int aim = remembered > 0 ? remembered : _plugin.SteeringRangeAskDeg;
             string text;
             if (waiting > 0)
-                text = Loc.F("SteeringRange_Status_Waiting_Fmt", waiting);
-            else if (remembered > 0 && offer > 0)
+                text = _plugin.SteeringRangeWaitingBlind
+                    ? Loc.F("SteeringRange_Status_WaitingBlind_Fmt", waiting)
+                    : Loc.F("SteeringRange_Status_Waiting_Fmt", waiting);
+            else if (aim > 0 && _plugin.SteeringRangeWriteFailing)
+                text = Loc.F("SteeringRange_Status_Failed_Fmt", aim);
+            // "Set" only once it is: while the write is on its way the line
+            // is about to be true, but a wheel known to be somewhere else
+            // (its own menu, an onboard profile that kept its own rotation) is
+            // said to be there.
+            else if (remembered > 0 && known > 0 && known != remembered && !_plugin.SteeringRangeWritePending)
                 text = Loc.F("SteeringRange_Status_Outside_Fmt", known, remembered);
             else if (remembered > 0)
                 text = Loc.F("SteeringRange_Status_Set_Fmt", remembered);
@@ -340,29 +379,44 @@ namespace TrueforceForAll.Plugin
             catch { }
         }
 
-        /// <summary>Remember for this game (ticked by default): ticking saves
-        /// the slider's rotation as the game's; unticking forgets it and makes
-        /// the slider's sets there one-time, and the wheel stays as it is
-        /// (nothing is put back). A car's own rotation is separate and stays.</summary>
+        /// <summary>Remember for this game (ticked by default): ticking keeps
+        /// the angle the wheel is at as the game's; unticking forgets it and
+        /// makes the slider's sets there one-time, and the wheel stays as it is
+        /// (nothing is put back). A car's own rotation is separate and stays.
+        /// Ticking never keeps a number nobody chose: not the slider's resting
+        /// place when the wheel's angle is unknown (its full travel, which
+        /// would then be written to the wheel), and not the car's rotation
+        /// while the slider is showing that.</summary>
         private void SteeringRangeGame_Changed(object sender, RoutedEventArgs e)
         {
             if (_suppressEvents || _plugin == null || SteeringRangeGameCheck == null) return;
             string game = _plugin.SteeringRangeGame;
             if (string.IsNullOrEmpty(game)) return;
             bool on = SteeringRangeGameCheck.IsChecked == true;
-            int deg = on && SteeringRangeSlider != null ? (int)Math.Round(SteeringRangeSlider.Value) : 0;
+            int deg = on && _plugin.GetSteeringRangeForActiveCar() <= 0 ? _plugin.SteeringRangeAngleToKeep : 0;
             _plugin.SetSteeringRangeForGame(game, deg, remember: on);
             RefreshSteeringRangeUi();
         }
 
         /// <summary>Remember for this car: the same, for the car being driven.
-        /// It needs no game entry, and wins over the game's.</summary>
+        /// It needs no game entry, and wins over the game's. It starts from
+        /// the game's rotation when the game has one, else the angle the wheel
+        /// is at; with neither, the box is ticked with nothing kept yet, and
+        /// the next slider move or Remember press fills it in.</summary>
         private void SteeringRangeCar_Changed(object sender, RoutedEventArgs e)
         {
             if (_suppressEvents || _plugin == null || SteeringRangeCarCheck == null) return;
-            int deg = SteeringRangeCarCheck.IsChecked == true && SteeringRangeSlider != null
-                ? (int)Math.Round(SteeringRangeSlider.Value) : 0;
-            _plugin.SetSteeringRangeForActiveCar(deg);
+            bool on = SteeringRangeCarCheck.IsChecked == true;
+            int deg = 0;
+            if (on)
+            {
+                // The game's kept rotation as stored, not as "wanted": that
+                // reads 0 while the plugin is Off for this game, and the car
+                // would then take the wheel's angle in place of the game's.
+                deg = _plugin.GetSteeringRangeForGame(_plugin.SteeringRangeGame);
+                if (deg <= 0) deg = _plugin.SteeringRangeAngleToKeep;
+            }
+            _plugin.SetSteeringRangeForActiveCar(deg, remember: on);
             RefreshSteeringRangeUi();
         }
 

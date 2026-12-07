@@ -51,6 +51,7 @@ namespace TrueforceForAll.Plugin
             "CAPTURE        Toggle the aligned telemetry+FFB capture CSV (v2 golden fixture format) under Documents\\TrueforceForAll.\n" +
             "FZBANNERS      Toggle the two info-tier Forza banners (SimHub-fallback notice + discovered-port) on to eyeball their button styling.\n" +
             "SPRINGTEST     Desk test of the stationary spring (motor pushes one way, then the other).\n" +
+            "NOSTOP         G923 only: turn off the stop the plugin adds at the edge of the wheel's rotation, or turn it back on. For a tester whose wheel is pushed TOWARD the lock at the edge, not back from it (the stop's direction has not been confirmed on a real G923). Takes effect at once. Persists, does not travel in a backup. Toggle.\n" +
             "WHATSNEW       Re-show the 'What's new' banner and all NEW effect badges.\n" +
             "ONBOARDING     Preview One time setup exactly as a new user sees it: every page (welcome, account, rev lights) whatever this PC's state, and nothing committed on close.\n" +
             "WELCOME        Rehearse a fresh install's first open: re-arm One time setup (the networked welcome is its first page) and the Mode B intro, and open setup now (OneTimeSetupPending set; HasSeenNetworkedWelcome / WelcomeDeclineCount / WelcomeNextShowAt / HasSeenModeBIntro cleared).\n" +
@@ -501,6 +502,24 @@ namespace TrueforceForAll.Plugin
                 AccessCodeBox.Text = string.Empty;
                 if (AccessCodeStatus != null)
                     AccessCodeStatus.Text = "Stationary-spring test (~6 s): hold the wheel; the motor pushes one way, then the other, every ~1.5 s, so you can feel the spring strength and direction. (Needs the wheel connected and streaming.)";
+                return;
+            }
+
+            // The G923's drawn rotation stop, off or back on. It is always on
+            // and full strength with no control on the panel, and its
+            // direction is unconfirmed on a real G923: this is the way out
+            // for a tester whose wheel is pushed into the lock.
+            if (code.Equals("NOSTOP", StringComparison.OrdinalIgnoreCase))
+            {
+                bool off = !_plugin.Settings.SteeringRangeStopOff;
+                _plugin.Settings.SteeringRangeStopOff = off;
+                _plugin.PersistSettings();
+                RefreshSteeringRangeUi();   // the panel's line about the stop follows it
+                AccessCodeBox.Text = string.Empty;
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = off
+                        ? "The stop at the edge of the wheel's rotation is off. On a G923 the wheel now turns past the edge while the plugin runs. Type NOSTOP again to turn it back on."
+                        : "The stop at the edge of the wheel's rotation is back on.";
                 return;
             }
 

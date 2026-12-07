@@ -6040,6 +6040,11 @@ namespace TrueforceForAll.Plugin
                     // teardown is always a released wheel (the close-SimHub
                     // pull, 2026-08-08).
                     if (_shuttingDown) return null;
+                    // The steering-rotation stop belongs to the one packet that
+                    // carried it. Cleared here because several returns below
+                    // never reach ApplySoftLock, and an amount left set would
+                    // lay a stale stop over their force.
+                    { var dvStop = _device; if (dvStop != null) dvStop.FfbStopAmount = 0f; }
                     // DIDAMP spike / DAMPCAL native phase / FXTEST NATIVE:
                     // the stream is stopped outright for these, so a
                     // DirectInput effect we create is the only thing the
@@ -6585,6 +6590,9 @@ namespace TrueforceForAll.Plugin
                 CleanupDevice();
                 return false;
             }
+            // Back after a faulted stream: the steering rotation starts over
+            // now that the wheel, its reader and the capture exist again.
+            if (_rangeFaultSeen) { _rangeFaultSeen = false; _rangeWheelLost = true; }
             return true;
         }
 
@@ -7854,6 +7862,7 @@ namespace TrueforceForAll.Plugin
             // up" flag, which is exactly the question. Taken as a UNION with the old
             // gate so this can only ever record more than before, never less, and so a
             // title that is live but somehow not process-detected still counts.
+            _gameProcessDetected = data?.RunningGameProcessDetected == true;
             _usageGameName = (data?.GameRunning == true || data?.RunningGameProcessDetected == true)
                 ? data.GameName : null;
             // Usage stats: note game-day activity on a transition into a game
@@ -8061,6 +8070,7 @@ namespace TrueforceForAll.Plugin
             // that keeps running regardless of game state; the healthy path
             // is a few field reads, and any reopen runs off-thread inside.
             _steeringReader?.EnsureAlive();
+            _rangeRimReader?.EnsureAlive();   // the steering rotation's own, while a narrowing waits
 
             // A native-Trueforce title we are set to Normal in: hold our stream
             // off the wheel until the endpoint proves quiet (see
@@ -8512,6 +8522,11 @@ namespace TrueforceForAll.Plugin
 
             // Track car changes and apply per-car override (or revert).
             string carId = data?.NewData?.CarId ?? data?.NewData?.CarModel;
+            // False when the id below comes from a source that goes on holding
+            // the last run's car after the game stops sending (Forza's UDP
+            // ordinal, the Farming Simulator pipe): that is not the game
+            // naming a car now, which is what ends a car-picker pick.
+            bool carNamedNow = true;
             // RaceRoom (R3E) exposes a friendly car name in telemetry; capture
             // it so CarFacts (header, Rename prefill) shows e.g. "Honda Accord
             // Super Touring" instead of a blank or a numeric id. Some RaceRoom
@@ -8556,7 +8571,14 @@ namespace TrueforceForAll.Plugin
             {
                 var fzForCarId = _telemetrySource as ForzaUdpTelemetrySource;
                 int? ordinal = fzForCarId?.CurrentCarOrdinal;
-                if (ordinal.HasValue) carId = "Car_" + ordinal.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (ordinal.HasValue)
+                {
+                    carId = "Car_" + ordinal.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    // IsSessionActive alone freezes true when the packets stop
+                    // mid-drive (a crash, a forced close), so frames must be
+                    // arriving too.
+                    carNamedNow = fzForCarId.IsSessionActive && fzForCarId.MsSinceLastFrame < 1000;
+                }
             }
             // Farming Simulator: SimHub has NO car identity for FS and
             // fabricates a per-session placeholder ("DC__" + its own startup
@@ -8570,8 +8592,9 @@ namespace TrueforceForAll.Plugin
             if (_activeGame != null
                 && _activeGame.StartsWith("FarmingSimulator", StringComparison.Ordinal))
             {
-                string fsCarId = _fsPipeSource?.StableCarId;
-                if (!string.IsNullOrEmpty(fsCarId)) carId = fsCarId;
+                var fsPipe = _fsPipeSource;
+                string fsCarId = fsPipe?.StableCarId;
+                if (!string.IsNullOrEmpty(fsCarId)) { carId = fsCarId; carNamedNow = fsPipe.IsSessionActive; }
             }
             // Arcade cabinets: SimHub knows nothing about them at all, so without this every car
             // is "no car selected" and the whole per-car layer stays empty. Car facts, presets, the
@@ -8616,6 +8639,10 @@ namespace TrueforceForAll.Plugin
             {
                 carId = "Car_" + carId.Substring("Forza_".Length);
             }
+            // The game named a car itself: a car picked in the car picker is
+            // no longer only a pick (the steering rotation takes a picked car
+            // for driven once the game names it, never before).
+            if (carNamedNow && !string.IsNullOrEmpty(carId)) _carPickedForEditing = null;
             // Forza un-sets the active car whenever the game loses focus
             // (alt-tab, screensaver, etc.), then re-sets it the moment focus
             // returns. Treating those transient nulls as a real "car gone"
@@ -9222,6 +9249,18 @@ namespace TrueforceForAll.Plugin
                 _prevSteerForVel  = newSteer;
                 _prevSteerVelTicks = nowTicks;
 
+                // For the steering rotation's narrowing check, which trusts the
+                // game's steering only while it is moving (a held value says
+                // nothing about where the rim is).
+                // A jump, or the first frame after a gap, is the opposite: it is
+                // how a game arrives at a value it then holds (Forza's 0 as a
+                // pause or the countdown begins), so it takes the trust away.
+                float steerStep = Math.Abs(newSteer - _lastSteerNorm);
+                bool steerContiguous = nowTicks - System.Threading.Interlocked.Read(ref _lastSteerTicks) < Stopwatch.Frequency / 4;
+                if (steerStep >= 0.05f || !steerContiguous)
+                    System.Threading.Interlocked.Exchange(ref _lastSteerMovedTicks, 0);
+                else if (steerStep > 0.002f)
+                    System.Threading.Interlocked.Exchange(ref _lastSteerMovedTicks, nowTicks);
                 _lastSteerNorm = newSteer;
                 System.Threading.Interlocked.Exchange(ref _lastSteerTicks, nowTicks);
             }
@@ -24866,6 +24905,7 @@ namespace TrueforceForAll.Plugin
         public bool SelectCarForEditing(string carId, string presetName)
         {
             if (string.IsNullOrEmpty(carId) || string.IsNullOrEmpty(presetName)) return false;
+            _carPickedForEditing = carId;                    // picked, not driven: the steering rotation stays the driven car's
             _activeCarId = carId;                            // pin as active
             return SwitchActiveCarPreset(carId, presetName); // carId == _activeCarId now -> reloads + applies
         }
@@ -24882,6 +24922,7 @@ namespace TrueforceForAll.Plugin
         public bool ClearActiveCarPreset(string carId)
         {
             if (string.IsNullOrEmpty(carId) || Settings == null) return false;
+            _carPickedForEditing = carId;
             _activeCarId = carId;   // pin so the apply targets this car
             ClearCarPresetBindingCore(carId);
             // Re-derive the full in-memory effective view. Fine HERE because
@@ -26817,6 +26858,11 @@ namespace TrueforceForAll.Plugin
         /// from <see cref="_currentGameName"/>, which stays gated on GameRunning because
         /// the force path must not act on a title that is sending nothing.</summary>
         private volatile string _usageGameName;
+        // The game's process alone, without GameRunning (which drops in
+        // menus, loading screens and pauses on a title SimHub cannot see the
+        // process of): what "the game started" means for the steering
+        // rotation.
+        private volatile bool _gameProcessDetected;
 
         /// <summary>Today's UTC date as the wire format expects it. InvariantCulture
         /// is load-bearing, not tidiness: ToString on the current culture uses that
@@ -33450,6 +33496,11 @@ namespace TrueforceForAll.Plugin
         {
             if (string.IsNullOrEmpty(carId) || string.IsNullOrEmpty(presetName)) return false;
 
+            // The steering rotation holds its own game and car from here: the
+            // pins below land before _offlineEditCarId does, with disk work in
+            // between, and a tick in that gap took the edited car for driven.
+            _rangeEditHold = true;
+
             _preEditCarSnapshot         = SnapshotCurrentAsPreset();
             _preEditCarActiveId         = _activeCarId;
             _preEditCarActivePresetName = _activePresetName;
@@ -33476,7 +33527,7 @@ namespace TrueforceForAll.Plugin
                 _activePresetName = gp;
             }
 
-            if (!SelectCarForEditing(carId, presetName)) return false;
+            if (!SelectCarForEditing(carId, presetName)) { _rangeEditHold = false; return false; }
             _offlineEditCarId         = carId;
             _offlineEditCarPresetName = presetName;
             SimHub.Logging.Current.Info($"[TF4ALL] Offline edit mode: editing car preset '{presetName}' for '{carId}' (baseline game '{carGame}').");
@@ -33491,12 +33542,18 @@ namespace TrueforceForAll.Plugin
             _offlineEditCarPresetName = null;
             if (_preEditCarSnapshot != null) ApplyGamePreset(_preEditCarSnapshot);
             _activePresetName = _preEditCarActivePresetName;
+            // The car put back may itself have been only a pick in the car
+            // picker (the edit's own pick replaced that mark): mark it again,
+            // so the steering rotation does not take it for driven. The game
+            // naming a car clears the mark as usual.
+            _carPickedForEditing = _preEditCarActiveId;
             _activeCarId      = _preEditCarActiveId;
             _activeGame       = _preEditCarActiveGame;
             _preEditCarSnapshot         = null;
             _preEditCarActiveId         = null;
             _preEditCarActivePresetName = null;
             _preEditCarActiveGame       = null;
+            _rangeEditHold = false;   // last: the live game and car are back
         }
 
         // DEV authoring: write the frozen car's edited override through to the
@@ -38959,6 +39016,18 @@ namespace TrueforceForAll.Plugin
             // holding the reason, so this has to come before the first
             // Dispose call and not after it.
             LogStreamFaultReason(_device);
+            // The steering rotation starts over once a wheel whose stream
+            // FAULTED is back (it returns at its own range, on dead handles).
+            // Only the fault is noted here; TryBringUpDevice acts on it. A
+            // teardown for any other reason is the same wheel, never gone.
+            // A REAL fault carries its exception. The re-attach every startup
+            // runs, and the FAULT access code, simulate one without: the wheel
+            // never left, and starting over there logged a drop that did not
+            // happen and re-sent the rotation for nothing.
+            {
+                var dvFault = _device;
+                if (dvFault != null && dvFault.StreamFaulted && dvFault.LastStreamFault != null) _rangeFaultSeen = true;
+            }
             try { _ffbTap?.Dispose(); } catch { }
             _ffbTap = null;
             try { _steeringReader?.Dispose(); } catch { }
@@ -40235,17 +40304,34 @@ namespace TrueforceForAll.Plugin
             // Cleared every tick and set only on the packet that actually carries
             // a lock, so taming resumes the instant the wheel leaves the limit.
             var dev = _device;
-            if (dev != null) dev.FfbBypassSpikeTaming = false;
+            if (dev != null) { dev.FfbBypassSpikeTaming = false; dev.FfbStopAmount = 0f; }
             MaybeLogRingHealth(dev);
             float amt, target, steer, slDamper;
             bool fromRange;
-            if (!TryGetSoftLockInputs(out amt, out target, out steer, out slDamper, out fromRange)) return force;
+            if (!TryGetSoftLockInputs(out amt, out target, out steer, out slDamper, out fromRange))
+            {
+                _rangeStopOnKeepalive = false;
+                return force;
+            }
             // A keepalive (null) hands the wheel to the firmware, which renders
             // the game's effects itself, and the sims' locks leave it there.
             // The steering-rotation stop cannot: on a G923 the firmware's own
-            // stop does not hold, so past the edge the stop is authored on top
-            // of nothing rather than not at all.
-            if (!force.HasValue && !(fromRange && amt > 0f)) return force;
+            // stop does not hold, so at the edge the stop is authored on top
+            // of nothing rather than not at all. An authored packet replaces
+            // whatever the firmware was rendering, so it waits until the stop
+            // is at least half on (by then it is the larger force anyway) and
+            // lets go well below that: taking over at the first hint of the
+            // band dropped the game's own force to nothing and ramped back up,
+            // a notch each way, and flapped at the band's edge. Decided on the
+            // amount the rim calls for, before the fade-in below.
+            if (!force.HasValue)
+            {
+                if (!fromRange) return force;
+                if (amt >= 0.5f) _rangeStopOnKeepalive = true;
+                else if (amt < 0.2f) _rangeStopOnKeepalive = false;
+                if (!_rangeStopOnKeepalive) return force;
+            }
+            else _rangeStopOnKeepalive = false;
             // Diagnostic BEFORE the early return: the failure we are hunting is
             // an amount that never rises, so a log that only fires when it does
             // cannot see it. Fires near the limit whether or not a lock resulted,
@@ -40261,6 +40347,10 @@ namespace TrueforceForAll.Plugin
             }
             if (amt <= 0f) return force;         // the usual case, nowhere near lock
             if (amt > 1f) amt = 1f;
+            // The steering-rotation stop fades in after a release or a range
+            // write (TryComputeSteeringRangeStop), so it never arrives as one
+            // step with the rim already at the edge.
+            if (fromRange) amt *= _rangeStopFade;
 
             const float FullScale = 32767f;
             float cur = force ?? 0;
@@ -40273,6 +40363,16 @@ namespace TrueforceForAll.Plugin
             if (steer != 0f && Math.Sign(cur) != Math.Sign(steer))
                 cur = Lerp(cur, 0f, Math.Min(amt * 2f, 1f));
             if (target < -1f) target = -1f; else if (target > 1f) target = 1f;
+            if (fromRange)
+            {
+                // The steering-rotation stop is not the game's force: the
+                // device lays it over the finished packet (FfbStopAmount),
+                // past the user's FFB strength, the smoothing, the hit taming
+                // and the band split, none of which should shape a wall. The
+                // game's share goes down the usual chain from here.
+                if (dev != null) { dev.FfbStopTarget = target; dev.FfbStopAmount = amt; }
+                return (short)cur;
+            }
             float outF = Lerp(cur, target * FullScale, amt);
             if (outF > FullScale) outF = FullScale;
             else if (outF < -FullScale) outF = -FullScale;

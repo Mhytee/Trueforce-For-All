@@ -253,6 +253,28 @@ namespace TrueforceForAll.Core
         /// immediately after, so it never describes a stale packet.</summary>
         public volatile bool FfbBypassSpikeTaming;
 
+        /// <summary>The steering-rotation stop on a G923, blended in AFTER
+        /// everything else: this packet's finished target is moved toward
+        /// FfbStopTarget (a share of full scale, -1..1, in the provider's sign
+        /// space, so the sign correction is applied to it here) by
+        /// FfbStopAmount (0 = no stop, 1 = the stop alone).
+        ///
+        /// After, not before, for two reasons. FfbScale is the user's trim
+        /// for the game's force, and a stop that passed through it was a 30%
+        /// wall at 30% strength, on a wheel whose own stop is off while we
+        /// stream. And the chain above keeps state from packet to packet
+        /// (the slew limiter, the smoothing, the band split, the hit
+        /// ceiling): a stop authored into its input put the wall's onset
+        /// through all of them, and one that skipped the scale for its own
+        /// packets left their state in the wrong units on the way out. Here
+        /// the game's share runs through the chain untouched and the stop is
+        /// simply laid over the result.
+        ///
+        /// Same per-tick contract as FfbBypassSpikeTaming: the provider sets
+        /// both on every packet it returns a force for.</summary>
+        public volatile float FfbStopAmount;
+        public volatile float FfbStopTarget;
+
         /// <summary>Skip the SIGN correction but keep the scale.
         ///
         /// FfbInvertSign exists to reconcile a value we read off the wire with
@@ -1309,6 +1331,13 @@ namespace TrueforceForAll.Core
                         }
                     }
 
+                    // The steering-rotation stop, over the finished target (see
+                    // FfbStopAmount). Its target arrives in the provider's
+                    // sign space, so it takes the sign correction the game's
+                    // force took above; it takes no scale.
+                    t = BlendRotationStop(t, FfbStopAmount, FfbStopTarget,
+                        !FfbBypassTapCorrections && FfbInvertSign && !FfbBypassInvert);
+
                     if (t >  32767) t =  32767;
                     if (t < -32768) t = -32768;
                     ffbCur = (ushort)(t + 0x8000);
@@ -1356,6 +1385,21 @@ namespace TrueforceForAll.Core
                 _streamFaulted = true;
                 _shuttingDown = true;
             }
+        }
+
+        /// <summary>Lay the steering-rotation stop over a finished target:
+        /// move it toward stopTarget (a share of full scale in the provider's
+        /// sign space) by amount. inverted says the sign correction applies,
+        /// as it did to the target. No stop (amount at or below 0, or a bad
+        /// number) returns the target untouched.</summary>
+        internal static int BlendRotationStop(int target, float amount, float stopTarget, bool inverted)
+        {
+            if (!(amount > 0f) || float.IsNaN(stopTarget)) return target;
+            if (amount > 1f) amount = 1f;
+            if (stopTarget > 1f) stopTarget = 1f; else if (stopTarget < -1f) stopTarget = -1f;
+            float wall = stopTarget * 32767f;
+            if (inverted) wall = -wall;
+            return (int)(target + (wall - target) * amount);
         }
 
         // EVO-style silent keepalive: NewPerPacket=0, window literal zeros, cur=0x8000.

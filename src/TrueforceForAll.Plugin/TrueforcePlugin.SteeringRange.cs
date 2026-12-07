@@ -17,7 +17,13 @@
 // is what started this): the wheel pins its axis at the edge, so the edge is
 // known without the degrees. Always on for the G923 (owner, 2026-11-29: the
 // stop is what a rotation limit is expected to do, so this is a fix, not an
-// option).
+// option). Its direction is unconfirmed on a real G923, so the NOSTOP access
+// code turns it off (SteeringRangeStopOff). It is drawn at the wheel's full
+// travel too, where the mechanical stop already is: skipping it there was
+// tried (2026-12-06) and taken back out, because every way of knowing the
+// range "for sure" (the USB capture, the wheel's own answer, the plugin's last
+// write) can be stale without anything saying so, and a wrong skip leaves a
+// rotation narrowed in G HUB with no stop at all, the case this exists for.
 //
 // Rules this file keeps:
 //   * The panel is a control for the wheel (owner, 2026-12-01). Moving the
@@ -29,10 +35,24 @@
 //     left exactly as it is, so a rotation set on the base or in G HUB stays
 //     in charge, and nobody who never moves the slider is touched. Nothing is
 //     ever put back.
+//   * "The game" is the profile SimHub is set to, running or not (owner,
+//     2026-12-06). Its rotation is set when the profile is selected or
+//     SimHub starts on it, and again when the game's process starts. "The
+//     car" is the one last driven, held through pauses and menus. Neither
+//     is ever a car preset being edited or a car picked in the car picker:
+//     editing a preset must not move the wheel.
+//   * A remembered rotation stays asked for until a write lands. A write
+//     that fails is retried every few seconds and the panel says so.
 //   * Narrowing waits until the rim is inside the new range by a small
 //     margin (owner, 2026-12-04: not until it is centered and still): a
 //     range that lands with the rim past its edge snaps the wheel (mescon's
 //     warning, measured on the direct-drive wheels). Widening is always safe.
+//     Whether a write narrows is judged against what the wheel is at NOW:
+//     its own answer on a HID++ wheel, read on the worker right before the
+//     write; on a PlayStation G923, what was seen on the bus or set on this
+//     connection, else its full travel. Never against what the plugin set
+//     in an earlier session, which the wheel's menu or G HUB may have
+//     widened since.
 //   * The rotation the plugin last set on each wheel is remembered on this
 //     PC (SteeringRangeLastSetByWheel), because it stays on the wheel across
 //     sessions and a PlayStation G923 cannot report it.
@@ -70,13 +90,32 @@ namespace TrueforceForAll.Plugin
         private long _rangeNextTryTicks;
         private int _rangePendingDeg = -1;             // debounce: the value being waited on
         private long _rangePendingSinceTicks;
-        private string _rangeGame;                     // the game the range belongs to (sticky over pauses)
+        private volatile string _rangeGame;            // the game the range belongs to (sticky over pauses)
+        private volatile string _rangeCarId;           // the car last driven in it (sticky over pauses and menus)
         private long _rangeGameGoneSinceTicks;
-        private bool _rangeReassert;                   // a new game session: write even if unchanged
+        private bool _rangeGameRunning;                // the game's process is up
+        private long _rangeNotRunningSinceTicks;
+        private volatile bool _rangeReassert;          // a new session or car: write even if unchanged
+        private int _rangeReassertGen;                 // bumped whenever _rangeReassert is raised
         private volatile int _rangeWaitingForRimDeg;   // a narrowing held until the rim is inside it, 0 = none
+        private volatile bool _rangeWaitingBlind;      // ...and nothing says where the rim is
+        private volatile bool _rangeWriteFailing;      // the last write did not reach the wheel
+        private volatile bool _rangeOnWheelThisSession; // _rangeOnWheelDeg was written (or confirmed) on this connection
         private long _rangeDeferLogTicks;
         private bool _rangeOpenFailedLogged;
         private int _rangeAskDeg;                      // the panel's one-time set, 0 = none (UI thread writes)
+        private volatile bool _rangeClosing;           // End() is closing the channels: open nothing
+        private int _rangeReadFails;                   // reads in a row that got no answer
+        private long _rangeReadbackHoldTicks;          // the panel's read-back stands down until then
+        private volatile string _carPickedForEditing;  // a car pinned by the car picker, not driven
+        private volatile bool _rangeEditHold;          // a car preset edit is starting or ending
+        private volatile bool _rangeWheelLost;         // a wheel whose stream faulted is back: start over
+        private volatile bool _rangeFaultSeen;         // the stream faulted; the wheel is not back yet
+        private long _lastSteerMovedTicks;             // when the game's steering last changed (not just arrived)
+        private int _rangeFailCount;                   // writes in a row that did not reach the wheel
+        private string _rangeCarCandidate;             // a new active car, seen on one tick so far
+        private WheelSteeringReader _rangeRimReader;   // the rim, for a narrowing, where no reader runs
+        private int _rangeRimReaderBusy;
 
         // Following the wheel (G PRO, RS50): hearing a change made outside
         // the plugin, so the panel can show it. Nothing is saved from here.
@@ -91,6 +130,12 @@ namespace TrueforceForAll.Plugin
         // to draw it, and half of what the plugin set on it (0 = nothing).
         private volatile bool _rangeDrawStop;
         private volatile float _rangeStopHalfDeg;
+        private volatile bool _rangeStopOff;           // the NOSTOP access code
+        private long _rangeStopLastCallTicks;
+        private long _rangeStopRampStartTicks;
+        private float _rangeStopFade = 1f;             // 0..1 while the stop fades in (FFB thread)
+        private volatile bool _rangeStopFadeAsked;     // a range write just landed: fade the stop in
+        private bool _rangeStopOnKeepalive;
         private int _rangeStopLoggedDeg = -1;
         private float _rangeStopLastAxis;
         private long _rangeStopLastReportTicks;
@@ -100,6 +145,7 @@ namespace TrueforceForAll.Plugin
         private static readonly long RangeDebounceTicks   = Stopwatch.Frequency * 2 / 5;   // 400 ms
         private static readonly long RangeRetryTicks      = Stopwatch.Frequency * 3;
         private static readonly long RangeGameGraceTicks  = Stopwatch.Frequency * 5;
+        private static readonly long RangeStopRampTicks   = Stopwatch.Frequency * 3 / 10;  // 300 ms
         private static readonly long RangeSettleTicks     = Stopwatch.Frequency;           // a heard change must hold 1 s
         private static readonly long RangeQueryTicks      = Stopwatch.Frequency * 20;      // ask, for changes not announced
 
@@ -125,9 +171,60 @@ namespace TrueforceForAll.Plugin
         /// <summary>What the wheel itself last reported, or 0 when it cannot
         /// say (the PlayStation G923 has no read-back).</summary>
         public int SteeringRangeWheelReportsDeg => _rangeWheelReportsDeg;
-        /// <summary>The game the panel's range applies to: the live one, held
-        /// through a pause.</summary>
-        public string SteeringRangeGame => !string.IsNullOrEmpty(_activeGame) ? _activeGame : _rangeGame;
+        /// <summary>The game the panel's range applies to: the one SimHub is
+        /// set to (owner, 2026-12-06: the profile, running or not), held
+        /// through a pause. Never the game of a car preset being edited
+        /// offline, which pins _activeGame to that car's game.</summary>
+        public string SteeringRangeGame
+        {
+            get
+            {
+                string g = _rangeGame;
+                if (g != null) return g;
+                return IsOfflineEditingCar ? null : _activeGame;
+            }
+        }
+
+        /// <summary>The car the panel's range applies to: the one last driven
+        /// in this game, held through a pause or a menu (where the game stops
+        /// naming it). Never a car only picked for editing.</summary>
+        public string SteeringRangeCarId => _rangeCarId;
+
+        /// <summary>True when the last write did not reach the wheel (it is
+        /// retried every few seconds), for the panel's status line.</summary>
+        public bool SteeringRangeWriteFailing => _rangeWriteFailing;
+
+        /// <summary>True while a write is on its way to the wheel: a one-time
+        /// set, or the remembered rotation not yet (or not again) written.</summary>
+        public bool SteeringRangeWritePending
+        {
+            get
+            {
+                if (MasterMode == TrueforceMasterMode.Off) return false;
+                if (SteeringRangeAskDeg > 0) return true;
+                int want = WantedSteeringRangeDeg(SteeringRangeGame);
+                return want > 0 && (want != _rangeOnWheelDeg || _rangeReassert);
+            }
+        }
+
+        /// <summary>The range the narrowing check assumes the wheel is at
+        /// (WheelRotationRange.NarrowingBaseDeg): the wheel's own word on a
+        /// HID++ wheel, else what was seen on the bus or set on this
+        /// connection, else its full travel. Never a range carried over from
+        /// an earlier session.</summary>
+        private int RangeGateBaseDeg(int targetDeg)
+        {
+            int max = SteeringRangeMaxDeg;
+            if (WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString) == WheelRotationRange.Transport.Hidpp)
+                return WheelRotationRange.NarrowingBaseDeg(_rangeHidpp?.LastKnownRangeDeg ?? 0, 0, max);
+            // The plugin's own earlier write is not trusted when the same
+            // rotation is being sent AGAIN (a remembered rotation re-asserted,
+            // or the panel's pick pressed again): sending it again is for the
+            // case where something changed the wheel since, unseen.
+            int set = _rangeOnWheelThisSession && !_rangeReassert ? _rangeOnWheelDeg : 0;
+            if (set == targetDeg) set = 0;
+            return WheelRotationRange.NarrowingBaseDeg(_ffbTap?.ObservedRotationRangeDeg ?? 0, set, max);
+        }
 
         /// <summary>The range the wheel is at now, when anything has told us:
         /// what was last seen or heard from the wheel, else what the plugin
@@ -181,6 +278,10 @@ namespace TrueforceForAll.Plugin
         {
             int deg = degrees > 0 ? WheelRotationRange.Clamp(degrees, _hidWheelPid, _hidWheelProductString) : 0;
             System.Threading.Volatile.Write(ref _rangeAskDeg, deg);
+            // Someone is at the panel: try at the usual debounce, not at the
+            // end of a wait left by earlier failures (which a new failure
+            // simply starts again).
+            if (deg > 0) System.Threading.Interlocked.Exchange(ref _rangeNextTryTicks, 0);
         }
 
         /// <summary>Where the rim is, in degrees from center, right positive,
@@ -207,11 +308,13 @@ namespace TrueforceForAll.Plugin
         public void RequestSteeringRangeReadback()
         {
             // While the plugin follows the wheel, its listener and its own
-            // reads cover this.
-            if (_shuttingDown || !SteeringRangeSupported || _rangeSyncArmed) return;
+            // reads cover this. Off touches nothing, a read included.
+            if (_shuttingDown || _rangeClosing || !SteeringRangeSupported || _rangeSyncArmed) return;
+            if (MasterMode == TrueforceMasterMode.Off) return;
             if (WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString) != WheelRotationRange.Transport.Hidpp) return;
             long now = Stopwatch.GetTimestamp();
             if (now - _rangeLastReadbackTicks < Stopwatch.Frequency * 3) return;
+            if (now < System.Threading.Interlocked.Read(ref _rangeReadbackHoldTicks)) return;
             if (System.Threading.Interlocked.CompareExchange(ref _rangeBusy, 1, 0) != 0) return;
             _rangeLastReadbackTicks = now;
             Task.Run(() =>
@@ -219,11 +322,45 @@ namespace TrueforceForAll.Plugin
                 try
                 {
                     var ch = EnsureRangeHidppChannel();
-                    if (ch != null) { ch.TryReadRotationRange(); FollowWheelRange(); }
+                    // A channel that will not open costs an enumeration and a
+                    // probe each try: for a number on a panel, try again in
+                    // half a minute, not every 3 s.
+                    if (ch == null)
+                        System.Threading.Interlocked.Exchange(ref _rangeReadbackHoldTicks,
+                            Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30);
+                    else { ReadRangeOnWorker(ch); FollowWheelRange(); }
                 }
                 catch { }
                 finally { System.Threading.Interlocked.Exchange(ref _rangeBusy, 0); }
             });
+        }
+
+        /// <summary>Worker, under the busy flag. Ask the wheel its range; -1
+        /// when it does not answer. Two silent reads in a row mean the handle
+        /// is dead (the wheel was unplugged and plugged back in, which leaves
+        /// the wheel's identity the same and the channel open on nothing), so
+        /// the channel is dropped and the next use opens a fresh one.</summary>
+        private int ReadRangeOnWorker(WheelLedChannel ch, bool drain = false)
+        {
+            int deg = ch.TryReadRotationRange(drain);
+            if (deg > 0) { _rangeReadFails = 0; return deg; }
+            if (++_rangeReadFails >= 2) DropRangeChannels();
+            return deg;
+        }
+
+        /// <summary>Worker, under the busy flag. Close the settings channels
+        /// after a write or read that went nowhere, so the next one reopens
+        /// them. What the wheel last reported goes with the connection.</summary>
+        private void DropRangeChannels()
+        {
+            _rangeReadFails = 0;
+            var ch = _rangeHidpp; _rangeHidpp = null;
+            try { ch?.Dispose(); } catch { }
+            var f8 = _rangeF8; _rangeF8 = null;
+            try { f8?.Dispose(); } catch { }
+            _rangeWheelReportsDeg = 0;
+            // A wheel that was unplugged came back at its own range, not ours.
+            _rangeOnWheelThisSession = false;
         }
 
         /// <summary>The settings-only HID++ channel, opened on first use and
@@ -233,6 +370,7 @@ namespace TrueforceForAll.Plugin
         private WheelLedChannel EnsureRangeHidppChannel()
         {
             var ch = _rangeHidpp;
+            if (_rangeClosing) return null;
             if (ch != null && ch.HasRotationRange) return ch;
             try { ch?.Dispose(); } catch { }
             _rangeHidpp = null;
@@ -244,14 +382,23 @@ namespace TrueforceForAll.Plugin
                 NoteRangeOpenFailure();
                 return null;
             }
+            // End() may have closed everything while this one was opening.
+            if (_rangeClosing) { try { ch.Dispose(); } catch { } return null; }
+            _rangeReadFails = 0;
             _rangeHidpp = ch;
             return ch;
         }
 
         // ---- Settings ----------------------------------------------------------
 
+        /// <summary>Null with no game or car, and for the placeholder id SimHub
+        /// invents for a game that names no car ("DC__" plus its own startup
+        /// time: Farming Simulator without the mod, custom games). It differs
+        /// every session, so a rotation kept under it would never be found
+        /// again.</summary>
         private static string SteeringRangeCarKey(string game, string carId) =>
-            string.IsNullOrEmpty(game) || string.IsNullOrEmpty(carId) ? null : game + "|" + carId;
+            string.IsNullOrEmpty(game) || string.IsNullOrEmpty(carId) || IsSimHubPlaceholderCarId(carId)
+                ? null : game + "|" + carId;
 
         /// <summary>The game's range in degrees, 0 when it has none.</summary>
         public int GetSteeringRangeForGame(string game)
@@ -297,30 +444,66 @@ namespace TrueforceForAll.Plugin
         public int GetSteeringRangeForActiveCar()
         {
             var d = Settings?.SteeringRangeByCar;
-            string key = SteeringRangeCarKey(SteeringRangeGame, _activeCarId);
+            string key = SteeringRangeCarKey(SteeringRangeGame, _rangeCarId);
             if (d == null || key == null) return 0;
             return d.TryGetValue(key, out int v) && v > 0 ? v : 0;
         }
 
         /// <summary>True when a car is known, so a per-car range can be kept.</summary>
-        public bool SteeringRangeHasCar => SteeringRangeCarKey(SteeringRangeGame, _activeCarId) != null;
+        public bool SteeringRangeHasCar => SteeringRangeCarKey(SteeringRangeGame, _rangeCarId) != null;
+
+        /// <summary>True while the car's "Remember for this car" box is
+        /// ticked: it has an entry, which holds 0 until there is a rotation
+        /// to keep (the box was ticked while nobody knew what the wheel was
+        /// at; the next slider move or Remember press fills it in).</summary>
+        public bool SteeringRangeRemembersCar
+        {
+            get
+            {
+                var d = Settings?.SteeringRangeByCar;
+                string key = SteeringRangeCarKey(SteeringRangeGame, _rangeCarId);
+                return d != null && key != null && d.ContainsKey(key);
+            }
+        }
 
         /// <summary>Remember the active car's range, which needs no game entry
-        /// and wins over the game's; 0 forgets it. Same contract as
-        /// SetSteeringRangeForGame.</summary>
-        public bool SetSteeringRangeForActiveCar(int degrees, bool persist = true)
+        /// and wins over the game's. remember false unticks the car's box and
+        /// forgets it; remember true with 0 degrees ticks it with nothing to
+        /// keep yet. Same contract as SetSteeringRangeForGame.</summary>
+        public bool SetSteeringRangeForActiveCar(int degrees, bool remember = true, bool persist = true)
         {
             var s = Settings;
-            string key = SteeringRangeCarKey(SteeringRangeGame, _activeCarId);
+            string key = SteeringRangeCarKey(SteeringRangeGame, _rangeCarId);
             if (s == null || key == null) return false;
             lock (_carFactsLock)
             {
                 if (s.SteeringRangeByCar == null) s.SteeringRangeByCar = new Dictionary<string, int>();
-                if (degrees > 0) s.SteeringRangeByCar[key] = degrees;
-                else s.SteeringRangeByCar.Remove(key);
+                if (!remember) s.SteeringRangeByCar.Remove(key);
+                else s.SteeringRangeByCar[key] = degrees > 0 ? degrees : 0;
             }
             if (persist) PersistSettings();
             return true;
+        }
+
+        /// <summary>The rotation a Remember box keeps when it is ticked with
+        /// nothing remembered here: a set still on its way, else the angle
+        /// the wheel is known to be at, else 0 (nothing to keep yet). Never
+        /// the slider's placeholder: with the wheel's angle unknown the
+        /// slider rests at full travel, and keeping that would write it to
+        /// the wheel of someone who only ticked a box.</summary>
+        public int SteeringRangeAngleToKeep
+        {
+            get
+            {
+                // A set on its way first: it is what the user just chose, and
+                // the wheel's old angle would override it once kept.
+                int ask = SteeringRangeAskDeg;
+                if (ask > 0) return ask;
+                int known = SteeringRangeKnownDeg;
+                if (known >= SteeringRangeMinDeg && known <= SteeringRangeMaxDeg)
+                    return WheelRotationRange.Clamp(known, _hidWheelPid, _hidWheelProductString);
+                return 0;
+            }
         }
 
         /// <summary>What the wheel should be at in this game, already clamped
@@ -332,7 +515,7 @@ namespace TrueforceForAll.Plugin
             var s = Settings;
             if (s == null) return 0;
             int deg = 0;
-            string carKey = SteeringRangeCarKey(game, _activeCarId);
+            string carKey = SteeringRangeCarKey(game, _rangeCarId);
             if (carKey == null || s.SteeringRangeByCar == null
                 || !s.SteeringRangeByCar.TryGetValue(carKey, out deg) || deg <= 0)
             {
@@ -364,20 +547,22 @@ namespace TrueforceForAll.Plugin
                 if (s == null || string.IsNullOrEmpty(game) || MasterMode == TrueforceMasterMode.Off) return 0;
                 if (SteeringRangeAskDeg > 0 || _rangeWaitingForRimDeg > 0) return 0;
                 int want = WantedSteeringRangeDeg(game);
-                if (want > 0 && _rangeOnWheelDeg != want) return 0;
+                if (want > 0 && (_rangeOnWheelDeg != want || _rangeReassert)) return 0;
                 int known = SteeringRangeKnownDeg;
                 if (known < SteeringRangeMinDeg || known > SteeringRangeMaxDeg) return 0;
                 known = WheelRotationRange.Clamp(known, _hidWheelPid, _hidWheelProductString);
-                int car = GetSteeringRangeForActiveCar();
-                switch (WheelRotationRange.RememberTargetFor(SteeringRangeRemembersGame(game), car > 0))
+                // Against what is remembered AS THIS WHEEL TAKES IT: a 1080 kept
+                // on a G PRO is 900 on a G923, and offering to "remember 900"
+                // there forever would overwrite a number that travels.
+                int kept;
+                switch (WheelRotationRange.RememberTargetFor(SteeringRangeRemembersGame(game), SteeringRangeRemembersCar))
                 {
-                    case WheelRotationRange.RememberTarget.Car:
-                        return known != car ? known : 0;
-                    case WheelRotationRange.RememberTarget.Game:
-                        return known != GetSteeringRangeForGame(game) ? known : 0;
-                    default:
-                        return 0;
+                    case WheelRotationRange.RememberTarget.Car:  kept = GetSteeringRangeForActiveCar(); break;
+                    case WheelRotationRange.RememberTarget.Game: kept = GetSteeringRangeForGame(game); break;
+                    default: return 0;
                 }
+                if (kept > 0) kept = WheelRotationRange.Clamp(kept, _hidWheelPid, _hidWheelProductString);
+                return known != kept ? known : 0;
             }
         }
 
@@ -394,13 +579,14 @@ namespace TrueforceForAll.Plugin
             if (s == null || string.IsNullOrEmpty(game) || heard < SteeringRangeMinDeg || heard > SteeringRangeMaxDeg)
                 return false;
             int deg = WheelRotationRange.Clamp(heard, _hidWheelPid, _hidWheelProductString);
-            string carKey = SteeringRangeCarKey(game, _activeCarId);
+            string carKey = SteeringRangeCarKey(game, _rangeCarId);
             bool gameOn = SteeringRangeRemembersGame(game);
             string where;
             lock (_carFactsLock)
             {
+                // The car's box ticked, with or without a number in it yet.
                 bool carEntry = carKey != null && s.SteeringRangeByCar != null
-                                && s.SteeringRangeByCar.TryGetValue(carKey, out int c) && c > 0;
+                                && s.SteeringRangeByCar.ContainsKey(carKey);
                 if (s.SteeringRangeByGame == null) s.SteeringRangeByGame = new Dictionary<string, int>();
                 switch (WheelRotationRange.RememberTargetFor(gameOn, carEntry))
                 {
@@ -426,37 +612,55 @@ namespace TrueforceForAll.Plugin
         /// I/O happens on a worker.</summary>
         private void SteeringRangeTick()
         {
-            if (_shuttingDown) return;
+            if (_shuttingDown || _rangeClosing) return;
             long now = Stopwatch.GetTimestamp();
+            _rangeStopOff = Settings?.SteeringRangeStopOff == true;
 
             // A different wheel (or none): start from what we last set on THAT
             // wheel, if anything.
             string wheelKey = _hidWheelPid == 0 ? null : _hidWheelPid.ToString("X4") + "|" + (_hidWheelProductString ?? "");
-            if (!string.Equals(wheelKey, _rangeWheelKey, StringComparison.Ordinal))
+            // The same wheel back after its stream died (unplugged and plugged
+            // back in, or taken and given back): its identity never changed,
+            // but it came back at its own range, and every handle to it is
+            // dead. Raised when it is BACK (TryBringUpDevice), not when it
+            // left: starting over while it is away only queues a write at a
+            // wheel that is not there.
+            bool lost = _rangeWheelLost;
+            if (lost || !string.Equals(wheelKey, _rangeWheelKey, StringComparison.Ordinal))
             {
                 // Let a write in flight finish before its channel is disposed.
                 if (System.Threading.Volatile.Read(ref _rangeBusy) != 0) return;
                 if (_rangeWheelKey != null)
-                    SimHub.Logging.Current.Info("[TF4ALL] Steering rotation: the wheel changed; starting over.");
+                    SimHub.Logging.Current.Info(lost
+                        ? "[TF4ALL] Steering rotation: the wheel dropped off and came back; starting over."
+                        : "[TF4ALL] Steering rotation: the wheel changed; starting over.");
+                _rangeWheelLost = false;
                 _rangeWheelKey = wheelKey;
                 ResetSteeringRangeState();
             }
             if (wheelKey == null || !SteeringRangeSupported) return;
 
-            // The game, held through pauses: _activeGame is nulled while a game
-            // is paused, and a pause must not read as a new session (which
-            // rewrites the wheel).
-            if (!string.IsNullOrEmpty(_activeGame))
+            // The game: the one SimHub is set to, running or not (owner,
+            // 2026-12-06), held through the moments it names none. NOT while a
+            // car preset is edited offline: that pins _activeGame and
+            // _activeCarId to the car being edited, and following the pin
+            // wrote that car's rotation to the wheel of someone only editing
+            // a preset, and left it there.
+            bool editing = IsOfflineEditingCar || _rangeEditHold;
+            if (!editing && !string.IsNullOrEmpty(_activeGame))
             {
                 if (!string.Equals(_activeGame, _rangeGame, StringComparison.Ordinal))
                 {
                     _rangeGame = _activeGame;
-                    _rangeReassert = true;   // a new session: whoever touched the wheel since, ours wins
-                    _rangeSyncArmed = false; // and nothing heard before that write is the user's change
+                    _rangeCarId = null;      // the last game's car is not this game's
+                    RaiseRangeReassert();    // a new session: whoever touched the wheel since, ours wins
+                    // A set made for the last game, still waiting for the rim,
+                    // is not a set for this one.
+                    System.Threading.Volatile.Write(ref _rangeAskDeg, 0);
                 }
                 _rangeGameGoneSinceTicks = 0;
             }
-            else if (_rangeGame != null)
+            else if (!editing && _rangeGame != null)
             {
                 bool processUp = !string.IsNullOrEmpty(_usageGameName);
                 if (processUp) _rangeGameGoneSinceTicks = 0;
@@ -464,8 +668,62 @@ namespace TrueforceForAll.Plugin
                 else if (now - _rangeGameGoneSinceTicks > RangeGameGraceTicks)
                 {
                     _rangeGame = null;
+                    _rangeCarId = null;
                     _rangeGameGoneSinceTicks = 0;
                 }
+            }
+
+            // The game itself starting, with SimHub already open on its
+            // profile: the profile did not change, so nothing above saw it,
+            // and "set again each time the game starts" would be false. A
+            // start is the game's PROCESS appearing after it was gone a while.
+            // Not GameRunning: on a title whose process SimHub cannot see,
+            // that drops in menus and pauses, and a pause is not a start (it
+            // would undo a rotation changed on the wheel mid-session). Such a
+            // title gets its rotation when its profile is selected, as before.
+            bool running = _gameProcessDetected;
+            if (running != _rangeGameRunning)
+            {
+                if (!running) _rangeNotRunningSinceTicks = now;
+                else if (now - _rangeNotRunningSinceTicks > RangeGameGraceTicks)
+                {
+                    // The car driven in the last run is not being driven now;
+                    // the game's own rotation applies until it names one. Forza
+                    // keeps the last car as the active one after it closes, so
+                    // that id is marked as not driven until Forza names it.
+                    _rangeCarId = null;
+                    _carPickedForEditing = _activeCarId;
+                    RaiseRangeReassert();
+                }
+                _rangeGameRunning = running;
+            }
+
+            // The car: the one being driven, held while the game names none (a
+            // pause, a menu), since dropping to the game's rotation there and
+            // back on resume would move the wheel twice for nothing. A car
+            // only picked in the car picker is not being driven. Its own
+            // remembered rotation is set again each time it is driven.
+            if (!editing)
+            {
+                // A pick lasts until the game names a car itself (DataUpdate's
+                // car tracking clears it there); until then it is not driven.
+                // A new car counts on its second tick in a row: a pick set from
+                // the UI thread and a car the game names again a frame later
+                // can cross for one tick, and one tick must not move the wheel.
+                string car = _activeCarId;
+                if (!string.IsNullOrEmpty(car) && !IsSimHubPlaceholderCarId(car)
+                    && !string.Equals(car, _rangeCarId, StringComparison.Ordinal)
+                    && !string.Equals(car, _carPickedForEditing, StringComparison.Ordinal))
+                {
+                    if (string.Equals(car, _rangeCarCandidate, StringComparison.Ordinal))
+                    {
+                        _rangeCarCandidate = null;
+                        _rangeCarId = car;
+                        if (GetSteeringRangeForActiveCar() > 0) RaiseRangeReassert();
+                    }
+                    else _rangeCarCandidate = car;
+                }
+                else _rangeCarCandidate = null;
             }
 
             // The remembered rotation (0 = leave the wheel as it is; nothing is
@@ -481,123 +739,280 @@ namespace TrueforceForAll.Plugin
                 System.Threading.Interlocked.CompareExchange(ref _rangeAskDeg, 0, ask);
                 ask = 0;
             }
+            // Nothing remembered here: nothing to set again. Left raised, it
+            // fired later as a write nobody asked for (the Remember button,
+            // which keeps an angle the wheel is already at). Off is different:
+            // nothing is wanted there only while it lasts.
+            if (want <= 0 && MasterMode != TrueforceMasterMode.Off) _rangeReassert = false;
             bool needWrite = ask > 0 || (want > 0 && (want != _rangeOnWheelDeg || _rangeReassert));
-            if (!needWrite) { _rangePendingDeg = -1; _rangeWaitingForRimDeg = 0; return; }
+            if (!needWrite)
+            {
+                _rangePendingDeg = -1;
+                _rangeWaitingForRimDeg = 0;
+                _rangeWaitingBlind = false;
+                _rangeWriteFailing = false;
+                ReleaseRangeRimReader();
+                return;
+            }
             if (ask > 0) want = ask;
 
             // Debounce: a slider being dragged must not write every step.
             if (want != _rangePendingDeg) { _rangePendingDeg = want; _rangePendingSinceTicks = now; return; }
             if (now - _rangePendingSinceTicks < RangeDebounceTicks) return;
-            if (now < _rangeNextTryTicks) return;
+            if (now < System.Threading.Interlocked.Read(ref _rangeNextTryTicks)) return;
             if (System.Threading.Volatile.Read(ref _rangeBusy) != 0) return;
 
-            // The range the rim's axis spans now: the wheel's word first (or,
-            // on a G923, G HUB's write seen on the bus).
-            int current = SteeringRangeCurrentDeg;
+            // Narrowing waits for the rim. On a HID++ wheel that has not said
+            // what it is at on this connection, the worker asks it first and
+            // decides there: the wheel may already be at the target, and the
+            // answer costs one read.
             int target = want;
-            if (target < current && !WheelRotationRange.CanNarrowWithRimAt(RimDegForNarrowing(current, now), target))
-            {
-                _rangeWaitingForRimDeg = target;
-                if (now - _rangeDeferLogTicks > Stopwatch.Frequency * 30)
-                {
-                    _rangeDeferLogTicks = now;
-                    SimHub.Logging.Current.Info(
-                        $"[TF4ALL] Steering rotation: waiting for the rim to be inside {target} degrees before narrowing the wheel to it.");
-                }
-                return;
-            }
-            _rangeWaitingForRimDeg = 0;
+            bool wheelSaid = (_rangeHidpp?.LastKnownRangeDeg ?? 0) > 0
+                || WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString) != WheelRotationRange.Transport.Hidpp;
+            if (wheelSaid && !RimAllowsRange(target, RangeGateBaseDeg(target), now)) return;
 
             if (System.Threading.Interlocked.CompareExchange(ref _rangeBusy, 1, 0) != 0) return;
-            // A one-time set does not stand in for the game's remembered
-            // rotation: if the game has one, the next pass still writes it.
-            if (ask <= 0) _rangeReassert = false;
+            int gen = _rangeReassertGen;
             Task.Run(() =>
             {
-                try { WriteSteeringRange(target, ask > 0); }
-                catch (Exception ex) { SimHub.Logging.Current.Warn("[TF4ALL] Steering rotation write failed: " + ex.Message); }
+                try { WriteSteeringRange(target, ask > 0, gen); }
+                catch (Exception ex)
+                {
+                    _rangeWriteFailing = true;
+                    HoldRangeRetry();
+                    SimHub.Logging.Current.Warn("[TF4ALL] Steering rotation write failed: " + ex.Message);
+                }
                 finally
                 {
-                    _rangeNextTryTicks = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
+                    // Space writes half a second apart, without shortening the
+                    // longer wait a failure asked for.
+                    long soon = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
+                    if (System.Threading.Interlocked.Read(ref _rangeNextTryTicks) < soon)
+                        System.Threading.Interlocked.Exchange(ref _rangeNextTryTicks, soon);
                     System.Threading.Interlocked.Exchange(ref _rangeBusy, 0);
                 }
             });
         }
 
+        /// <summary>Ask for the remembered rotation to be written even though
+        /// the plugin thinks it is already on the wheel. It stays asked until
+        /// a write lands: a write that fails is tried again.</summary>
+        private void RaiseRangeReassert()
+        {
+            _rangeReassertGen++;
+            _rangeReassert = true;
+            _rangeSyncArmed = false;   // nothing heard before that write is the user's change
+        }
+
+        /// <summary>Wait before the next try: a few seconds at first, half a
+        /// minute once it has failed five times running (each try on a wheel
+        /// that is not there enumerates HID and logs).</summary>
+        private void HoldRangeRetry()
+        {
+            long wait = System.Threading.Interlocked.Increment(ref _rangeFailCount) > 5
+                ? Stopwatch.Frequency * 30 : RangeRetryTicks;
+            System.Threading.Interlocked.Exchange(ref _rangeNextTryTicks, Stopwatch.GetTimestamp() + wait);
+        }
+
+        /// <summary>True when the range can be written with the rim where it
+        /// is: always for a widening; for a narrowing, once the rim is inside
+        /// the new edge (WheelRotationRange.CanNarrowWithRimAt). False sets
+        /// the waiting state the panel shows. currentDeg is the range the
+        /// wheel is at, or the widest it could be. Tick or worker.</summary>
+        private bool RimAllowsRange(int targetDeg, int currentDeg, long now)
+        {
+            if (targetDeg >= currentDeg) { _rangeWaitingForRimDeg = 0; _rangeWaitingBlind = false; return true; }
+            float rim = RimDegForNarrowing(currentDeg, now);
+            if (WheelRotationRange.CanNarrowWithRimAt(rim, targetDeg))
+            {
+                _rangeWaitingForRimDeg = 0;
+                _rangeWaitingBlind = false;
+                return true;
+            }
+            _rangeWaitingBlind = float.IsNaN(rim);
+            _rangeWaitingForRimDeg = targetDeg;
+            if (_rangeWaitingBlind) EnsureRangeRimReader();
+            if (now - _rangeDeferLogTicks > Stopwatch.Frequency * 30)
+            {
+                _rangeDeferLogTicks = now;
+                SimHub.Logging.Current.Info(_rangeWaitingBlind
+                    ? $"[TF4ALL] Steering rotation: narrowing the wheel to {targetDeg} degrees waits for the rim to move; nothing has said where it is."
+                    : $"[TF4ALL] Steering rotation: waiting for the rim to be inside {targetDeg} degrees before narrowing the wheel to it.");
+            }
+            return false;
+        }
+
         /// <summary>Where the rim is, in degrees from center, for the narrowing
         /// check (WheelRotationRange.CanNarrowWithRimAt): the wheel's own axis,
-        /// which spans the range it has NOW, else the game's steering when the
-        /// reader is not running. NaN when nothing says, which never narrows.</summary>
+        /// which spans the range it has NOW, else the game's steering, but
+        /// only while that is MOVING. A game's steering that is merely fresh
+        /// can be a number the game is holding: Forza sends 0 through a pause
+        /// and the countdown, and a title that lost the wheel keeps its last
+        /// value, and a narrowing judged from that would land with the rim
+        /// anywhere. NaN when nothing says, which never narrows: the write
+        /// then waits for the rim itself to report.</summary>
         private float RimDegForNarrowing(int currentDeg, long now)
         {
             float steer;
-            var sr = _steeringReader;
+            var sr = _steeringReader ?? _rangeRimReader;
             if (sr != null && sr.IsRunning && sr.LastUpdateTicks != 0) steer = sr.SteerNorm;
-            else if (now - System.Threading.Interlocked.Read(ref _lastSteerTicks) <= SteerMaxAgeTicks) steer = _lastSteerNorm;
+            else if (now - System.Threading.Interlocked.Read(ref _lastSteerTicks) <= SteerMaxAgeTicks
+                     && now - System.Threading.Interlocked.Read(ref _lastSteerMovedTicks) <= SteerMaxAgeTicks)
+                steer = _lastSteerNorm;
             else return float.NaN;
             return steer * currentDeg * 0.5f;
+        }
+
+        /// <summary>A reader for the rim while a narrowing waits and nothing
+        /// else is reading it (Lightsync only mode runs no steering reader and
+        /// no telemetry, so a narrower rotation could never land there).
+        /// Started off the tick, and closed again once nothing is waiting.</summary>
+        private void EnsureRangeRimReader()
+        {
+            if (_steeringReader != null || _rangeRimReader != null || _rangeClosing) return;
+            if (_hidWheelVid == 0 && _hidWheelPid == 0) return;
+            if (System.Threading.Interlocked.CompareExchange(ref _rangeRimReaderBusy, 1, 0) != 0) return;
+            ushort vid = _hidWheelVid, pid = _hidWheelPid;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var r = new WheelSteeringReader(vid, pid)
+                    {
+                        Logger = msg => SimHub.Logging.Current.Info($"[TF4ALL] {msg}"),
+                    };
+                    r.Start();
+                    if (_rangeClosing || _steeringReader != null) { try { r.Dispose(); } catch { } }
+                    else _rangeRimReader = r;
+                }
+                catch (Exception ex)
+                {
+                    SimHub.Logging.Current.Info("[TF4ALL] Steering rotation: could not read the rim for a narrowing: " + ex.Message);
+                }
+                finally { System.Threading.Interlocked.Exchange(ref _rangeRimReaderBusy, 0); }
+            });
+        }
+
+        private void ReleaseRangeRimReader()
+        {
+            var r = _rangeRimReader;
+            if (r == null) return;
+            if (System.Threading.Interlocked.CompareExchange(ref _rangeRimReaderBusy, 1, 0) != 0) return;
+            _rangeRimReader = null;
+            Task.Run(() =>
+            {
+                try { r.Dispose(); } catch { }
+                finally { System.Threading.Interlocked.Exchange(ref _rangeRimReaderBusy, 0); }
+            });
         }
 
         /// <summary>A narrower rotation held until the rim is inside it, for
         /// the panel's status line; 0 when none is waiting.</summary>
         public int SteeringRangeWaitingForRimDeg => _rangeWaitingForRimDeg;
 
+        /// <summary>True when that wait has no idea where the rim is (no reader
+        /// has heard from the wheel yet, and no game is steering): it lands
+        /// once the rim moves.</summary>
+        public bool SteeringRangeWaitingBlind => _rangeWaitingBlind;
+
         /// <summary>Write the range (worker thread). On a HID++ wheel the first
         /// write of a session logs what the wheel was at before it. fromPanel:
         /// the panel's one-time set, cleared once it lands unless the slider
         /// has moved on since.</summary>
-        private void WriteSteeringRange(int degrees, bool fromPanel)
+        private void WriteSteeringRange(int degrees, bool fromPanel, int reassertGen)
         {
+            if (_rangeClosing) return;
             var transport = WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString);
             int took;
+            bool alreadyThere = false;
             if (transport == WheelRotationRange.Transport.ClassicF8)
             {
                 var f8 = _rangeF8 ?? (_rangeF8 = new LegacyLedF8Channel(m => SimHub.Logging.Current.Info(m)));
-                if (!f8.Open()) { NoteRangeOpenFailure(); _rangeNextTryTicks = Stopwatch.GetTimestamp() + RangeRetryTicks; return; }
+                if (!f8.Open()) { NoteRangeOpenFailure(); RangeWriteFailed(); return; }
+                // Opening can take a moment: look at the rim again, right
+                // before the write.
+                if (!RimAllowsRange(degrees, RangeGateBaseDeg(degrees), Stopwatch.GetTimestamp())) return;
                 // No read-back exists on this wheel: a true return means the
                 // write left the PC.
+                // The stop's fade is asked for BEFORE the bytes leave: the
+                // axis rescales as soon as the wheel takes them.
+                _rangeStopFadeAsked = true;
                 took = f8.SendRotationRange(degrees) ? degrees : -1;
             }
             else
             {
                 var ch = EnsureRangeHidppChannel();
-                if (ch == null) { _rangeNextTryTicks = Stopwatch.GetTimestamp() + RangeRetryTicks; return; }
+                if (ch == null) { RangeWriteFailed(); return; }
+                // What the wheel is at NOW, from the wheel: what the plugin
+                // set in an earlier session proves nothing (the range may
+                // have been widened on the wheel's menu or in G HUB since),
+                // and a narrowing judged against a stale number goes out with
+                // the rim past the new edge. Unread, assume its full travel.
+                // Drained first: an older reply left queued would answer for
+                // this read, and the gate and "already there" below trust it.
+                int before = ReadRangeOnWorker(ch, drain: true);
+                if (before > 0) FollowWheelRange();
                 if (!_rangeBeforeLogged)
                 {
                     _rangeBeforeLogged = true;
-                    int before = ch.TryReadRotationRange();
-                    if (before > 0) _rangeWheelReportsDeg = before;
                     SimHub.Logging.Current.Info(
                         $"[TF4ALL] Steering rotation: the wheel was at {(before > 0 ? before + " degrees" : "an unreadable range")} before the plugin changed it.");
                 }
-                took = ch.TryWriteRotationRange(degrees);
+                if (_rangeHidpp == null) { RangeWriteFailed(); return; }   // two silent reads: dropped
+                // The channel's first open and that read take time, so the rim
+                // is looked at here, not where the tick decided.
+                if (!RimAllowsRange(degrees, before > 0 ? before : SteeringRangeMaxDeg, Stopwatch.GetTimestamp())) return;
+                // Already there: nothing to send.
+                alreadyThere = before == degrees;
+                if (!alreadyThere) _rangeStopFadeAsked = true;   // before the bytes leave, as above
+                took = alreadyThere ? degrees : ch.TryWriteRotationRange(degrees);
                 if (took > 0) _rangeWheelReportsDeg = took;
             }
 
             if (took <= 0)
             {
-                _rangeNextTryTicks = Stopwatch.GetTimestamp() + RangeRetryTicks;
+                // A handle left open on a wheel that was unplugged and plugged
+                // back in fails every write: drop it, so the retry opens a new one.
+                DropRangeChannels();
+                RangeWriteFailed();
                 return;
             }
             _rangeOpenFailedLogged = false;
+            _rangeWriteFailing = false;
+            System.Threading.Interlocked.Exchange(ref _rangeFailCount, 0);
+            _rangeOnWheelThisSession = true;
             if (fromPanel) System.Threading.Interlocked.CompareExchange(ref _rangeAskDeg, 0, degrees);
+            // The remembered rotation has landed: stop asking for it, unless a
+            // new session or car asked again while this write was on its way.
+            // A one-time set does not stand in for it.
+            else if (reassertGen == _rangeReassertGen) _rangeReassert = false;
             NoteRangeOnWheel(degrees, remember: true);
             string note = took != degrees
                 ? $" The wheel reports {took} degrees: a direct-drive wheel on one of its onboard profiles can keep that profile's own range."
                 : "";
             string game = _rangeGame;
             SimHub.Logging.Current.Info(
-                $"[TF4ALL] Steering rotation: set the wheel to {degrees} degrees"
+                $"[TF4ALL] Steering rotation: {(alreadyThere ? "the wheel was already at" : "set the wheel to")} {degrees} degrees"
                 + (fromPanel ? " from the panel" : " remembered for " + (game ?? "this game"))
-                + (SteeringRangeDrawsStop ? ", with the plugin drawing the stop." : ", the wheel holding its own stop.")
+                + (!SteeringRangeDrawsStop ? ", the wheel holding its own stop."
+                   : _rangeStopOff ? ", with the plugin's stop turned off (NOSTOP)."
+                   : ", with the plugin drawing the stop.")
                 + note);
             try { SteeringRangeApplied?.Invoke(); } catch { }
         }
 
+        /// <summary>The write did not reach the wheel: say so on the panel, and
+        /// try again in a few seconds (the remembered rotation stays asked
+        /// for until it lands).</summary>
+        private void RangeWriteFailed()
+        {
+            _rangeWriteFailing = true;
+            HoldRangeRetry();
+            try { SteeringRangeApplied?.Invoke(); } catch { }
+        }
+
         /// <summary>Record the range now on the wheel: for the tick, the gauge,
-        /// the G923's drawn stop and (remember) the next session. The stop is
-        /// drawn only below the wheel's full travel, where its own mechanical
-        /// stop already sits at the axis end.</summary>
+        /// the G923's drawn stop and (remember) the next session.</summary>
         private void NoteRangeOnWheel(int degrees, bool remember)
         {
             _rangeOnWheelDeg = degrees;
@@ -682,7 +1097,7 @@ namespace TrueforceForAll.Plugin
                         SimHub.Logging.Current.Info(
                             "[TF4ALL] Steering rotation: could not listen for changes made on the wheel; asking it every 20 s instead.");
                     }
-                    if (query) ch.TryReadRotationRange();
+                    if (query) ReadRangeOnWorker(ch);
                     if (settle) FollowWheelRange();
                 }
                 catch { }
@@ -727,9 +1142,19 @@ namespace TrueforceForAll.Plugin
             _rangeWheelReportsDeg = 0;
             _rangePendingDeg = -1;
             _rangeWaitingForRimDeg = 0;
+            _rangeWaitingBlind = false;
+            _rangeWriteFailing = false;
+            System.Threading.Interlocked.Exchange(ref _rangeFailCount, 0);
+            // A wait left over from failures against the wheel that was away
+            // (up to half a minute) must not hold back the wheel that is here.
+            System.Threading.Interlocked.Exchange(ref _rangeNextTryTicks, 0);
+            _rangeReadFails = 0;
+            // What follows is carried over from an earlier session: good for
+            // the panel and the stop's ramp, not for deciding what is safe.
+            _rangeOnWheelThisSession = false;
             System.Threading.Volatile.Write(ref _rangeAskDeg, 0);   // the panel's set was for the last wheel
-            _rangeReassert = true;
-            _rangeSyncArmed = false;
+            RaiseRangeReassert();
+            ReleaseRangeRimReader();
             _rangeNextListenTicks = _rangeNextQueryTicks = 0;
             _rangeHeardDeg = 0;
             _rangeListenFailLogged = false;
@@ -751,12 +1176,17 @@ namespace TrueforceForAll.Plugin
         /// channels. Nothing is put back: the rotation is the user's setting.</summary>
         private void CloseSteeringRangeChannels()
         {
+            // First, so a tick or a panel read arriving now opens nothing new
+            // behind the close.
+            _rangeClosing = true;
             for (int i = 0; i < 10 && System.Threading.Volatile.Read(ref _rangeBusy) != 0; i++)
                 System.Threading.Thread.Sleep(50);
             var ch = _rangeHidpp; _rangeHidpp = null;
             try { ch?.Dispose(); } catch { }
             var f8 = _rangeF8; _rangeF8 = null;
             try { f8?.Dispose(); } catch { }
+            var rim = _rangeRimReader; _rangeRimReader = null;
+            try { rim?.Dispose(); } catch { }
         }
 
         // ---- The drawn stop (FFB thread) -------------------------------------------
@@ -789,6 +1219,11 @@ namespace TrueforceForAll.Plugin
         {
             amount = target = steer = 0f;
             if (!_rangeDrawStop) return false;
+            // The NOSTOP access code: the stop's direction has not been
+            // confirmed on a real G923 yet, and a stop that pushed the wrong
+            // way would hold the rim against the lock with nothing else to
+            // turn it off but Off mode.
+            if (_rangeStopOff) return false;
             // The takeover routes author in their own sign space and carry the
             // sim's own lock; never draw a second wall there.
             if (_forceMode == ForceModeIRacing) return false;
@@ -822,6 +1257,28 @@ namespace TrueforceForAll.Plugin
 
             int deg = StopRangeDeg(out string source);
             SteeringRangeStop.Compute(axis, _rangeStopSpeed, deg * 0.5f, strength, out amount, out target);
+            // Coming back from a release (a pause, a menu, focus elsewhere: the
+            // stream sends no stop there) with the rim already at or past the
+            // edge would step from nothing to full force in one packet, and so
+            // would a narrower range landing with the rim outside it (the
+            // write is gated on the rim, but a PlayStation G923 cannot say
+            // what it is at). Bring the stop in over a third of a second in
+            // both cases. A rim arriving at the edge while the stop is running
+            // gets the wall at once, as before. The fade is handed to the
+            // blend (ApplySoftLock) and not folded into the amount, which the
+            // keepalive decision there must see as the rim calls for it.
+            if (_rangeStopFadeAsked) { _rangeStopFadeAsked = false; _rangeStopRampStartTicks = now; }
+            float fade = 1f;
+            if (amount > 0f)
+            {
+                if (now - _rangeStopLastCallTicks > Stopwatch.Frequency / 10) _rangeStopRampStartTicks = now;
+                long since = now - _rangeStopRampStartTicks;
+                if (_rangeStopRampStartTicks != 0 && since < RangeStopRampTicks)
+                    fade = since / (float)RangeStopRampTicks;
+                else _rangeStopRampStartTicks = 0;
+            }
+            _rangeStopFade = fade;
+            _rangeStopLastCallTicks = now;
             if (amount <= 0f) return true;
 
             // The inversion the device will ACTUALLY apply: the arcade sources

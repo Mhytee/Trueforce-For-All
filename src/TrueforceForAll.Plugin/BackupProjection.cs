@@ -254,6 +254,9 @@ namespace TrueforceForAll.Plugin
             // a fact about that hardware (a PlayStation G923 cannot report it), not
             // a preference.
             "SteeringRangeLastSetByWheel",
+            // The NOSTOP access code (the G923's drawn stop turned off): an
+            // answer to how the wheel on this PC behaved.
+            "SteeringRangeStopOff",
             // TF4ALL Enhanced Telemetry game-mod install state: the mod lives in THIS
             // PC's Farming Simulator folders, and consent was given here.
             "FsModInstallDeclined", "FsModInstalledVersions",

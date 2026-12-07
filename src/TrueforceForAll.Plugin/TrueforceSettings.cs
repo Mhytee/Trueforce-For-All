@@ -1747,7 +1747,9 @@ namespace TrueforceForAll.Plugin
         // it is (owner, 2026-12-01). Only the panel changes these, never a
         // change made on the wheel or in G HUB. "Remember for this game" is
         // ticked by default (owner, 2026-12-04), so a game's value of -1 marks
-        // one the user unticked (its slider sets are one-time). Collections
+        // one the user unticked (its slider sets are one-time). "Remember for
+        // this car" is unticked by default, so there an entry is the tick, and
+        // it holds 0 until there is a rotation to keep. Collections
         // empty by default (a collection that defaults non-empty is appended
         // to on every load).
         public Dictionary<string, int> SteeringRangeByGame { get; set; } = new Dictionary<string, int>();
@@ -1758,6 +1760,13 @@ namespace TrueforceForAll.Plugin
         // next. Without this the G923's drawn stop would be off in a game with
         // no entry of its own. Machine-local (it describes this PC's hardware).
         public Dictionary<string, int> SteeringRangeLastSetByWheel { get; set; } = new Dictionary<string, int>();
+        // The NOSTOP access code: turns off the stop the plugin draws at the
+        // edge of a G923's rotation. That stop is always on and full strength
+        // (owner, 2026-12-05), and its direction has not been confirmed on a
+        // real G923; drawn the wrong way it would hold the rim against the
+        // lock. This is the way out for a tester who meets that. Machine-local
+        // (it answers for the wheel on this PC). Off by default.
+        public bool SteeringRangeStopOff { get; set; } = false;
         // Kerb strike softening for the iRacing takeover. iRacing publishes
         // each corner's shock velocity six times a frame beside the torque
         // sub-samples, and a kerb strike is a burst on one wheel. The torque

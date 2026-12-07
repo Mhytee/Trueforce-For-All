@@ -127,6 +127,21 @@ namespace TrueforceForAll.Core
             return Math.Abs(rimDeg) <= Math.Max(limit, 5f);
         }
 
+        /// <summary>The range to assume the wheel is at when deciding whether a
+        /// write narrows it, and where the rim sits inside it: the widest of
+        /// what was seen on the USB bus and what the plugin itself set on this
+        /// connection, else the wheel's full travel. A range carried over from
+        /// an earlier session proves nothing (the wheel may have been widened
+        /// on its menu or in G HUB since), and assuming too narrow lets a
+        /// narrowing through as "no change" with the rim past the new edge.
+        /// Assuming too wide only makes the check stricter.</summary>
+        public static int NarrowingBaseDeg(int seenDeg, int setThisSessionDeg, int maxDeg)
+        {
+            int known = Math.Max(seenDeg, setThisSessionDeg);
+            if (known <= 0) return maxDeg;
+            return maxDeg > 0 && known > maxDeg ? maxDeg : known;
+        }
+
         /// <summary>Which remembered rotation applies, and which one the panel
         /// edits: the car's when it has one (it needs no game entry, and wins
         /// over the game's), else the game's. None when nothing is remembered:
