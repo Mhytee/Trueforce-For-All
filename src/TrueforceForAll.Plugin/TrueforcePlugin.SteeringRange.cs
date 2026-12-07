@@ -45,6 +45,11 @@
 //     Simulator pipe). Editing a preset must not move the wheel.
 //   * A remembered rotation stays asked for until a write lands. A write
 //     that fails is retried every few seconds and the panel says so.
+//   * A wheel that drops off and comes back is at its own range, so its
+//     remembered rotation is set again. Noticed through the stream's fault
+//     in Normal mode; otherwise through the settings channel going silent
+//     (G PRO, RS50) or, for a PlayStation G923, which cannot be read, the
+//     wheel reappearing on the bus.
 //   * Narrowing waits until the rim is inside the new range by a small
 //     margin (owner, 2026-12-04: not until it is centered and still): a
 //     range that lands with the rim past its edge snaps the wheel (mescon's
@@ -112,6 +117,8 @@ namespace TrueforceForAll.Plugin
         private volatile string _carNamedLiveId;       // the car the game last named live (DataUpdate), never a pick or a held id
         private volatile bool _rangeChannelLost;       // a channel that had answered went silent: ask for the rotation again
         private bool _rangeReadAnswered;               // a read answered on the open channel (worker, under the busy flag)
+        private int _rangeHeardBeforeLoss;             // what that channel last heard before it went silent (worker)
+        private volatile int _rangeLossGen = -1;       // the re-assert raised for that silence
         private volatile bool _rangeEditHold;          // a car preset edit is starting or ending
         private volatile bool _rangeWheelLost;         // a wheel whose stream faulted is back: start over
         private volatile bool _rangeFaultSeen;         // the stream faulted; the wheel is not back yet
@@ -120,6 +127,11 @@ namespace TrueforceForAll.Plugin
         private string _rangeCarCandidate;             // a new active car, seen on one tick so far
         private WheelSteeringReader _rangeRimReader;   // the rim, for a narrowing, where no reader runs
         private int _rangeRimReaderBusy;
+        private long _rangeNextPresenceTicks;          // next look for a PlayStation G923 on the bus
+        private volatile int _rangePresence = -1;      // that wheel on the bus: 1 here, 0 gone, -1 not looked
+        private volatile bool _rangeBusChanged;        // a device came or went: look now
+        private bool _rangeBusWatchTried;              // subscribed to HidSharp's device-change event (tick)
+        private object _rangeBusHandler;               // that handler; object, so the field never needs the event's type
 
         // Following the wheel (G PRO, RS50): hearing a change made outside
         // the plugin, so the panel can show it. Nothing is saved from here.
@@ -152,6 +164,7 @@ namespace TrueforceForAll.Plugin
         private static readonly long RangeStopRampTicks   = Stopwatch.Frequency * 3 / 10;  // 300 ms
         private static readonly long RangeSettleTicks     = Stopwatch.Frequency;           // a heard change must hold 1 s
         private static readonly long RangeQueryTicks      = Stopwatch.Frequency * 20;      // ask, for changes not announced
+        private static readonly long RangePresenceTicks   = Stopwatch.Frequency * 5;       // look for a wheel that cannot be asked
 
         /// <summary>Stored as a game's rotation when its "Remember for this
         /// game" box is unticked: that box is ticked by default (owner,
@@ -357,7 +370,13 @@ namespace TrueforceForAll.Plugin
                 // remembered rotation again. Not for a channel that never
                 // answered: that wheel cannot be read, and asking again would
                 // write each time the 20 s follow read gave up.
-                if (_rangeReadAnswered) _rangeChannelLost = true;
+                if (_rangeReadAnswered)
+                {
+                    // Kept before the drop forgets it: a wheel that answers
+                    // again at this same range never reset (WriteSteeringRange).
+                    _rangeHeardBeforeLoss = _rangeWheelReportsDeg;
+                    _rangeChannelLost = true;
+                }
                 DropRangeChannels();
             }
             return deg;
@@ -754,7 +773,19 @@ namespace TrueforceForAll.Plugin
             // answers (the worker reads first and sends nothing when the wheel
             // is already there). While it is away, the tries fail and back off
             // like any failed write, and the panel says so.
-            if (_rangeChannelLost) { _rangeChannelLost = false; RaiseRangeReassert(); }
+            // The rim reader goes too: it was reading the wheel that went quiet,
+            // and a reader healed onto a new handle keeps its last position.
+            // The write may skip when the wheel answers at the range it had
+            // (WriteSteeringRange), but only for a re-assert the silence alone
+            // raised: one still waiting from a game, car or restart must land.
+            if (_rangeChannelLost)
+            {
+                _rangeChannelLost = false;
+                bool onlyLoss = !_rangeReassert || _rangeLossGen == _rangeReassertGen;
+                RaiseRangeReassert();
+                _rangeLossGen = onlyLoss ? _rangeReassertGen : -1;
+                ReleaseRangeRimReader();
+            }
 
             // The remembered rotation (0 = leave the wheel as it is; nothing is
             // ever put back), and the panel's one-time set. A game starting
@@ -763,6 +794,7 @@ namespace TrueforceForAll.Plugin
             // what the plugin last wrote, since the wheel may have moved since.
             int want = WantedSteeringRangeDeg(_rangeGame);
             ScheduleRangeListen(now, want);
+            ScheduleRangePresence(now, want);
             int ask = System.Threading.Volatile.Read(ref _rangeAskDeg);
             if (ask > 0 && (MasterMode == TrueforceMasterMode.Off || (_rangeReassert && want > 0)))
             {
@@ -1003,6 +1035,22 @@ namespace TrueforceForAll.Plugin
                         $"[TF4ALL] Steering rotation: the wheel was at {(before > 0 ? before + " degrees" : "an unreadable range")} before the plugin changed it.");
                 }
                 if (_rangeHidpp == null) { RangeWriteFailed(); return; }   // two silent reads: dropped
+                // Asked again only because the channel went silent, and the
+                // wheel answers at the range it reported before: it never
+                // reset (two reads lost while it stayed plugged in), so what
+                // is on it stays, a change made on its menu included. A wheel
+                // back from a power cycle at another range is set as usual.
+                if (!fromPanel && reassertGen == _rangeLossGen && before > 0 && before == _rangeHeardBeforeLoss)
+                {
+                    _rangeHeardBeforeLoss = 0;
+                    _rangeWriteFailing = false;
+                    System.Threading.Interlocked.Exchange(ref _rangeFailCount, 0);
+                    if (reassertGen == _rangeReassertGen) _rangeReassert = false;
+                    SimHub.Logging.Current.Info(
+                        $"[TF4ALL] Steering rotation: the wheel answers again at {before} degrees, as before it went quiet; nothing to set.");
+                    try { SteeringRangeApplied?.Invoke(); } catch { }
+                    return;
+                }
                 // The channel's first open and that read take time, so the rim
                 // is looked at here, not where the tick decided.
                 if (!RimAllowsRange(degrees, before > 0 ? before : SteeringRangeMaxDeg, Stopwatch.GetTimestamp())) return;
@@ -1149,6 +1197,105 @@ namespace TrueforceForAll.Plugin
             });
         }
 
+        /// <summary>From the tick. A PlayStation G923 cannot be asked its
+        /// range, and outside Normal mode there is no stream to fault, so
+        /// nothing noticed it being switched off and on: it came back at its
+        /// own range (after the switch back to PC mode, by the plugin or by G
+        /// HUB, which may set a range of its own) while the plugin went on
+        /// taking it for the remembered one. While the plugin has a rotation
+        /// on such a wheel, or wants one, look for the wheel on the bus: at
+        /// once when Windows reports a device coming or going (a short absence
+        /// must not fall between two looks), and every 5 s besides (one HID
+        /// enumeration, as the wheel rediscovery does). Once it is back after
+        /// being gone, start over. Normal mode has the stream's fault for that
+        /// (TryBringUpDevice).</summary>
+        private void ScheduleRangePresence(long now, int want)
+        {
+            bool normal = MasterMode == TrueforceMasterMode.Normal;
+            if (normal || (want <= 0 && _rangeOnWheelDeg <= 0)
+                || WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString) != WheelRotationRange.Transport.ClassicF8)
+            {
+                // Normal mode watches through the stream's fault, and a stream
+                // that never ran while the wheel was away cannot fault. A wheel
+                // last seen gone is handed over: started over now if it is
+                // already up again, else when its bring-up succeeds.
+                if (normal && _rangePresence == 0)
+                {
+                    if (_device != null) _rangeWheelLost = true;
+                    else _rangeFaultSeen = true;
+                }
+                _rangePresence = -1;
+                return;
+            }
+            EnsureRangeBusWatch();
+            if (!_rangeBusChanged && now < _rangeNextPresenceTicks) return;
+            if (System.Threading.Interlocked.CompareExchange(ref _rangeBusy, 1, 0) != 0) return;
+            _rangeBusChanged = false;
+            _rangeNextPresenceTicks = now + RangePresenceTicks;
+            int pid = _hidWheelPid;
+            Task.Run(() =>
+            {
+                try
+                {
+                    bool here = false;
+                    foreach (var unused in HidSharp.DeviceList.Local.GetHidDevices(WheelDiscovery.LogitechVid, pid))
+                    {
+                        here = true;
+                        break;
+                    }
+                    int was = _rangePresence;
+                    _rangePresence = here ? 1 : 0;
+                    // Back after being gone, or here with a fault noted in
+                    // Normal mode and no bring-up since (the mode changed
+                    // first, and no bring-up runs outside Normal).
+                    if (here && (was == 0 || _rangeFaultSeen))
+                    {
+                        // The tick starts over, and logs it, once nothing is in
+                        // flight. That fault is this same return: nothing is
+                        // left to start over for.
+                        _rangeFaultSeen = false;
+                        _rangeWheelLost = true;
+                    }
+                }
+                catch { }
+                finally { System.Threading.Interlocked.Exchange(ref _rangeBusy, 0); }
+            });
+        }
+
+        /// <summary>Subscribe once to HidSharp's device-change event, for the
+        /// presence look; only a wheel that needs the look pays for it. The
+        /// handler runs on HidSharp's thread and only raises a flag. Should
+        /// the HidSharp SimHub loads lack the event, the 5 s look remains.</summary>
+        private void EnsureRangeBusWatch()
+        {
+            if (_rangeBusWatchTried) return;
+            _rangeBusWatchTried = true;
+            try { SubscribeRangeBusWatch(); }
+            catch (Exception ex)
+            {
+                SimHub.Logging.Current.Info(
+                    "[TF4ALL] Steering rotation: no device-change events (" + ex.Message + "); looking for the wheel every 5 s.");
+            }
+        }
+
+        // Kept apart, and never inlined, so that a HidSharp without the event
+        // fails only these calls (caught above), never the class around them.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void SubscribeRangeBusWatch()
+        {
+            EventHandler<HidSharp.DeviceListChangedEventArgs> h = (s, e) => _rangeBusChanged = true;
+            HidSharp.DeviceList.Local.Changed += h;
+            _rangeBusHandler = h;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void UnsubscribeRangeBusWatch()
+        {
+            var h = _rangeBusHandler as EventHandler<HidSharp.DeviceListChangedEventArgs>;
+            _rangeBusHandler = null;
+            if (h != null) HidSharp.DeviceList.Local.Changed -= h;
+        }
+
         /// <summary>Worker, under the busy flag (so never mid-write). Take what
         /// the wheel last told us; a change from a value already known is a
         /// change made outside the plugin (its menu, an onboard profile, G HUB
@@ -1195,6 +1342,7 @@ namespace TrueforceForAll.Plugin
             _rangeReadFails = 0;
             _rangeReadAnswered = false;
             _rangeChannelLost = false;   // starting over asks again anyway
+            _rangeHeardBeforeLoss = 0;
             // What follows is carried over from an earlier session: good for
             // the panel and the stop's ramp, not for deciding what is safe.
             _rangeOnWheelThisSession = false;
@@ -1233,6 +1381,7 @@ namespace TrueforceForAll.Plugin
             try { f8?.Dispose(); } catch { }
             var rim = _rangeRimReader; _rangeRimReader = null;
             try { rim?.Dispose(); } catch { }
+            try { UnsubscribeRangeBusWatch(); } catch { }
         }
 
         // ---- The drawn stop (FFB thread) -------------------------------------------
