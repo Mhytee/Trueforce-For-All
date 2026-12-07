@@ -596,6 +596,43 @@ question faster than any column will.
 
 ---
 
+### 2.7 Health facts (`telemetry.health`, migration 0153)
+
+One jsonb per install-day: `stream`, `game`, `data`, `fx`, `panel` (present only
+when true) and two enums, `tap` (notinstalled, simhubnotadmin, needsadmin,
+nowheelfound, error, tapping) and `upd` (failed, current, available). Client:
+`Core/UsageHealth.cs` and `TrueforcePlugin.UsageHealth.cs`.
+
+- It is the union of the day's reports, not one sample. Besides the daily ping,
+  the plugin sends a health-only report each time the day's facts change, and
+  the server merges them: flags OR together, `tap` keeps `tapping` once seen,
+  `upd` keeps the highest of failed < current < available.
+- A missing key means "did not happen while the plugin was sampling", which
+  starts a few seconds after SimHub does. Null `health` on a day means no
+  0.6.0+ build reported that day, not that nothing worked.
+- `panel` with `upd = 'available'` is the closest thing to "the update button
+  was on screen". The button lives only in the plugin's own page.
+- Rows before 0.6.0 have no `health`; never read its absence as a failure in a
+  cohort that mixes versions.
+
+### 2.8 Field meanings an adversarial review corrected (2026-12-06)
+
+- `wheel` is `Settings.LastUsedWheel`: the last supported wheel ever detected,
+  persisted, never cleared. Null means none detected yet in the install's life
+  (often only the first ping), not "unplugged that day".
+- One-day installs do carry game rows (about 41%): the ping folds in the game
+  running at ping time. A one-day install with no game row says nothing.
+- `first_version = '0.5.0'` means no settings file existed at first run: a new
+  install, which can be a second PC or a clean reinstall. `'<=X'` is
+  `LastSeenVersion`, not "last ran X", so pre-0.4.0 stamps are a lower bound.
+- Dev builds have reported their next release's version since 2026-09-30, so
+  version alone cannot separate dev from release.
+- Game-days arrive late (86% within a day), so compare a current window with the
+  previous one as it was known at the same lag.
+- Games with no built-in of their own get a copy of the Assetto Corsa built-in,
+  so grouping preset bodies by the built-in they resemble lumps ETS2, ATS,
+  RaceRoom and others under Assetto Corsa. Group by `game`.
+
 ## 3. Useful queries
 
 ### Fleet shape right now

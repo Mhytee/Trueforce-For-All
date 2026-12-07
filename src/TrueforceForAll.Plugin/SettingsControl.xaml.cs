@@ -241,6 +241,9 @@ namespace TrueforceForAll.Plugin
             // Support prompt fires on entering the plugin page, so it is scoped to
             // our own surface and never intrudes elsewhere in SimHub.
             IsVisibleChanged += OnSupportPromptVisibilityChanged;
+            // Usage health "panel": the panel, and with it the header's update
+            // button, was actually on screen today.
+            IsVisibleChanged += (s, e) => { if (IsVisible) { try { _plugin?.NoteUsagePanelShown(); } catch { } } };
 
             // Host the preset library inline as the Presets tab. LibraryChanged
             // keeps the always-visible header combos + the live engine in sync

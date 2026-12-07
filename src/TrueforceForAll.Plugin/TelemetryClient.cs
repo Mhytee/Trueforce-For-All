@@ -39,6 +39,10 @@ namespace TrueforceForAll.Plugin
         /// <summary>Game names whose preset body was stored.</summary>
         public readonly System.Collections.Generic.HashSet<string> Presets =
             new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>The day's health facts were stored (migration 0153). False
+        /// from a server that predates them, so the caller re-sends.</summary>
+        public bool HealthStored;
     }
 
     internal sealed class TelemetryClient
@@ -68,11 +72,13 @@ namespace TrueforceForAll.Plugin
         /// per item instead of trusting the status code. The two language codes
         /// (<paramref name="uiLang"/>, <paramref name="fmtLang"/>) are stateless
         /// and resent on every ping, so they have no receipt key, and the same is
-        /// true of <paramref name="firstVersion"/>.</summary>
+        /// true of <paramref name="firstVersion"/>. <paramref name="healthJson"/> is
+        /// today's UsageHealth object; it comes last so the existing positional
+        /// callers keep compiling.</summary>
         public void SendPing(string anonId, string pluginVersion, string wheel,
             string game, string settingsJson, string gamesJson = null, string gamePresetsJson = null,
             string uiLang = null, string fmtLang = null, string firstVersion = null,
-            Action<TelemetryReceipt> onSent = null)
+            Action<TelemetryReceipt> onSent = null, string healthJson = null)
         {
             if (string.IsNullOrWhiteSpace(anonId)) return;
             if (!TryResolve(out string baseUrl, out string anonKey)) return;
@@ -80,7 +86,7 @@ namespace TrueforceForAll.Plugin
             string body;
             try
             {
-                body = new JObject
+                var bodyObj = new JObject
                 {
                     ["p_anon_id"]        = anonId.Trim(),
                     ["p_plugin_version"] = NullIfEmpty(pluginVersion),
@@ -92,7 +98,12 @@ namespace TrueforceForAll.Plugin
                     ["p_ui_lang"]        = NullIfEmpty(uiLang),           // two-letter Windows display language, or null
                     ["p_fmt_lang"]       = NullIfEmpty(fmtLang),          // two-letter regional-format language, or null
                     ["p_first_version"]  = NullIfEmpty(firstVersion),     // version this INSTALL started on ("0.4.1", "<=0.4.0", "pre-0.4.1")
-                }.ToString(Newtonsoft.Json.Formatting.None);
+                };
+                // Only when there is something to say, so a ping with no health
+                // facts has exactly the shape older servers accept.
+                var health = ParseOrNull(healthJson);
+                if (health.Type == JTokenType.Object) bodyObj["p_health"] = health;
+                body = bodyObj.ToString(Newtonsoft.Json.Formatting.None);
             }
             catch (Exception ex)
             {
@@ -169,6 +180,9 @@ namespace TrueforceForAll.Plugin
             };
             AddStrings(o["games"]   as JArray, r.Games);
             AddStrings(o["presets"] as JArray, r.Presets);
+            r.HealthStored = o["health"] != null
+                             && o["health"].Type == JTokenType.Boolean
+                             && (bool)o["health"];
             return r;
         }
 

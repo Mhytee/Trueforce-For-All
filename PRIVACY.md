@@ -193,8 +193,19 @@ They are there so we can see which languages a translated version of the
 plugin would reach. Neither code carries a region, so "de" covers Germany,
 Austria, and Switzerland alike. A report never contains your name, email,
 or account, or any free text you type such as an OLED greeting or a dash
-driver name, and your IP address is not stored on these records. A report
-is sent at most once a day.
+driver name, and your IP address is not stored on these records. The full
+report is sent at most once a day. A short report carrying only the checks
+described below is also sent when one of them changes during the day, a
+handful of times a day at most.
+
+A report also says whether the basic pieces worked that day: whether the
+connection to the wheel was running, whether a game was detected and was
+sending data, whether the wheel received any effect, the state of the force
+feedback capture, the result of the update check, and whether the plugin's
+settings page was opened. Each is a yes or no, or one of a few fixed values.
+None of it is a log, a file, or anything from your screen. They are there to
+find out why some people stop using the plugin after their first day, and
+why some never update.
 
 The first-run version is stamped once and never changes afterward. It is
 there so an update can be told apart from a new install: both look
@@ -202,8 +213,8 @@ identical otherwise, which makes a download count impossible to read. It
 records only a version number, never a date or a time.
 
 Why: to know how many people use the plugin, which features and settings
-matter, and which languages to translate it into, so development follows
-real use. The lawful basis for EU and UK users is legitimate interest, and
+matter, which languages to translate it into, and what goes wrong for people
+who stop using it, so development follows real use. The lawful basis for EU and UK users is legitimate interest, and
 you can turn it off at any time.
 
 ## Who processes the data

@@ -5268,6 +5268,9 @@ namespace TrueforceForAll.Plugin
                     TimeSpan.FromMinutes(2), TimeSpan.FromHours(6));
             }
             catch { /* timer construction never fatal to boot */ }
+            // Today's health facts, sampled every few seconds and reported when they
+            // change (TrueforcePlugin.UsageHealth.cs). Same gates as the ping.
+            StartUsageHealth();
             // Prune the queued game-days on every start, whatever the toggle says. This
             // is the one pruner an opted-out install ever reaches: everything else in
             // this feature sits behind ShareUsageStats, so without it a user who turned
@@ -7692,6 +7695,7 @@ namespace TrueforceForAll.Plugin
             _autoPullTimer = null;
             try { _sessionHeartbeatTimer?.Dispose(); } catch { }
             try { _usagePingTimer?.Dispose(); } catch { }
+            StopUsageHealth();
             _sessionHeartbeatTimer = null;
 
             // Stop watching the language folder so a late edit cannot reload
@@ -26796,6 +26800,7 @@ namespace TrueforceForAll.Plugin
                 var    commitOwner = Settings;              // identity checked at commit
                 string uiLang = UsageLanguage.UiLang();
                 string fmtLang = UsageLanguage.FmtLang();
+                string healthJson = UsageHealthForPing(out string healthKey);
                 // One line per ping, so what was sent is answerable from a log alone.
                 // Without it the only telemetry lines are failures, and a ping that
                 // carried nothing looks exactly like a ping that never happened; that
@@ -26811,8 +26816,13 @@ namespace TrueforceForAll.Plugin
                     Settings.LastUsedWheel, game, sendSnapshot ? snapshot : null,
                     gamesJson, gamePresetsJson,
                     uiLang, fmtLang, (Settings.FirstInstalledVersion ?? "").Trim(),
-                    receipt => CommitUsagePing(commitOwner, today, commitHash, commitDays,
-                                               stagedPresetHashes, receipt));
+                    receipt =>
+                    {
+                        CommitUsagePing(commitOwner, today, commitHash, commitDays,
+                                        stagedPresetHashes, receipt);
+                        CommitUsageHealth(healthKey, receipt);
+                    },
+                    healthJson);
             }
             catch (Exception ex)
             {
@@ -38574,7 +38584,15 @@ namespace TrueforceForAll.Plugin
         {
             private readonly TrueforcePlugin _p;
             public DeviceSink(TrueforcePlugin p) { _p = p; }
-            public void Push(float[] samples, int count) => _p._device?.PushFloats(samples, count);
+            public void Push(float[] samples, int count)
+            {
+                var d = _p._device;
+                if (d == null) return;
+                d.PushFloats(samples, count);
+                // Usage health "fx": did the wheel get anything a hand could feel.
+                // One volatile read per push once the latch is set.
+                if (!_p._usageFxSeen && !d.IsPaused) _p.NoteUsageFx(samples, count);
+            }
         }
 
         private void ProducerLoop()
