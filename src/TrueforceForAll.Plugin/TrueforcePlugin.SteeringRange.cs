@@ -792,9 +792,10 @@ namespace TrueforceForAll.Plugin
             // The takeover routes author in their own sign space and carry the
             // sim's own lock; never draw a second wall there.
             if (_forceMode == ForceModeIRacing) return false;
-            var s = Settings;
-            float strength = s?.SteeringRangeStopStrength ?? 1f;
-            if (strength <= 0f) return false;
+            // Always full strength: a rotation limit is a stop, not a setting
+            // (owner, 2026-12-05). If it bounces at the edge on a G923, tune
+            // it here, once, for everyone.
+            const float strength = 1f;
             var sr = _steeringReader;
             if (sr == null || !sr.IsRunning || sr.LastUpdateTicks == 0) return false;
 

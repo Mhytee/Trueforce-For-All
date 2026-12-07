@@ -2718,7 +2718,7 @@
   "SteeringRange_Status_Outside_Fmt": "The wheel is at {0} degrees, not the {1} remembered here. The plugin sets {1} again the next time the game starts.",
   "SteeringRange_Status_Set_Fmt": "The wheel is set to {0} degrees.",
   "SteeringRange_Status_Waiting_Fmt": "The wheel changes to {0} degrees once you turn it closer to center.",
-  "SteeringRange_StopHelp": "This wheel has no stop of its own while the plugin drives it, so the plugin adds one at the edge. 1.00 is a wall. The motor is small, so a hard push can still get past it.",
+  "SteeringRange_StopHelp": "The plugin adds a stop at the edge. The motor is small, so a hard push can still get past it.",
   "SupportPrompt_AlreadySupporting": "Already supporting? Sign in on the Account tab, then use Link Patreon. If you donated another way, message me on Discord.",
   "SupportPrompt_Bullet1": "Trueforce haptics in games with no native support",
   "SupportPrompt_Bullet2": "Improved force feedback in a growing list of games",

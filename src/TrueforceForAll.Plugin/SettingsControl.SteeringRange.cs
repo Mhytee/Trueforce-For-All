@@ -2,8 +2,8 @@
 // range (owner, 2026-12-01): the slider sets the wheel, and "Remember for this
 // game" (ticked by default, owner 2026-12-04) or "Remember for this car" sets
 // it again each time, the car's winning. A rotation changed outside the plugin
-// is shown, with a one-click Remember button; it is never saved on its own. G923
-// only: the strength of the stop the plugin draws at the edge. The plugin
+// is shown, with a one-click Remember button; it is never saved on its own. On
+// a G923 a help line says the plugin draws the stop at the edge. The plugin
 // side is TrueforcePlugin.SteeringRange.cs; every write to the wheel happens
 // there, debounced and only with the rim centered, so a slider drag here
 // writes nothing to the hardware until it settles.
@@ -73,12 +73,6 @@ namespace TrueforceForAll.Plugin
                 if (SteeringRangeStopPanel != null)
                     SteeringRangeStopPanel.Visibility = _plugin.SteeringRangeDrawsStop
                         ? Visibility.Visible : Visibility.Collapsed;
-                if (SteeringRangeStopSlider != null)
-                {
-                    SteeringRangeStopSlider.Value = _plugin.Settings?.SteeringRangeStopStrength ?? 1.0;
-                    if (SteeringRangeStopText != null)
-                        SteeringRangeStopText.Text = SteeringRangeStopSlider.Value.ToString("F2");
-                }
                 BuildSteeringRangePresets(min, max);
                 SyncSteeringRangePresets();
                 if (SteeringRangeHeaderValue != null)
@@ -392,15 +386,6 @@ namespace TrueforceForAll.Plugin
             _plugin.SetSteeringRangeNow(deg);
             SyncSteeringRangePresets();
             UpdateSteeringRangeStatus();
-        }
-
-        private void SteeringRangeStop_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (SteeringRangeStopText != null && SteeringRangeStopSlider != null)
-                SteeringRangeStopText.Text = SteeringRangeStopSlider.Value.ToString("F2");
-            if (_suppressEvents || _plugin == null || _plugin.Settings == null || SteeringRangeStopSlider == null) return;
-            _plugin.Settings.SteeringRangeStopStrength = (float)SteeringRangeStopSlider.Value;
-            _plugin.PersistSettings();
         }
     }
 }

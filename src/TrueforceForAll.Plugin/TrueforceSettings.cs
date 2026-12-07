@@ -1758,13 +1758,6 @@ namespace TrueforceForAll.Plugin
         // next. Without this the G923's drawn stop would be off in a game with
         // no entry of its own. Machine-local (it describes this PC's hardware).
         public Dictionary<string, int> SteeringRangeLastSetByWheel { get; set; } = new Dictionary<string, int>();
-        // The stop the plugin draws at the range's edge on a wheel that does
-        // not hold its own while our stream runs (the G923). Always drawn, set
-        // here or in G HUB (owner, 2026-11-29: it is what a rotation limit is
-        // expected to do). Force at the wall as a share of full scale; 1 is a
-        // wall.
-        public float SteeringRangeStopStrength { get; set; } = 1.0f;
-
         // Kerb strike softening for the iRacing takeover. iRacing publishes
         // each corner's shock velocity six times a frame beside the torque
         // sub-samples, and a kerb strike is a burst on one wheel. The torque

@@ -89,11 +89,11 @@ namespace TrueforceForAll.Plugin
             // iRacing soft lock. Travels: normalised to the car's own lock,
             // nothing wheel-specific in it.
             "IRacingSoftLockEnabled", "IRacingSoftLockStrength",
-            // Steering rotation per game and car, and its stop. Travels: a
+            // Steering rotation per game and car. Travels: a
             // preference about how the person likes each game to steer. Each
             // value is clamped to whatever wheel it lands on, so a 1080 set on
             // a G PRO becomes 900 on a G923 rather than a refused write.
-            "SteeringRangeByGame", "SteeringRangeByCar", "SteeringRangeStopStrength",
+            "SteeringRangeByGame", "SteeringRangeByCar",
             // iRacing kerb strike softening. Travels: it reads the sim's own
             // shock speeds and torque, nothing wheel-specific in it.
             "IRacingKerbSofteningEnabled", "IRacingKerbSoftening", "IRacingKerbSensitivity",

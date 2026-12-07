@@ -3004,15 +3004,6 @@
                           Checked="SteeringRangeCar_Changed" Unchecked="SteeringRangeCar_Changed"
                           ToolTip="{loc:T SteeringRange_RememberCar_Tip}" ToolTipService.ShowOnDisabled="True"/>
                 <StackPanel x:Name="SteeringRangeStopPanel">
-                <Grid Margin="0,0,0,2">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/></Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_IRacingSoftLockStopStrength}" Style="{StaticResource LabelText}"
-                               ToolTip="{loc:T TelemetryFfb_IRacingSoftLockStopStrength_Tip}"/>
-                    <Slider     Grid.Column="1" x:Name="SteeringRangeStopSlider" Minimum="0.1" Maximum="1.0" SmallChange="0.05" LargeChange="0.1"
-                                ToolTip="{loc:T TelemetryFfb_IRacingSoftLockStopStrength_Tip}"
-                                TickFrequency="0.1" ValueChanged="SteeringRangeStop_ValueChanged" VerticalAlignment="Center"/>
-                    <Border Visibility="{Binding Visibility, ElementName=SteeringRangeStopText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="SteeringRangeStopText" Text="1.00"/></Border>
-                </Grid>
                 <TextBlock Style="{StaticResource HelpText}" Margin="140,0,0,8"
                            Text="{loc:T SteeringRange_StopHelp}"/>
                 </StackPanel>
