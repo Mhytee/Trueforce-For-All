@@ -210,7 +210,25 @@ namespace TrueforceForAll.Core
             catch (Exception ex)
             {
                 _log($"[F8-LED] write failed (value=0x{value & 0xFF:X2}): {ex.Message}");
+                // A timeout is a busy bus (the game's force shares this
+                // collection), not a dead handle: keep it.
+                if (!(ex is TimeoutException)) DropDeadStream(s);
                 return false;
+            }
+        }
+
+        /// <summary>A write that throws is a handle left open on nothing: the
+        /// wheel was switched off or unplugged, and it comes back under a new
+        /// handle. Let it go, so IsOpen says so and the owner opens a fresh one,
+        /// instead of failing (and logging) every write until SimHub restarts.</summary>
+        private void DropDeadStream(HidStream dead)
+        {
+            lock (_io)
+            {
+                if (!ReferenceEquals(_stream, dead)) return;
+                try { dead.Dispose(); } catch { }
+                _stream = null;
+                _lastSetBits = -1;
             }
         }
 

@@ -5715,6 +5715,10 @@ namespace TrueforceForAll.Plugin
             WheelStatus = Loc.F("Plugin_VID0xPID0x_Fmt", modelLabel, match.Vid, match.Pid, (match.Unverified ? Loc.T("Plugin_UnconfirmedModel") : ""));
             WheelStatusState = WheelStatusKind.Detected;
             SimHub.Logging.Current.Info($"[TF4ALL] Found {WheelStatus}.");
+            // The wheel is here: a G923 light channel waiting out a long retry
+            // (DriveG923Leds) tries again at once.
+            System.Threading.Interlocked.Exchange(ref _g923OpenFails, 0);
+            System.Threading.Interlocked.Exchange(ref _g923RetryAtTicks, 0);
 
             // Remember the last wheel used on this PC for the Account "Active sessions"
             // list. Machine-local + persisted so it survives unplugs and restarts; only
@@ -9977,7 +9981,13 @@ namespace TrueforceForAll.Plugin
         // 0x807A instead (see the level path above); routing it here would open
         // an input-only collection and every write would be rejected.
         private const int G923LedCount = 5;
-        private int _g923OpenState;   // 0 idle, 1 opening, 2 open, 3 failed
+        private int _g923OpenState;   // 0 idle, 1 opening, 2 open, 3 failed (tried again from _g923RetryAtTicks)
+        private long _g923RetryAtTicks;
+        private long _g923OpenedAtTicks;
+        private int _g923OpenFails;
+
+        private static long G923RetryWait(int fails) =>
+            fails > 12 ? Stopwatch.Frequency * 30 : Stopwatch.Frequency * 5;
 
         /// <param name="carLevel">Whole steps the active car's own data asks
         /// for, or null to fill from <paramref name="pct"/> on the plain ramp.
@@ -10002,6 +10012,28 @@ namespace TrueforceForAll.Plugin
                     msg => SimHub.Logging.Current.Info(msg));
                 _f8Leds = f8;
             }
+            // A handle that died (the wheel was switched off or unplugged; the
+            // channel lets go of it at a failed write) or an open that failed
+            // is tried again: every 5 s for the first minute, then every 30 s,
+            // one HID enumeration and a log line each while the wheel is away.
+            // One failure used to leave the lights dark until SimHub restarted.
+            // A write failing within 10 s of an open counts as a failed open:
+            // a collection that opens but refuses every write would otherwise
+            // be reopened every few ticks. Finding the wheel again (DiscoverWheel)
+            // clears the wait.
+            if (_g923OpenState == 2 && !f8.IsOpen)
+            {
+                long nowT = Stopwatch.GetTimestamp();
+                bool soon = nowT - System.Threading.Interlocked.Read(ref _g923OpenedAtTicks) < Stopwatch.Frequency * 10;
+                int fails = 1;
+                if (soon) fails = System.Threading.Interlocked.Increment(ref _g923OpenFails);
+                else System.Threading.Interlocked.Exchange(ref _g923OpenFails, 1);
+                System.Threading.Interlocked.Exchange(ref _g923RetryAtTicks, nowT + G923RetryWait(fails));
+                _g923OpenState = 3;
+            }
+            if (_g923OpenState == 3
+                && Stopwatch.GetTimestamp() >= System.Threading.Interlocked.Read(ref _g923RetryAtTicks))
+                _g923OpenState = 0;
             if (_g923OpenState == 0)
             {
                 _g923OpenState = 1;
@@ -10010,6 +10042,10 @@ namespace TrueforceForAll.Plugin
                 {
                     bool ok = false;
                     try { ok = chan.Open(); } catch { }
+                    long t = Stopwatch.GetTimestamp();
+                    if (ok) System.Threading.Interlocked.Exchange(ref _g923OpenedAtTicks, t);
+                    else System.Threading.Interlocked.Exchange(ref _g923RetryAtTicks,
+                        t + G923RetryWait(System.Threading.Interlocked.Increment(ref _g923OpenFails)));
                     _g923OpenState = ok ? 2 : 3;
                 });
                 return;
@@ -38979,7 +39015,21 @@ namespace TrueforceForAll.Plugin
         /// every few seconds and only until a wheel answers.</summary>
         private void MaybeRediscoverWheel()
         {
-            if (_shuttingDown || _hidWheelPid != 0) return;
+            if (_shuttingDown) return;
+            // A wheel already found is looked for again in two cases. The last
+            // pass found nothing (a miss keeps the old identity). Or it is a
+            // PlayStation G923, which loses PC mode when it is switched off and
+            // boots back as 0xC267, where nothing here can use it: Normal mode's
+            // bring-up runs discovery, and with it the PC-mode switch, but this
+            // mode never brings the wheel up, so the switch never went out and
+            // the wheel stayed unusable (its rotation unset, the status pill
+            // wrong, Normal unable to take it back) until G HUB was run. Not in
+            // Off, which touches nothing: the switch USB-resets the wheel. Whether
+            // a 0xC267 is there is looked at off the tick, at this same cadence.
+            bool known = _hidWheelPid != 0 && WheelStatusState == WheelStatusKind.Detected;
+            bool psRecheck = known && _hidWheelPid == WheelPcModeSwitch.G923PcPid
+                             && MasterMode != TrueforceMasterMode.Off;
+            if (known && !psRecheck) return;
             if (System.Threading.Volatile.Read(ref _recoveryInProgress) != 0) return;
             if (_isGHubRunning) return;   // it holds the HID; nothing to find until it closes
 
@@ -38992,6 +39042,13 @@ namespace TrueforceForAll.Plugin
             {
                 try
                 {
+                    // The known G923 is looked for again only once it shows up
+                    // in PlayStation mode with no PC-mode one left. The pass then
+                    // misses it, which sends the switch, and the passes after
+                    // find it as 0xC266 again. (A second wheel in PlayStation
+                    // mode beside a working one is left alone, as before: the
+                    // pass would only find the working one again, every 3 s.)
+                    if (psRecheck && (!WheelPcModeSwitch.AnyPresent() || WheelPcModeSwitch.PcModePresent())) return;
                     WheelMatch found;
                     if (DiscoverWheel(out found))
                         SimHub.Logging.Current.Info(

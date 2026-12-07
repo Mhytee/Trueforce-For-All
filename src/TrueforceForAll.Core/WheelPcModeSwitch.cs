@@ -46,6 +46,9 @@ namespace TrueforceForAll.Core
         /// (which WheelDiscovery supports) once switched.</summary>
         public const ushort G923PsPid = 0xC267;
 
+        /// <summary>The same wheel in PC mode, after the switch.</summary>
+        public const ushort G923PcPid = 0xC266;
+
         // Report id the wheel expects while still in PlayStation mode. The Linux
         // driver forces it explicitly rather than using whichever id the
         // descriptor's output report carries, so it is part of the command.
@@ -73,6 +76,19 @@ namespace TrueforceForAll.Core
             try
             {
                 foreach (var unused in DeviceList.Local.GetHidDevices(WheelDiscovery.LogitechVid, G923PsPid))
+                    return true;
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>True when a G923 is on the bus in PC mode (0xC266; a G PRO
+        /// in G923 compatibility mode shows up the same way).</summary>
+        public static bool PcModePresent()
+        {
+            try
+            {
+                foreach (var unused in DeviceList.Local.GetHidDevices(WheelDiscovery.LogitechVid, G923PcPid))
                     return true;
             }
             catch { }
