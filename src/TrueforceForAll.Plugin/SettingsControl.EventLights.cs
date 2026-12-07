@@ -210,15 +210,23 @@ namespace TrueforceForAll.Plugin
         }
 
         /// <summary>Any of the four flag boxes. Each is its own setting, and
-        /// none of them depends on the two rows above.</summary>
+        /// none of them depends on the two rows above.
+        ///
+        /// Only the box that was ticked is written. All four used to be read
+        /// back from the boxes on any one tick, so boxes that had fallen
+        /// behind the settings (One time setup's switch sets all four from
+        /// outside this section) put the old answers back for the other
+        /// three.</summary>
         private void EventFlag_Changed(object sender, RoutedEventArgs e)
         {
             if (_evUiLoading || _suppressEvents || _plugin?.Settings == null) return;
             var s = _plugin.Settings;
-            s.EventLightFlagYellow = EventFlagYellowCheck?.IsChecked == true;
-            s.EventLightFlagWhite = EventFlagWhiteCheck?.IsChecked == true;
-            s.EventLightFlagMeatball = EventFlagMeatballCheck?.IsChecked == true;
-            s.EventLightFlagCheckered = EventFlagCheckeredCheck?.IsChecked == true;
+            bool on = (sender as CheckBox)?.IsChecked == true;
+            if (ReferenceEquals(sender, EventFlagYellowCheck)) s.EventLightFlagYellow = on;
+            else if (ReferenceEquals(sender, EventFlagWhiteCheck)) s.EventLightFlagWhite = on;
+            else if (ReferenceEquals(sender, EventFlagMeatballCheck)) s.EventLightFlagMeatball = on;
+            else if (ReferenceEquals(sender, EventFlagCheckeredCheck)) s.EventLightFlagCheckered = on;
+            else return;
             _plugin.PersistSettings();
         }
 
@@ -399,7 +407,29 @@ namespace TrueforceForAll.Plugin
 
         private void SetLookMode(string kind)
         {
-            if (_patternStore == null || _plugin == null) return;      // the editor is not built yet
+            if (_plugin == null) return;
+            if (_patternStore == null)
+            {
+                // The editor is not built, or its library was replaced under
+                // it (InvalidatePatternUi), so there is nothing to load. A
+                // list that was on looks still has to come back to patterns:
+                // returning here left it on looks with the switch reading
+                // "Your patterns", or hidden altogether in Simple, until
+                // Edit or New rebuilt the editor.
+                if (kind == null && _lookMode != null)
+                {
+                    _lookMode = null;
+                    _evSelFrame = 0;
+                    _evLook = null;
+                    _lookScratch = null;
+                    _patternBeforeLooks = null;
+                    _editing = null;
+                    if (PatternListPane != null) PatternListPane.Visibility = Visibility.Visible;
+                    if (LookListPane != null) LookListPane.Visibility = Visibility.Collapsed;
+                    ApplyLookModeChrome();
+                }
+                return;
+            }
             if (string.Equals(kind, _lookMode, StringComparison.Ordinal)) return;
 
             if (_lookMode == null)

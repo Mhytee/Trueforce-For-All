@@ -464,6 +464,8 @@ namespace TrueforceForAll.Plugin
             // so the next open reads the restored one.
             InvalidatePatternUi();
             if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(OnLibraryReloadedRefreshUi)); return; }
+            // An open editor is showing the library that was just replaced.
+            try { PutPatternEditorAwayAfterReload(); } catch { }
             try { RefreshFromPlugin(); } catch { }
         }
 
@@ -15076,20 +15078,24 @@ namespace TrueforceForAll.Plugin
                 Add("Auto (this car's own colors)", "*auto*");
 
             bool unlocked = _plugin?.Settings?.LightsyncTabUnlocked == true;
+            var lib = unlocked ? _plugin.LightPatterns : null;
+            // The library's top five are what the slots hold only once the
+            // wheel's own patterns have been read in. Until then the slots are
+            // listed as the wheel's own, and no pattern is said to be in one.
+            bool slotsAreLibrarys = lib?.ImportedFromWheel == true;
 
             // Unlocked, only the four firmware sweeps: slots 5 to 9 are the
             // library's top five and are listed below under their own names.
-            int last = unlocked ? 4 : RevLightEffectLabels.Length - 1;
+            int last = unlocked && slotsAreLibrarys ? 4 : RevLightEffectLabels.Length - 1;
             for (int i = 1; i <= last; i++) Add(RevLightEffectLabels[i], i);
 
             if (!unlocked) return;
 
-            var lib = _plugin.LightPatterns;
             if (lib?.Patterns == null || lib.Patterns.Count == 0) return;
 
             Add("- your patterns -", null, enabled: false);
             foreach (var p in lib.Patterns)
-                Add(p.OnWheel ? p.Name + "   (CUSTOM " + (p.Slot + 1) + ")" : p.Name, p.Id);
+                Add(p.OnWheel && slotsAreLibrarys ? p.Name + "   (CUSTOM " + (p.Slot + 1) + ")" : p.Name, p.Id);
         }
 
         /// <summary>Sync one pattern combo to the wheel's known selection.
@@ -15119,9 +15125,13 @@ namespace TrueforceForAll.Plugin
             {
                 var lib = _plugin.LightPatterns;
                 int slot = sel - 5;
+                // A slot's resident is only known once the wheel's own patterns
+                // are in the library; until then the slot's own entry is listed.
                 string tag = _plugin.BorrowedSlot == slot
                     ? lib?.CurrentId
-                    : lib?.Patterns.FirstOrDefault(p => p != null && p.Slot == slot)?.Id;
+                    : lib?.ImportedFromWheel == true
+                        ? lib.Patterns.FirstOrDefault(p => p != null && p.Slot == slot)?.Id
+                        : null;
                 if (PointComboAtTag(combo, tag)) return;
             }
 
@@ -15374,6 +15384,8 @@ namespace TrueforceForAll.Plugin
             var lib = _plugin.LightPatterns;
             if (lib?.Patterns != null)
             {
+                // The import finishing changes what the slots are listed as.
+                sb.Append(lib.ImportedFromWheel ? '1' : '0').Append('|');
                 foreach (var p in lib.Patterns)
                 {
                     if (p == null) continue;
@@ -17077,7 +17089,10 @@ namespace TrueforceForAll.Plugin
 
                     int n = _plugin.RestoreAllFromZip(path, applySettings);
                     ClearDirty();
-                    RefreshFromPlugin();
+                    // The pattern library was replaced too, and this path raises
+                    // no LibraryReloaded: drop the editor's copy and put an open
+                    // editor away, then refresh as before.
+                    OnLibraryReloadedRefreshUi();
                     ShowSavedStatus(BackupFileStatus, n == 0
                         ? Loc.T("Settings_RestoreFinishedArchiveHad")
                         : Loc.F("Settings_RestoredFileSPrevious_Fmt", n), null);

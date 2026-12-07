@@ -8,20 +8,24 @@
 //             online features (owner call 2026-10-02).
 //   Checks    a supported wheel found, SimHub elevated, G HUB closed: the
 //             three causes behind most "the wheel feels dead" reports.
-//   View      Simple or Advanced on the Effects and Telemetry FFB tabs.
+//   View      Simple or Advanced on the Effects and Telemetry FFB tabs, and on
+//             the LIGHTSYNC & OLED tab on a wheel that has it.
 //   CarFacts  what the Car Facts panel is and when to touch it. Simple mode's
 //             Engine card leaves engine type to it, and the redline buzz and
 //             rev lights read their redline from it.
 //   Lights    what the wheel's lights do: car-matched rev lights
 //             (LovelyCarDataEnabled), only on a wheel whose patterns can be
-//             changed, with event lighting under it on the same wheels: one
-//             switch for the four flag colors (EventLightFlag*) and one for a
-//             pit limiter look (the library's DefaultPitLookId). That feature
-//             lives in Advanced, so this page is where a new user meets it
-//             (owner, 2026-11-30). Then idle lighting (IdleLedMode) on every wheel. Shown once
-//             any supported wheel is found. Asked as the user moves, so a
-//             wheel found after setup opened still brings the page in. A fixed strip already gets the
-//             timing half through community features.
+//             changed, then idle lighting (IdleLedMode) on every wheel. Shown
+//             once any supported wheel is found. Asked as the user moves, so a
+//             wheel found after setup opened still brings the page in. A fixed
+//             strip already gets the timing half through community features.
+//   Events    event lighting, only on a wheel whose patterns can be changed:
+//             one switch for the four flag colors (EventLightFlag*) and one
+//             for a pit limiter look (the library's DefaultPitLookId). That
+//             feature lives in Advanced, so this page is where a new user
+//             meets it (owner, 2026-11-30). A page of its own since
+//             2026-12-06: under the lights page's other questions it made that
+//             page the tallest in setup, past the bottom of a small screen.
 //   Community the networked-welcome disclosure (WelcomeWindow.BuildBody),
 //             only while that welcome has not been seen. Near the end, beside
 //             the account it leads into. Only reaching it counts as the
@@ -41,6 +45,12 @@
 // already chosen and nothing here is state only this window knows about. The
 // window commits nothing itself: the caller reads WelcomeShown afterwards,
 // and the account page hands the sign-in to the caller's callback.
+//
+// Every page has to be reachable on every screen (owner, 2026-12-06). The
+// window is as tall as its page, but never taller than the screen it is on:
+// past that the page scrolls and the buttons stay where they are. It also
+// moves up when a taller page would otherwise run off the bottom, because it
+// is placed once, for the first page.
 
 using System;
 using System.Collections.Generic;
@@ -75,6 +85,16 @@ namespace TrueforceForAll.Plugin
         private readonly List<Func<FrameworkElement>> _pages = new List<Func<FrameworkElement>>();
         private readonly List<Func<bool>> _pageShows = new List<Func<bool>>();
         private readonly ContentControl _host = new ContentControl();
+        // Around the page only, so Back and Next never scroll out of reach.
+        private readonly ScrollViewer _scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+        };
+        // The usable part of the screen the window is on, in WPF units. The
+        // primary screen's until the window exists and can be asked.
+        private Rect _workArea = SystemParameters.WorkArea;
         private readonly TextBlock _stepText;
         private readonly Button _backBtn, _nextBtn;
         private int _index;
@@ -97,7 +117,7 @@ namespace TrueforceForAll.Plugin
         private readonly Func<bool> _lightsProgrammable;
         private AmbientLedMode _idle;
         private readonly Action<AmbientLedMode> _setIdle;
-        // Read when the lights page is built, not when the window opens: the
+        // Read when the events page is built, not when the window opens: the
         // pit limiter answer comes from the pattern library, which only a
         // programmable wheel has.
         private readonly Func<bool> _flagsNow;
@@ -145,12 +165,14 @@ namespace TrueforceForAll.Plugin
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
             ResizeMode    = ResizeMode.NoResize;
+            MaxHeight     = _workArea.Height;
 
             AddPage(IntroPage);
             AddPage(ChecksPage);
             AddPage(ViewPage);
             AddPage(CarFactsPage);
             AddPage(LightsPage, () => Safe(includeLights, false));
+            AddPage(EventsPage, () => Safe(includeLights, false) && Safe(_lightsProgrammable, false));
             // Last before Done (owner call 2026-10-01): optional, so it comes
             // after the steps that get the wheel working rather than reading as
             // a gate in front of them.
@@ -196,8 +218,61 @@ namespace TrueforceForAll.Plugin
             };
             footer.Children.Add(_stepText);
 
-            root.Children.Add(_host);
+            _scroll.Content = _host;
+            root.Children.Add(_scroll);
+            // The owner is set after this constructor returns, so which screen
+            // the window is on is only known once it has a handle.
+            SourceInitialized += (s, e) => FitToScreen();
+            SizeChanged += (s, e) => KeepOnScreen();
             Show(0);
+        }
+
+        /// <summary>Cap the window at the screen it opens on. The owner's
+        /// screen, since the window centers on its owner and has no place of
+        /// its own yet.</summary>
+        private void FitToScreen()
+        {
+            MeasureScreen(Owner ?? this);
+            KeepOnScreen();
+        }
+
+        /// <summary>The usable part of the screen <paramref name="onScreenOf"/>
+        /// is on, in the units Top and Height are in, and the cap that goes
+        /// with it. Leaves the last answer when the screen cannot be asked.</summary>
+        private void MeasureScreen(Window onScreenOf)
+        {
+            try
+            {
+                var source = PresentationSource.FromVisual(this);
+                var handle = new System.Windows.Interop.WindowInteropHelper(onScreenOf).Handle;
+                if (source?.CompositionTarget != null && handle != IntPtr.Zero)
+                {
+                    // Pixels from the screen, turned into WPF units.
+                    var px = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+                    var toUnits = source.CompositionTarget.TransformFromDevice;
+                    var area = new Rect(toUnits.Transform(new Point(px.Left, px.Top)),
+                                        toUnits.Transform(new Point(px.Right, px.Bottom)));
+                    if (area.Width > 0 && area.Height > 0) _workArea = area;
+                }
+            }
+            catch { /* the last answer stands */ }
+            if (Math.Abs(MaxHeight - _workArea.Height) >= 1) MaxHeight = _workArea.Height;
+        }
+
+        /// <summary>Move the window up when it has grown past the bottom of
+        /// the screen. It is centered once, on the first page, and a taller
+        /// page then grows it downward only. Judged against the screen the
+        /// window is on now, which may not be the one it opened on: it can be
+        /// dragged to another.</summary>
+        private void KeepOnScreen()
+        {
+            if (IsLoaded) MeasureScreen(this);
+            double height = ActualHeight;
+            if (height <= 0 || double.IsNaN(Top)) return;
+            double top = Top;
+            if (top + height > _workArea.Bottom) top = _workArea.Bottom - height;
+            if (top < _workArea.Top) top = _workArea.Top;
+            if (Math.Abs(top - Top) >= 1) Top = top;
         }
 
         private void AddPage(Func<FrameworkElement> build, Func<bool> shows = null)
@@ -226,11 +301,12 @@ namespace TrueforceForAll.Plugin
             if (index == _welcomeIndex) WelcomeShown = true;
             _afterShow = null;
             _host.Content = _pages[index]();
+            _scroll.ScrollToTop();
             _backBtn.Visibility = Step(index, -1) < 0 ? Visibility.Hidden : Visibility.Visible;
             _nextBtn.Content = OnLastPage ? Loc.T("Setup_Finish") : Loc.T("Setup_Next");
             _afterShow?.Invoke();
             // Counted over the pages that show right now, so the total can grow
-            // by one when the wheel turns up mid-way.
+            // when the wheel turns up mid-way.
             int position = 0, total = 0;
             for (int i = 0; i < _pages.Count; i++)
             {
@@ -438,19 +514,6 @@ namespace TrueforceForAll.Plugin
                     Foreground = MutedFg, FontSize = 11, TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 14),
                 });
-
-                // Event lighting, on the same wheels. Two switches, both off
-                // until ticked (owner, 2026-11-30): flags flash for a moment,
-                // while the pit limiter look replaces the revs for the whole
-                // pit lane, so people want one without the other. No redline
-                // question: matching the car above already brings its redline
-                // color. The four flag ticks and the choice of look are in
-                // Advanced on the LIGHTSYNC tab.
-                page.Children.Add(SubHeading(Loc.T("Setup_EventsHeading")));
-                page.Children.Add(Toggle(Loc.T("Setup_FlagsShow"), Loc.T("Setup_FlagsDetail"),
-                    Safe(_flagsNow, false), on => _setFlags?.Invoke(on)));
-                page.Children.Add(Toggle(Loc.T("Setup_PitShow"), Loc.T("Setup_PitDetail"),
-                    Safe(_pitNow, false), on => _setPit?.Invoke(on)));
             }
 
             // Every wheel: what the strip does while nobody is driving.
@@ -467,6 +530,29 @@ namespace TrueforceForAll.Plugin
             page.Children.Add(new TextBlock
             {
                 Text = programmable ? Loc.T("Setup_LightsLater") : Loc.T("Setup_LightsLaterFixed"),
+                Foreground = MutedFg, FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0),
+            });
+            return page;
+        }
+
+        /// <summary>Event lighting, on a wheel whose patterns can be changed.
+        /// Two switches, both off until ticked (owner, 2026-11-30): flags flash
+        /// for a moment, while the pit limiter look replaces the revs for the
+        /// whole pit lane, so people want one without the other. No redline
+        /// question: matching the car on the page before already brings its
+        /// redline color. The four flag ticks and the choice of look are in
+        /// Advanced on the LIGHTSYNC tab.</summary>
+        private FrameworkElement EventsPage()
+        {
+            var page = Page(Loc.T("Setup_EventsHeading"), Loc.T("Setup_EventsIntro"));
+            page.Children.Add(Toggle(Loc.T("Setup_FlagsShow"), Loc.T("Setup_FlagsDetail"),
+                Safe(_flagsNow, false), on => _setFlags?.Invoke(on)));
+            page.Children.Add(Toggle(Loc.T("Setup_PitShow"), Loc.T("Setup_PitDetail"),
+                Safe(_pitNow, false), on => _setPit?.Invoke(on)));
+            page.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Setup_LightsLater"),
                 Foreground = MutedFg, FontSize = 11, TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0),
             });

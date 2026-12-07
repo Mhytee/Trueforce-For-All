@@ -57,9 +57,92 @@ namespace TrueforceForAll.Plugin
             _patternLib = null;
         }
 
+        /// <summary>Take the wheel's own five patterns into the library, the
+        /// one time that is owed. True when the library is now in the wheel's
+        /// order and the import is done.
+        ///
+        /// It counts as done only when every slot answered. It used to be
+        /// marked done whatever came back, so a first open with the wheel off,
+        /// the plugin Off or a game holding the pipe left the library on the
+        /// shipped patterns, and the next sync that could read the wheel wrote
+        /// those over the user's own five slots with no copy kept anywhere.
+        /// A partial read keeps what it did get and asks again later.</summary>
+        private bool ImportWheelPatternsIfOwed()
+        {
+            if (_patternLib == null || _plugin == null || _patternLib.ImportedFromWheel) return false;
+            int started = Environment.TickCount;
+            int unread;
+            // A slot on loan holds one of OUR patterns, written there to show
+            // it; the user's own pattern for that slot is in the slot backup.
+            // Reading the wheel there would take ours in as theirs, and theirs
+            // would be written over once the loan was returned.
+            LightPatternStore.AdoptWheelOrder(_patternLib, sl => _plugin?.ReadSlotForImport(sl),
+                                              WheelLedChannel.CustomSlotCount, true, out unread,
+                                              p => _plugin != null ? _plugin.ToWireBytes(p) : p.Rgb(),
+                                              sl => _plugin?.ReadSlotNameForImport(sl));
+            // Back off only after a try that waited on the wheel (a game
+            // holding the pipe). One that failed at once (plugin Off, wheel
+            // off) costs nothing, so the next Edit or New tries again.
+            _wheelImportTriedMs = unchecked(Environment.TickCount - started) >= 250
+                ? Environment.TickCount : unchecked(Environment.TickCount - WheelImportRetryMs);
+            if (unread > 0)
+            {
+                // Said only for a wheel that has slots: with no wheel found the
+                // tab is shown on trust and there was never anything to read.
+                if (_plugin.WheelHasSelectableLightPattern)
+                    SimHub.Logging.Current.Info(
+                        $"[TF4ALL] {unread} of the wheel's light slots could not be read, so its own patterns "
+                        + "are not in the library yet and nothing will be written over them. Asking again later.");
+                return false;
+            }
+            _patternLib.ImportedFromWheel = true;
+            return true;
+        }
+
+        private string PatternOrderKey()
+            => _patternLib?.Patterns == null ? string.Empty
+             : string.Join(",", _patternLib.Patterns.Select(p => p?.Id));
+
+        // When the import above last waited on the wheel. Such a try is five
+        // slot reads that block for over a second while a game holds the pipe,
+        // so an import that is still owed is not asked for on every click.
+        private int _wheelImportTriedMs = unchecked(Environment.TickCount - WheelImportRetryMs);
+        private const int WheelImportRetryMs = 30000;
+
         private void EnsurePatternUi()
         {
-            if (_patternStore != null) return;
+            if (_patternStore != null)
+            {
+                // Built already, but the wheel could not be read at the time.
+                // Edit and New come through here (and so does the tab when it
+                // is shown again), so this is where the import gets its next
+                // chance.
+                if (_patternLib != null && !_patternLib.ImportedFromWheel
+                    && unchecked(Environment.TickCount - _wheelImportTriedMs) >= WheelImportRetryMs)
+                {
+                    // The first build opens the channel before reading; a
+                    // plugin switched on since then needs the same.
+                    if (_plugin.MasterMode != TrueforceMasterMode.Off)
+                        _plugin.EnsureLedChannelOpen();
+                    string before = PatternOrderKey();
+                    bool done = ImportWheelPatternsIfOwed();
+                    // A partial read still takes in what it could, so the
+                    // list can have changed without the import being done.
+                    if (done || before != PatternOrderKey())
+                    {
+                        _patternStore.Save(_patternLib);
+                        if (done)
+                        {
+                            string msg;
+                            _plugin.SyncSlotsToWheel(out msg);
+                            RefreshSlotNames();
+                        }
+                        // Not while the list holds looks: it reloads the editor.
+                        if (_lookMode == null) RefreshPatternList();
+                    }
+                }
+                return;
+            }
 
             // The plugin owns the library so a bound button can cycle it with no
             // window open; the editor works on that same instance rather than a
@@ -90,23 +173,16 @@ namespace TrueforceForAll.Plugin
             // The first time, put the list in the order the WHEEL is already in,
             // so the top five are the five the user can see on the rim. After
             // that, position is what drives the wheel rather than the reverse.
-            if (!_patternLib.ImportedFromWheel)
-            {
-                LightPatternStore.AdoptWheelOrder(_patternLib, sl => _plugin?.ReadSlot(sl),
-                                                  WheelLedChannel.CustomSlotCount, allowAdd: true,
-                                                  wireBytes: p => _plugin != null
-                                                      ? _plugin.ToWireBytes(p)
-                                                      : p.Rgb(),
-                                                  readName: sl => _plugin?.ReadSlotName(sl));
-                _patternLib.ImportedFromWheel = true;
-            }
+            ImportWheelPatternsIfOwed();
             LightPatternStore.NormalizeSlots(_patternLib);
             _patternStore.Save(_patternLib);
 
             // Make the wheel agree with the list. On a first run this writes no
             // colors (the order was just adopted FROM the wheel) but it does put
             // the pattern names onto the slots, so the base's own menu reads as
-            // the patterns rather than whatever they were called before.
+            // the patterns rather than whatever they were called before. While
+            // the import above is still owed it writes no colors either: the
+            // sync holds off until the wheel's own patterns are in the list.
             string syncMsg;
             _plugin.SyncSlotsToWheel(out syncMsg);
             RefreshSlotNames();
@@ -120,7 +196,10 @@ namespace TrueforceForAll.Plugin
             // the editor opens on the pattern the user is actually looking at
             // rather than an arbitrary first entry. Writes nothing: the colors
             // are already on the wheel.
-            if (string.IsNullOrEmpty(_patternLib.CurrentId))
+            // Not while the wheel's own patterns are still owed: the import
+            // that ends that takes the slot in under its own name, where this
+            // would add it under an invented one that the import then keeps.
+            if (string.IsNullOrEmpty(_patternLib.CurrentId) && _patternLib.ImportedFromWheel)
             {
                 // No stage means the slots would not read, so there is nothing
                 // to adopt. Leaving CurrentId empty is correct: the next open
@@ -175,8 +254,11 @@ namespace TrueforceForAll.Plugin
                 _brightnessTimer.Tick += (s, ev) =>
                 {
                     _brightnessTimer.Stop();
-                    if (!_plugin.WriteLedBrightness(_pendingBrightness))
-                        SetPatternStatus(Loc.T("PatternEditor_WheelWouldNotAccept"));
+                    // Said beside the slider. It used to go to the Pattern
+                    // Editor's status line, which is off the page unless the
+                    // editor is open, so a refused change looked like nothing.
+                    SetBrightnessStatus(_plugin.WriteLedBrightness(_pendingBrightness)
+                        ? null : Loc.T("PatternEditor_WheelWouldNotAccept"));
                 };
             }
             _brightnessTimer.Stop();
@@ -254,11 +336,12 @@ namespace TrueforceForAll.Plugin
                         ShowFlatTestColor(_trimTestColor[0], _trimTestColor[1], _trimTestColor[2], null);
                     else
                     {
-                        ShowOnWheelNow();
+                        LightPattern shown;
+                        string fail = ShowTrimResultOnWheel(out shown);
                         // An exempt pattern does not move when the trim moves,
                         // which reads as the sliders being broken.
-                        if (_editing?.TrimExempt == true)
-                            SetPatternStatus(Loc.T("PatternEditor_PatternGoesWheelUnchanged"));
+                        SetTrimStatus(fail ?? (shown?.TrimExempt == true
+                            ? Loc.T("PatternEditor_PatternGoesWheelUnchanged") : null));
                     }
                 };
             }
@@ -267,10 +350,10 @@ namespace TrueforceForAll.Plugin
         }
 
         private void LedTrimYellow_Click(object sender, RoutedEventArgs e)
-            => ShowFlatTestColor(0xFF, 0xFF, 0x00, "Plain yellow on all ten. Bring green down until it stops looking lime.");
+            => ShowFlatTestColor(0xFF, 0xFF, 0x00, Loc.T("Lightsync_LedTrimYellowShown"));
 
         private void LedTrimWhite_Click(object sender, RoutedEventArgs e)
-            => ShowFlatTestColor(0xFF, 0xFF, 0xFF, "Plain white on all ten. Hold a sheet of paper beside it and trim until they match.");
+            => ShowFlatTestColor(0xFF, 0xFF, 0xFF, Loc.T("Lightsync_LedTrimWhiteShown"));
 
         private void LedTrimReset_Click(object sender, RoutedEventArgs e)
         {
@@ -285,8 +368,9 @@ namespace TrueforceForAll.Plugin
             _plugin.PersistSettings();
             RefreshLedTrim();
             _trimTestColor = null;
-            ShowOnWheelNow();
-            SetPatternStatus(Loc.T("PatternEditor_BackTuningWheelShips"));
+            LightPattern shown;
+            string fail = ShowTrimResultOnWheel(out shown);
+            SetTrimStatus(Loc.T("PatternEditor_BackTuningWheelShips") + (fail != null ? " " + fail : string.Empty));
         }
 
         /// <summary>Light every LED one flat color, sent as INTENT so it passes
@@ -310,7 +394,7 @@ namespace TrueforceForAll.Plugin
             if (stage == TrueforcePlugin.NoStageSlot)
             {
                 _trimTestColor = null;
-                SetPatternStatus(TrueforcePlugin.NoStageSlotMessage);
+                SetTrimStatus(TrueforcePlugin.NoStageSlotMessage);
                 return;
             }
 
@@ -322,8 +406,8 @@ namespace TrueforceForAll.Plugin
                 Rgb = rgb,
             }, out msg, displayLevel: WheelLedChannel.LedCount);
 
-            if (!ok) { _trimTestColor = null; SetPatternStatus(msg); }
-            else if (status != null) SetPatternStatus(status);
+            if (!ok) { _trimTestColor = null; SetTrimStatus(msg); }
+            else if (status != null) SetTrimStatus(status);
         }
 
         // Which flat color the trim sliders are being judged against, or null
@@ -585,7 +669,36 @@ namespace TrueforceForAll.Plugin
         /// only exists in the plugin. Derived rather than tracked: it used to be
         /// a field set alongside _editing, which meant two things had to be
         /// updated together and a missed one edited the wrong target.</summary>
-        private int _editingSlot => _editing?.Slot ?? -1;
+        private int _editingSlot => IsResident(_editing) ? _editing.Slot : -1;
+
+        /// <summary>Whether a pattern really lives in one of the wheel's slots.
+        /// Its place in the list says so (Slot), but only once the wheel's own
+        /// patterns have been read into the library: until then the slots
+        /// still hold the user's own patterns, and the top of the list is only
+        /// listed there. Every pattern is then handled as the plugin's, shown
+        /// through the slot on loan with a backup, edited and saved in the
+        /// library, never written into a slot.</summary>
+        private bool IsResident(LightPattern p)
+            => p != null && p.OnWheel && _patternLib?.ImportedFromWheel == true;
+
+        /// <summary>The library pattern the wheel is showing now, or null for a
+        /// built-in sweep, the car's own colors or a slot whose pattern is not
+        /// in the library yet. One of ours standing in the slot on loan, or
+        /// the one that lives in the slot the wheel has selected. Read from the
+        /// plugin's library, so it works with the editor put away.</summary>
+        private LightPattern PatternShowingNow()
+        {
+            var lib = _plugin?.LightPatterns;
+            if (lib?.Patterns == null) return null;
+            // A slot lent to event lighting holds an event's colors, not a
+            // pattern of ours, and the wheel is on a sweep.
+            if (_plugin.BorrowedSlot >= 0 && !_plugin.EventLightsHoldLoan)
+                return lib.Patterns.FirstOrDefault(p => p != null && p.Id == lib.CurrentId);
+            int sel = _plugin.GetWheelPatternSelection();
+            if (sel >= WheelSlotFirstEffect && sel <= 9 && lib.ImportedFromWheel)
+                return lib.Patterns.FirstOrDefault(p => p != null && p.Slot == sel - WheelSlotFirstEffect);
+            return null;
+        }
 
         /// <summary>Scratch pattern used while editing a wheel slot directly, so
         /// the editor code has a single object to work against either way. Never
@@ -594,6 +707,10 @@ namespace TrueforceForAll.Plugin
 
         private System.Collections.Generic.List<PatternRow> _rows =
             new System.Collections.Generic.List<PatternRow>();
+
+        // Set by an editor action that adds or moves a row, so the next
+        // rebuild scrolls the list to it. Cleared by that rebuild.
+        private bool _scrollListToSelection;
 
         private void RefreshPatternList()
         {
@@ -622,7 +739,7 @@ namespace TrueforceForAll.Plugin
                 // that they survive SimHub closing.
                 for (int i = 0; i < WheelLedChannel.CustomSlotCount; i++)
                 {
-                    var inSlot = _patternLib.Patterns.FirstOrDefault(p => p != null && p.Slot == i);
+                    var inSlot = _patternLib.Patterns.FirstOrDefault(p => p != null && p.Slot == i && IsResident(p));
                     _rows.Add(new PatternRow
                     {
                         Kind = inSlot != null ? "library" : "emptySlot",
@@ -635,7 +752,9 @@ namespace TrueforceForAll.Plugin
                         // track, and naming it invited the question of what a loan
                         // is. The backup and restore still work exactly the same.
                         Text = "   " + Loc.F("PatternEditor_CustomSlot_Fmt", i + 1,
-                                   inSlot != null ? inSlot.Name : Loc.T("PatternEditor_Empty"))
+                                   inSlot != null ? inSlot.Name
+                                   : _patternLib.ImportedFromWheel ? Loc.T("PatternEditor_Empty")
+                                   : Loc.T("PatternEditor_NotReadYet"))
                              + (inSlot != null && inSlot.Id == _patternLib.CurrentId ? "   ●" : ""),
                     });
                 }
@@ -648,7 +767,7 @@ namespace TrueforceForAll.Plugin
                 });
                 foreach (var p in _patternLib.Patterns)
                 {
-                    if (p == null || p.OnWheel) continue;    // already listed above
+                    if (p == null || IsResident(p)) continue;    // already listed above
                     _rows.Add(new PatternRow
                     {
                         Kind = "library",
@@ -710,7 +829,21 @@ namespace TrueforceForAll.Plugin
                 if (keepId != null)
                     idx = _rows.FindIndex(r => r.Kind == "library" && r.Pattern?.Id == keepId);
                 if (idx < 0) idx = _rows.FindIndex(r => r.Kind == "library");
-                if (idx >= 0) PatternList.SelectedIndex = idx;
+                if (idx >= 0)
+                {
+                    PatternList.SelectedIndex = idx;
+                    // The list is longer than its box, and a new pattern or a
+                    // copy lands at the bottom. ScrollIntoView, not the item's
+                    // BringIntoView: on a list that has not laid out yet (the
+                    // editor's first open) the item has no container to bring
+                    // anywhere, and ScrollIntoView waits for one. Only after an
+                    // action in the open editor: the scroll carries up to the
+                    // page, and a rebuild because the wheel changed pattern
+                    // (the picker, a rim button, a car) must not move the page.
+                    if (_scrollListToSelection && _patternEditorOpen)
+                        PatternList.ScrollIntoView(PatternList.Items[idx]);
+                }
+                _scrollListToSelection = false;
             }
             finally { _patternUiLoading = false; }
             LoadSelectedPattern();
@@ -759,14 +892,7 @@ namespace TrueforceForAll.Plugin
 
             // The pattern showing is either one of ours standing in the lent slot,
             // or whichever one lives in the slot the wheel has selected.
-            int sel = _plugin.GetWheelPatternSelection();
-            LightPattern now = null;
-            // A slot lent to event lighting holds an event's colors, not a
-            // pattern of ours, and the wheel is on a sweep.
-            if (_plugin.BorrowedSlot >= 0 && !_plugin.EventLightsHoldLoan)
-                now = _patternLib.Patterns.FirstOrDefault(p => p != null && p.Id == _patternLib.CurrentId);
-            else if (sel >= WheelSlotFirstEffect && sel <= 9)
-                now = _patternLib.Patterns.FirstOrDefault(p => p != null && p.Slot == sel - WheelSlotFirstEffect);
+            LightPattern now = PatternShowingNow();
 
             // A firmware sweep is showing, which is not one of ours. Leave the
             // editor where it is rather than yanking it somewhere arbitrary.
@@ -830,7 +956,7 @@ namespace TrueforceForAll.Plugin
             {
                 _editing = SelectedLibraryPattern();
                 if (_editing != null)
-                    SetPatternStatus(_editing.OnWheel
+                    SetPatternStatus(IsResident(_editing)
                         ? Loc.F("PatternEditor_LivingCUSTOMWheelSo_Fmt", (_editing.Slot + 1))
                         : Loc.T("PatternEditor_LivingPluginSaveSlot"));
             }
@@ -879,13 +1005,19 @@ namespace TrueforceForAll.Plugin
             if (PatternBSlider != null) PatternBSlider.IsEnabled = editable;
             if (PatternFillAllBtn != null) PatternFillAllBtn.IsEnabled = editable;
             if (PatternMirrorBtn != null) PatternMirrorBtn.IsEnabled = editable;
+            // Reverse edits the colors like the rest. It was left live on a
+            // sweep, where it wrote the sweep's blank stand-in to the wheel.
+            if (PatternReverseBtn != null) PatternReverseBtn.IsEnabled = editable;
             if (PatternPalette != null) PatternPalette.IsEnabled = editable;
             if (PatternLedStrip != null) PatternLedStrip.IsEnabled = editable;
             if (PatternLedStrip != null) PatternLedStrip.Opacity = editable ? 1.0 : 0.45;
 
-            // Deleting or copying a firmware sweep means nothing either, and
+            // Deleting or resetting a firmware sweep means nothing either, and
             // `editable` already covers that: a sweep is a _slotScratch object
             // whose Origin is "builtin-effect", so EditingIsReadOnly catches it.
+            // Copy is the exception (owner, 2026-12-06): a sweep cannot be
+            // changed, so a copy of the user's own is the way to edit one
+            // (OpenCopyOfSweep).
             //
             // These used to carry `&& _editingSlot < 0` as well, aimed at the
             // same sweeps. It never reached them, because a scratch object never
@@ -896,7 +1028,7 @@ namespace TrueforceForAll.Plugin
             // routes a slot resident to WriteOwnSlot, the same call Reset ends
             // on, so the plumbing was there the whole time behind a dead guard.
             if (PatternDeleteBtn != null) PatternDeleteBtn.IsEnabled = editable;
-            if (PatternCopyBtn != null) PatternCopyBtn.IsEnabled = editable;
+            if (PatternCopyBtn != null) PatternCopyBtn.IsEnabled = _editing != null;
             if (PatternResetBtn != null) PatternResetBtn.IsEnabled = editable;
 
             // Each direction only makes sense from one side of the bracket: a
@@ -1120,11 +1252,15 @@ namespace TrueforceForAll.Plugin
             var target = pattern ?? _editing;
             if (target == null || _plugin == null) return;
             if (_lookMode != null) { CommitLookFrame(); return; }
+            // A built-in sweep's stand-in holds no colors (they cannot be read),
+            // and the wheel shows the sweep itself. Writing the stand-in put ten
+            // black LEDs into a slot and left the wheel on it.
+            if (target.Origin == "builtin-effect") return;
 
             // Showing a real pattern ends any flat color the trim sliders were
             // being judged against, so a later trim drag re-shows this rather
-            // than jumping back to the test swatch.
-            _trimTestColor = null;
+            // than jumping back to the test swatch. Its hint goes with it.
+            if (_trimTestColor != null) { _trimTestColor = null; SetTrimStatus(null); }
 
             string msg;
             // Editing one of the wheel's OWN slots writes to THAT slot. Showing a
@@ -1138,6 +1274,32 @@ namespace TrueforceForAll.Plugin
             if (!ok) SetPatternStatus(msg);
         }
 
+        /// <summary>Color Trim's re-show: put the pattern back on the rim with
+        /// the trim that was just set, so the sliders are judged by eye.
+        /// Returns why it could not, or null when it did or when there is
+        /// nothing of ours on the rim to re-show (a built-in sweep, the car's
+        /// own colors, a slot not read yet).
+        ///
+        /// Its own route rather than ShowOnWheelNow, because the trim sits
+        /// outside the Pattern Editor and works with the editor put away, with
+        /// its list on looks, or after a library reload left it unbuilt. In
+        /// those cases the pattern is the one on the rim NOW: one remembered
+        /// from earlier would undo a pick made since.</summary>
+        /// <param name="shown">The pattern re-shown, or null.</param>
+        private string ShowTrimResultOnWheel(out LightPattern shown)
+        {
+            shown = _lookMode == null && _patternStore != null ? _editing : PatternShowingNow();
+            if (shown == null || _plugin == null || shown.Origin == "builtin-effect") { shown = null; return null; }
+            _trimTestColor = null;
+            string msg;
+            // The plugin's library, not the editor's: the editor may be unbuilt.
+            bool resident = shown.OnWheel && _plugin.LightPatterns?.ImportedFromWheel == true;
+            bool ok = resident
+                ? _plugin.WriteOwnSlot(shown.Slot, shown, out msg, false)
+                : _plugin.ApplyLightPattern(shown, out msg, userChose: false, sweep: false);
+            return ok ? null : msg;
+        }
+
         // ---------------- handlers ----------------
 
         /// <summary>Take whatever is stored in a slot into the library and make it
@@ -1148,6 +1310,9 @@ namespace TrueforceForAll.Plugin
         {
             var onWheel = _plugin?.ReadSlot(slot);
             if (onWheel?.Rgb == null || onWheel.Rgb.Length < WheelLedChannel.LedCount * 3) return null;
+            // Never programmed: there is no pattern in it to take in. The same
+            // rule as AdoptWheelOrder, which skips such a slot.
+            if (onWheel.Rgb.All(b => b == 0)) return null;
 
             // Match against each pattern's TRIMMED bytes, because that is what
             // we would have written, and with a tolerance, because this asks
@@ -1227,17 +1392,72 @@ namespace TrueforceForAll.Plugin
 
         private string SlotDisplayName(int slot) => SlotRealName(slot) ?? "unnamed";
 
+        /// <summary>A pattern of the user's own that fills the way one of the
+        /// wheel's four sweeps does, selected in the list and loaded in the
+        /// editor. A sweep is firmware and cannot be changed, so asking to
+        /// edit one opens a copy instead (owner, 2026-12-06): Edit beside the
+        /// picker, and Copy on a sweep's row.
+        ///
+        /// The wheel does not report a sweep's colors, so the copy starts on
+        /// the plugin's own green, yellow and red ramp, the stand-in the dash
+        /// already draws for a sweep (LightPatternStore.SweepCopyRgb), and the
+        /// status line says so. A copy nobody has touched yet is opened again
+        /// rather than made twice. Its origin keeps it out of the usage count
+        /// until it is changed (CountUserEdits).</summary>
+        /// <param name="sweep">0-based, effect number minus one.</param>
+        private bool OpenCopyOfSweep(int sweep)
+        {
+            if (_patternLib == null || _patternStore == null || _lookMode != null) return false;
+            if (sweep < 0 || sweep >= WheelBuiltinEffects.Length) return false;
+
+            byte wire = BuiltinEffectDirection(sweep);
+            byte[] rgb = LightPatternStore.SweepCopyRgb(wire);
+            string sweepName = WheelBuiltinEffects[sweep];
+            string name = Loc.F("PatternEditor_CopyName_Fmt", sweepName);
+
+            // By what it is, not by its name: a second copy is saved as
+            // "... (2)" once the first has the name, and the name follows the
+            // language.
+            var made = _patternLib.Patterns.FirstOrDefault(p => p != null
+                    && p.DirectionWire == wire
+                    && LightPatternStore.IsUntouchedSweepCopy(p));
+            if (made == null)
+            {
+                made = LightPatternStore.Add(_patternLib, name, wire, rgb, LightPatternStore.SweepCopyOrigin);
+                if (made == null) return false;
+                _patternStore.Save(_patternLib);
+            }
+            _editing = made;
+            _scrollListToSelection = true;
+            RefreshPatternList();
+            SetPatternStatus(Loc.F("PatternEditor_SweepCopied_Fmt", sweepName));
+            return true;
+        }
+
+        /// <summary>Which of the four sweeps the editor is showing, 0-based,
+        /// or -1 for anything else.</summary>
+        private int EditingSweepIndex()
+        {
+            if (!EditingIsReadOnly || _editing?.Id == null || !_editing.Id.StartsWith("builtin", StringComparison.Ordinal))
+                return -1;
+            int i;
+            return int.TryParse(_editing.Id.Substring("builtin".Length), out i)
+                   && i >= 0 && i < WheelBuiltinEffects.Length ? i : -1;
+        }
+
         private void PatternCopy_Click(object sender, RoutedEventArgs e)
         {
             if (_editing == null || _lookMode != null) return;
+            if (EditingIsReadOnly) { OpenCopyOfSweep(EditingSweepIndex()); return; }
             // The copy inherits the exemption. One that silently reverted to
             // intent would look wrong the instant it was shown, which is the
             // whole bug this flag exists to fix.
-            var made = LightPatternStore.Add(_patternLib, _editing.Name + " copy",
+            var made = LightPatternStore.Add(_patternLib, Loc.F("PatternEditor_CopyName_Fmt", _editing.Name),
                                              _editing.DirectionWire, _editing.Rgb(), "user",
                                              trimExempt: _editing.TrimExempt);
             _patternStore.Save(_patternLib);
             _editing = made;
+            _scrollListToSelection = true;
             RefreshPatternList();
             SetPatternStatus(Loc.T("PatternEditor_CopiedEditOneFreely"));
         }
@@ -1294,7 +1514,7 @@ namespace TrueforceForAll.Plugin
             }
             else if (row.Kind == "library" && row.Pattern != null)
             {
-                if (row.Pattern.OnWheel)
+                if (IsResident(row.Pattern))
                 {
                     // Already stored in a slot, so this is only a selection.
                     // Rewriting it would be destructive for no reason when all the
@@ -1349,7 +1569,7 @@ namespace TrueforceForAll.Plugin
                 // no such limit, so only cap where the hardware does.
                 // The wheel's own name field is eight characters, so a pattern
                 // that lives in a slot is capped where the hardware caps it.
-                MaxLength = row.Pattern.OnWheel ? WheelLedChannel.SlotNameMaxLength : 40,
+                MaxLength = IsResident(row.Pattern) ? WheelLedChannel.SlotNameMaxLength : 40,
                 Margin = new Thickness(2, 0, 2, 0),
             };
 
@@ -1389,7 +1609,7 @@ namespace TrueforceForAll.Plugin
                 // A pattern that lives in a slot is named in BOTH places, or the
                 // base's own menu would keep showing the old name for something
                 // the plugin now calls something else.
-                if (row.Pattern.OnWheel)
+                if (IsResident(row.Pattern))
                 {
                     // What LANDED, not what was typed: Rename de-duplicates, so
                     // a colliding name picks up a "(2)" and the wheel should say
@@ -1486,7 +1706,7 @@ namespace TrueforceForAll.Plugin
         /// separate setting.</summary>
         private void PatternReverse_Click(object sender, RoutedEventArgs e)
         {
-            if (_editing == null) return;
+            if (_editing == null || EditingIsReadOnly) return;
             int n = WheelLedChannel.LedCount;
             byte[] rgb = _editing.Rgb();
             if (rgb == null || rgb.Length < n * 3) return;
@@ -1611,10 +1831,18 @@ namespace TrueforceForAll.Plugin
             string msg;
             _plugin.SyncSlotsToWheel(out msg);
 
+            _scrollListToSelection = true;
             RefreshPatternList();
             RefreshSlotNames();
 
             bool nowOnWheel = _editing.OnWheel;
+            // The wheel's own patterns are not in the list yet, so the sync
+            // above wrote nothing; the on-wheel lines below would not be true.
+            if (!_patternLib.ImportedFromWheel && (nowOnWheel || wasOnWheel))
+            {
+                SetPatternStatus(msg);
+                return;
+            }
             SetPatternStatus(
                 nowOnWheel && !wasOnWheel
                     ? Loc.F("PatternEditor_NowCUSTOMWheelSo_Fmt", _editing.Name, (_editing.Slot + 1))
@@ -1633,6 +1861,7 @@ namespace TrueforceForAll.Plugin
             var made = LightPatternStore.Add(_patternLib, "My pattern", 3, rgb, "user");
             _patternStore.Save(_patternLib);
             _editing = made;
+            _scrollListToSelection = true;
             RefreshPatternList();
             SetPatternStatus(Loc.T("PatternEditor_ClickLEDThenColor"));
         }
@@ -1653,22 +1882,27 @@ namespace TrueforceForAll.Plugin
             bool wasOnWheel = _editing.OnWheel;
             string name = _editing.Name;
 
+            // Still in its slot until the sync below writes the next one in,
+            // and the sync keeps any slot pattern the list does not have.
+            _plugin?.NotePatternDeleted(_editing);
             LightPatternStore.Remove(_patternLib, _editing.Id);
             _patternStore.Save(_patternLib);
             _editing = null;
 
+            string syncMsg = null;
             if (wasOnWheel && _plugin != null)
             {
                 _plugin.ReleaseBorrowedSlot();
-                string syncMsg;
                 _plugin.SyncSlotsToWheel(out syncMsg);
                 RefreshSlotNames();
             }
 
             RefreshPatternList();
-            SetPatternStatus(wasOnWheel
-                ? Loc.F("PatternEditor_GoneWheelHasTaken_Fmt", name)
-                : Loc.F("PatternEditor_Gone_Fmt", name));
+            SetPatternStatus(!wasOnWheel ? Loc.F("PatternEditor_Gone_Fmt", name)
+                // Nothing was written while the wheel's own patterns are not
+                // in the list, so the wheel did not take the next one in.
+                : !_patternLib.ImportedFromWheel ? Loc.F("PatternEditor_Gone_Fmt", name) + " " + syncMsg
+                : Loc.F("PatternEditor_GoneWheelHasTaken_Fmt", name));
         }
 
         private void PatternPreview_Click(object sender, RoutedEventArgs e) => PreviewCurrentPattern();
@@ -1684,6 +1918,19 @@ namespace TrueforceForAll.Plugin
                 // A look plays the way an event shows it, then the wheel goes
                 // back to the pattern it was on.
                 if (_evLook != null) SetPatternStatus(PreviewRefusalText(_plugin.PreviewEventLook(_evLook.Id)));
+                return;
+            }
+
+            // A built-in sweep plays as itself: the wheel holds it, and the
+            // editor's stand-in for it has no colors to send. Sending the
+            // stand-in was how Play left the strip dark on a blank slot.
+            int sweepIndex = EditingSweepIndex();
+            if (EditingIsReadOnly)
+            {
+                if (sweepIndex < 0) return;
+                _plugin.ReleaseBorrowedSlot();
+                _plugin.PickRevLightPattern(sweepIndex + 1, previewAfter: true);
+                SetPatternStatus(Loc.T("PatternEditor_ShowingOneWheelS"));
                 return;
             }
 
@@ -1728,6 +1975,19 @@ namespace TrueforceForAll.Plugin
         private void SetPatternStatus(string text)
         {
             if (PatternStatusText != null) PatternStatusText.Text = text ?? string.Empty;
+        }
+
+        // Brightness and Color Trim sit outside the Pattern Editor, which is
+        // off the page until Edit or New asks for it, so each says what
+        // happened on a line of its own. Empty takes the line away.
+        private void SetBrightnessStatus(string text) => SetOwnStatus(LedBrightnessStatusText, text);
+        private void SetTrimStatus(string text) => SetOwnStatus(LedTrimStatusText, text);
+
+        private static void SetOwnStatus(TextBlock line, string text)
+        {
+            if (line == null) return;
+            line.Text = text ?? string.Empty;
+            line.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }

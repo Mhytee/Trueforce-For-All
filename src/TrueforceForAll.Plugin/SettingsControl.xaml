@@ -4088,12 +4088,20 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="90"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/>
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <TextBlock Grid.Column="0" Text="{loc:T TelemetryFfb_LedBrightnessRowBrightness}" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
                 <Slider Grid.Column="1" x:Name="LedBrightnessSlider" Minimum="0" Maximum="100"
                         SmallChange="1" LargeChange="10" TickFrequency="10" VerticalAlignment="Center"
                         ValueChanged="LedBrightness_Changed"
                         ToolTip="{loc:T TelemetryFfb_LedBrightness_Tip}"/>
                 <Border Visibility="{Binding Visibility, ElementName=LedBrightnessText}" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" BorderThickness="1" BorderBrush="{StaticResource EditableNumberBorder}" CornerRadius="2" Padding="4,1"><TextBox x:Name="LedBrightnessText" Text="100%" FontSize="11"/></Border>
+                <!-- What the wheel said to a brightness change, when it refused
+                     one. Here, not on the Pattern Editor's status line: the
+                     editor is off the page unless Edit or New opened it. -->
+                <TextBlock x:Name="LedBrightnessStatusText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" FontSize="11" Opacity="0.8"
+                           TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
             </Grid>
             <!-- One short line, the same one in every game. The paragraph that used
                  to explain the shared-channel rule here has moved into the guide
@@ -4169,7 +4177,7 @@
                      block sitting on the LIGHTSYNC tab (SyncPatternEditorDoor). -->
                 <Button x:Name="RevLightEditPatternBtn" Content="{loc:T Common_Edit}" Margin="8,0,0,0" Visibility="Collapsed"
                         Padding="10,2" VerticalAlignment="Center" Click="RevLightEditPattern_Click"
-                        ToolTip="{loc:T Lightsync_PatternEditOpen_Tip}"/>
+                        ToolTip="{loc:T Lightsync_PatternEditOpenCopy_Tip}"/>
                 <Button x:Name="RevLightNewPatternBtn" Content="{loc:T Lightsync_PatternNew}" Margin="6,0,0,0" Visibility="Collapsed"
                         Padding="10,2" VerticalAlignment="Center" Click="RevLightNewPattern_Click"
                         ToolTip="{loc:T Lightsync_PatternNewOpen_Tip}"/>
@@ -4917,10 +4925,10 @@
                              section's handlers are in
                              SettingsControl.EventLights.cs.
                              Advanced (owner, 2026-11-30). Advanced costs it
-                             visibility, so One time setup introduces it: its
-                             lights page has one switch for the four flags
-                             and one for the pit limiter
-                             (OneTimeSetupWindow.LightsPage). -->
+                             visibility, so One time setup introduces it: a
+                             page of its own with one switch for the four
+                             flags and one for the pit limiter
+                             (OneTimeSetupWindow.EventsPage). -->
                         <Expander x:Name="EventLightsExpander" IsExpanded="False" Margin="0,10,0,0" Tag="Advanced"
                                   Expanded="EventLightsExpander_Expanded">
                             <Expander.Header>
@@ -5065,6 +5073,10 @@
                                                 Click="LedTrimReset_Click"
                                                 ToolTip="{loc:T Lightsync_LedTrimReset_Tip}"/>
                                     </StackPanel>
+                                    <!-- Color Trim's own status line, for the
+                                         same reason as the brightness row's. -->
+                                    <TextBlock x:Name="LedTrimStatusText" FontSize="11" Opacity="0.8" TextWrapping="Wrap"
+                                               Margin="0,6,0,0" Visibility="Collapsed"/>
                                 </StackPanel>
                         </Expander>
 
@@ -6029,7 +6041,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                         <Button x:Name="RunOneTimeSetupButton" Content="{loc:T Settings_RunOneTimeSetup}" MinWidth="220" Height="26"
                                 Click="RunOneTimeSetup_Click"
-                                ToolTip="{loc:T Settings_RunOneTimeSetup_Tip}"/>
+                                ToolTip="{loc:T Settings_RunOneTimeSetupPages_Tip}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                         <Button x:Name="ResetNoticesButton" Content="{loc:T Settings_ResetNotices}" MinWidth="220" Height="26"

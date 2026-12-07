@@ -741,19 +741,28 @@ that happened after at least one ping. It is not an opt-out rate.
   two anonymous datasets cannot be cross-linked. Do not build anything that
   joins them.
 - Nothing in the blob is free text. `BuildUsageSettingsSnapshot` emits only
-  Portable scalars, enums by name, and three allow-listed selector strings
-  (`DashTheme`, `DashIdleStyle`, `CspBridgeFfbField`). If you find a string
-  value that looks like something a person typed, that is a bug worth chasing
-  immediately.
+  Portable scalars, enums by name, and four allow-listed selector strings
+  (`DashTheme`, `DashIdleStyle`, `CspBridgeFfbField`, and from 0.6.0
+  `UiLanguage`, cut to its two-letter code and missing while the language
+  picker has never been used). If you find a string value that looks like
+  something a person typed, that is a bug worth chasing immediately.
 - Two keys in the blob are not settings (from 0.6.0): `_patternsMade` and
   `_builtinPatternsChanged`, counts from the light pattern library
-  (`TrueforcePlugin.AddPatternUsage`, `LightPatternStore.CountUserEdits`). They
-  measure Pattern Editor use: patterns the install made (a copy counts), and
-  shipped patterns whose name, fill direction or colors differ from the
-  shipped table. They are written only when the library was loaded that
-  session, which takes a programmable wheel (G PRO, RS50), so a blob without
-  them means "not known", never zero. Count over
-  `last_settings ? '_patternsMade'`, not over all installs.
+  (`TrueforcePlugin.AddPatternUsage`, `LightPatternStore.CountUserEdits`):
+  patterns the install made (a copy counts), and shipped patterns whose name,
+  fill direction or colors differ from the shipped table.
+  - Who sends them: only an install whose last detected wheel is a G PRO or an
+    RS50, and only once it has a pattern library. A blob without them means
+    "not known", never zero. Count over `last_settings ? '_patternsMade'`, not
+    over all installs.
+  - They are a lower bound on Pattern Editor use, so 0 and 0 does not mean the
+    editor went unused. They cannot see an edit to a pattern taken off the
+    wheel's own slots (its original colors are unknown), a deleted or
+    reordered pattern, the color tuning tick, a pattern's redline and pit
+    limiter links, or any redline or pit limiter look.
+  - Edit on one of the wheel's built-in sweeps makes a copy before anything is
+    changed. That copy counts as made only once its colors or fill direction
+    differ from the ones it started with, so one press of Edit is not counted.
 - A ping is once per UTC day per install, gated on `ShareUsageStats` and
   skipped entirely when the stored master mode is Off. "Active installs" means
   "installs that ran SimHub with the plugin not switched off", which is close

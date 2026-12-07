@@ -58,9 +58,11 @@ namespace TrueforceForAll.Plugin
         /// being trimmed.</summary>
         public bool TrimExempt { get; set; }
 
-        /// <summary>Where this came from, for the UI to label it: "wheel" for a
-        /// slot we imported, "builtin" for a shipped template, "user" for one they
-        /// made. Never used for logic, only for showing provenance.</summary>
+        /// <summary>Where this came from: "wheel" for a slot we imported,
+        /// "builtin" for a shipped template, "user" for one they made, "sweep"
+        /// for a copy of one of the wheel's four built-in sweeps (made by Edit
+        /// on a sweep, see SweepCopyOrigin). Read by the usage counts
+        /// (CountUserEdits) and the trim migration in Load.</summary>
         public string Origin { get; set; }
 
         /// <summary>Which of the wheel's five custom slots this pattern lives in,
@@ -197,7 +199,12 @@ namespace TrueforceForAll.Plugin
         /// <summary>True once we have imported what was already on the wheel, so
         /// a user who deletes an imported layout does not get it back next
         /// launch. Slot ASSIGNMENT still reconciles every time; this only governs
-        /// whether unrecognised slot contents are ADDED as new patterns.</summary>
+        /// whether unrecognised slot contents are ADDED as new patterns.
+        ///
+        /// Set only when all five slots answered (AdoptWheelOrder reports the
+        /// misses). It is also what lets SyncSlotsToWheel write colors: until
+        /// the wheel's own patterns are in the list, the list has no right to
+        /// replace them.</summary>
         public bool ImportedFromWheel { get; set; }
 
         /// <summary>The bank of event looks. Unordered as far as the wheel is
@@ -523,7 +530,12 @@ namespace TrueforceForAll.Plugin
         /// in every release since the library first shipped (0.3.0), so a
         /// mismatch is an edit. RETUNE A SHIPPED PATTERN and every install
         /// still holding the old colors reads as edited from then on, so accept
-        /// the old values here in the same change.</summary>
+        /// the old values here in the same change.
+        ///
+        /// A copy of a built-in sweep counts as made only once its colors or
+        /// fill direction have been changed. Edit on a sweep makes the copy
+        /// before anything is touched, so one press of Edit would otherwise
+        /// read as a pattern made. Renaming it alone is not counted.</summary>
         public static void CountUserEdits(IEnumerable<LightPattern> patterns, out int made, out int builtinsChanged)
         {
             made = 0;
@@ -533,6 +545,11 @@ namespace TrueforceForAll.Plugin
             {
                 if (p == null) continue;
                 if (string.Equals(p.Origin, "user", StringComparison.OrdinalIgnoreCase)) { made++; continue; }
+                if (string.Equals(p.Origin, SweepCopyOrigin, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!IsUntouchedSweepCopy(p)) made++;
+                    continue;
+                }
                 if (!string.Equals(p.Origin, "builtin", StringComparison.OrdinalIgnoreCase)) continue;
                 bool asShipped = false;
                 foreach (var b in Builtins)
@@ -545,6 +562,47 @@ namespace TrueforceForAll.Plugin
                 if (!asShipped) builtinsChanged++;
             }
         }
+
+        // ---------------- copies of the built-in sweeps ----------------
+
+        /// <summary>Origin of a pattern made from one of the wheel's four
+        /// built-in sweeps. The sweeps are firmware and cannot be changed, so
+        /// asking to edit one makes one of these instead (owner, 2026-12-06).</summary>
+        public const string SweepCopyOrigin = "sweep";
+
+        /// <summary>The colors a copy of a built-in sweep starts with. The wheel
+        /// does not report a sweep's colors, so this is the plugin's own green,
+        /// yellow and red ramp laid out for the sweep's fill direction: the same
+        /// stand-in the dash draws for a sweep.</summary>
+        /// <param name="directionWire">The device's 1..4 direction value.</param>
+        public static byte[] SweepCopyRgb(byte directionWire)
+        {
+            LightDirection layout;
+            switch (directionWire)
+            {
+                case 1:  layout = LightDirection.InsideOut; break;
+                case 2:  layout = LightDirection.OutsideIn; break;
+                case 4:  layout = LightDirection.RightToLeft; break;
+                default: layout = LightDirection.LeftToRight; break;
+            }
+            var ramp = LovelyLightMath.DefaultRampColors(layout, WheelLedChannel.LedCount);
+            var rgb = new byte[WheelLedChannel.LedCount * 3];
+            for (int i = 0; i < WheelLedChannel.LedCount && i < ramp.Length; i++)
+            {
+                rgb[i * 3 + 0] = ramp[i].R;
+                rgb[i * 3 + 1] = ramp[i].G;
+                rgb[i * 3 + 2] = ramp[i].B;
+            }
+            return rgb;
+        }
+
+        /// <summary>A copy of a sweep whose colors are still the ones it was
+        /// made with, for its fill direction.</summary>
+        public static bool IsUntouchedSweepCopy(LightPattern p)
+            => p != null
+            && string.Equals(p.Origin, SweepCopyOrigin, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(p.RgbHex, LightSlotBackupStore.ToHex(SweepCopyRgb(p.DirectionWire)),
+                             StringComparison.OrdinalIgnoreCase);
 
         // ---------------- slots ----------------
 
@@ -598,6 +656,92 @@ namespace TrueforceForAll.Plugin
             return true;
         }
 
+        /// <summary>Do the slot's bytes hold <paramref name="pattern"/> as this
+        /// plugin writes it under SOME color trim? The trim scales each channel
+        /// and then lifts every LED back to its own peak (LedColorGain.Apply),
+        /// so a slot written before the trim moved holds the same pattern in
+        /// different bytes, and an exact or tolerance compare at today's trim
+        /// says no. The channel ratios are worked out from the bytes, the
+        /// pattern is trimmed with them and compared.</summary>
+        public static bool SameUnderSomeTrim(byte[] pattern, byte[] onWheel, int tolerance = 3)
+        {
+            if (pattern == null || onWheel == null || pattern.Length != onWheel.Length
+                || pattern.Length == 0 || pattern.Length % 3 != 0) return false;
+            // How much each channel kept relative to another, from LEDs where
+            // both are bright enough to say.
+            var rg = new List<double>(); var rb = new List<double>(); var gb = new List<double>();
+            const double bright = 32;
+            for (int i = 0; i + 2 < pattern.Length; i += 3)
+            {
+                double pr = pattern[i], pg = pattern[i + 1], pb = pattern[i + 2];
+                double hr = onWheel[i], hg = onWheel[i + 1], hb = onWheel[i + 2];
+                if (pr >= bright && pg >= bright && hr > 0 && hg > 0) rg.Add((hg / pg) / (hr / pr));
+                if (pr >= bright && pb >= bright && hr > 0 && hb > 0) rb.Add((hb / pb) / (hr / pr));
+                if (pg >= bright && pb >= bright && hg > 0 && hb > 0) gb.Add((hb / pb) / (hg / pg));
+            }
+            double gR = 1, gG = Median(rg), gB = Median(rb);
+            if (double.IsNaN(gG) && !double.IsNaN(gB) && gb.Count > 0) gG = gB / Median(gb);
+            if (double.IsNaN(gB) && !double.IsNaN(gG) && gb.Count > 0) gB = gG * Median(gb);
+            if (double.IsNaN(gG) && double.IsNaN(gB) && gb.Count > 0) { gG = 1; gB = Median(gb); }
+            // A channel never seen beside another only ever lights alone, and
+            // a lone channel is lifted back to its peak whatever its gain.
+            if (double.IsNaN(gG) || gG <= 0) gG = 1;
+            if (double.IsNaN(gB) || gB <= 0) gB = 1;
+            return SamePattern(LedColorGain.Apply(pattern, (float)gR, (float)gG, (float)gB), onWheel, tolerance);
+        }
+
+        private static double Median(List<double> v)
+        {
+            if (v == null || v.Count == 0) return double.NaN;
+            v.Sort();
+            return v.Count % 2 == 1 ? v[v.Count / 2] : (v[v.Count / 2 - 1] + v[v.Count / 2]) / 2.0;
+        }
+
+        /// <summary>Whether the library already has the pattern a slot holds,
+        /// so writing over the slot loses nothing. A slot never programmed
+        /// (all black) holds nothing to keep. Otherwise one pattern must have
+        /// the same fill direction and the same colors, as the plugin would
+        /// write them today, as stored, or under an earlier color trim.</summary>
+        public static bool HoldsSlotContents(IEnumerable<LightPattern> patterns, WheelLedChannel.WheelLedSlot onWheel,
+                                             Func<LightPattern, byte[]> wireBytes = null)
+        {
+            if (onWheel?.Rgb == null || onWheel.Rgb.All(b => b == 0)) return true;
+            if (patterns == null) return false;
+            if (wireBytes == null) wireBytes = p => p?.Rgb();
+            foreach (var p in patterns)
+            {
+                if (p == null || p.DirectionWire != onWheel.DirectionWire) continue;
+                var stored = p.Rgb();
+                if (SamePattern(wireBytes(p), onWheel.Rgb) || SamePattern(stored, onWheel.Rgb)
+                    || SameUnderSomeTrim(stored, onWheel.Rgb))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Take a slot's pattern into the library at that slot's
+        /// place, because the wheel holds it and the library does not (owner,
+        /// 2026-12-07): changed in G HUB with SimHub closed, or a library that
+        /// came from a backup or another PC. The wheel's pattern wins and
+        /// nothing needs writing. The pattern that was listed there moves to
+        /// just below the top five, after any taken in before it in the same
+        /// pass, so the other slots keep their places.</summary>
+        /// <param name="keptBefore">How many this pass has taken in already.</param>
+        public static LightPattern KeepSlotContents(LightPatternLibrary lib, int slot, string name,
+                                                    byte direction, byte[] rgb, int keptBefore = 0)
+        {
+            if (lib?.Patterns == null || slot < 0 || slot >= lib.Patterns.Count) return null;
+            var kept = Add(lib, name, direction, rgb, "wheel", trimExempt: true);
+            if (kept == null) return null;
+            lib.Patterns.Remove(kept);
+            var displaced = lib.Patterns[slot];
+            lib.Patterns[slot] = kept;
+            int below = Math.Min(WheelLedChannel.CustomSlotCount + Math.Max(0, keptBefore), lib.Patterns.Count);
+            lib.Patterns.Insert(Math.Max(slot + 1, below), displaced);
+            NormalizeSlots(lib);
+            return kept;
+        }
+
         /// <param name="wireBytes">Turns a PATTERN into the bytes it becomes on
         /// the wire. Patterns normally hold sRGB intent, so on a calibrated
         /// wheel the bytes in a slot are the trimmed form and matching on raw
@@ -616,8 +760,21 @@ namespace TrueforceForAll.Plugin
                                           int slotCount, bool allowAdd,
                                           Func<LightPattern, byte[]> wireBytes = null,
                                           Func<int, string> readName = null)
+            => AdoptWheelOrder(lib, readSlot, slotCount, allowAdd, out _, wireBytes, readName);
+
+        /// <param name="unreadable">How many of the slots gave no answer. The
+        /// caller must not treat the wheel as imported while this is above
+        /// zero: a slot that was never read still holds a pattern the library
+        /// has no copy of, and SyncSlotsToWheel would write over it for good.
+        /// A slot that reads as never programmed is an answer, not a miss.</param>
+        public static int AdoptWheelOrder(LightPatternLibrary lib,
+                                          Func<int, WheelLedChannel.WheelLedSlot> readSlot,
+                                          int slotCount, bool allowAdd, out int unreadable,
+                                          Func<LightPattern, byte[]> wireBytes = null,
+                                          Func<int, string> readName = null)
         {
-            if (lib == null || readSlot == null) return 0;
+            unreadable = 0;
+            if (lib == null || readSlot == null) { unreadable = Math.Max(0, slotCount); return 0; }
             if (wireBytes == null) wireBytes = p => p?.Rgb();
             int added = 0;
 
@@ -625,7 +782,7 @@ namespace TrueforceForAll.Plugin
             {
                 WheelLedChannel.WheelLedSlot s = null;
                 try { s = readSlot(slot); } catch { }
-                if (s?.Rgb == null || s.Rgb.Length < 3) continue;   // unreadable: leave the order alone
+                if (s?.Rgb == null || s.Rgb.Length < 3) { unreadable++; continue; }   // leave the order alone
                 if (s.Rgb.All(b => b == 0)) continue;               // never programmed: holds no pattern
 
                 var match = lib.Patterns.FirstOrDefault(p => p != null

@@ -1556,6 +1556,9 @@ namespace TrueforceForAll.Plugin
         private string LibraryNameForSlot(int slot)
         {
             if (slot < 0 || slot >= WheelLedChannel.CustomSlotCount) return null;
+            // Until the wheel's own patterns are in the library, the slot holds
+            // one of the user's, not the pattern listed at that position.
+            if (_lightPatterns?.ImportedFromWheel != true) return null;
             var p = _lightPatterns?.Patterns?
                 .FirstOrDefault(x => x != null && x.Slot == slot);
             return string.IsNullOrWhiteSpace(p?.Name) ? null : p.Name;
@@ -17117,6 +17120,13 @@ namespace TrueforceForAll.Plugin
             message = null;
             if (pattern == null || slot < 0 || slot >= WheelLedChannel.CustomSlotCount)
             { message = Loc.T("Plugin_NoSlotWrite"); return false; }
+            // The same rule as SyncSlotsToWheel: until the wheel's own patterns
+            // are in the list, the list's top five are only LISTED in the slots,
+            // and the slot still holds the user's own pattern. This write is
+            // permanent and keeps no copy, so an edit to "CUSTOM 1" there would
+            // replace a pattern that exists nowhere else.
+            if (!LightPatterns.ImportedFromWheel)
+            { message = Loc.T("Plugin_WheelPatternsNotReadYet"); return false; }
 
             byte[] rgb = pattern.Rgb();
             if (rgb == null || rgb.Length < WheelLedChannel.LedCount * 3)
@@ -17196,8 +17206,17 @@ namespace TrueforceForAll.Plugin
             // colors. The backup file is the authority on what is owed.
             int onLoan = HeldBorrowedSlot();
             if (onLoan < 0) onLoan = BorrowedSlot;
-            int writes = 0, renames = 0, failed = 0, unreadable = 0;
+            int writes = 0, renames = 0, failed = 0, unreadable = 0, held = 0, kept = 0, deferred = 0;
             string lastError = null;
+            // The list only becomes the authority over the slots once the
+            // wheel's own five patterns have been taken into it, which the
+            // editor does the first time every slot answers
+            // (ImportWheelPatternsIfOwed). Until then a slot that differs from
+            // the list is not out of date: it is a pattern of the user's that
+            // the library holds no copy of, and a write here is permanent with
+            // nothing behind it. That is how a first open with the wheel off
+            // could end with five shipped patterns over the user's own.
+            bool imported = LightPatterns.ImportedFromWheel;
 
             for (int slot = 0; slot < WheelLedChannel.CustomSlotCount && slot < want.Count; slot++)
             {
@@ -17255,6 +17274,34 @@ namespace TrueforceForAll.Plugin
                     continue;
                 }
 
+                if (!imported) { held++; continue; }
+
+                // The slot holds a pattern the library has no copy of (owner,
+                // 2026-12-07): changed in G HUB with SimHub closed, or a library
+                // that came from a backup or another PC. Writing would lose it
+                // for good. The wheel's pattern wins instead: it takes this
+                // place in the list, nothing is written, and the pattern that
+                // was listed here moves to just below the top five. Only on the
+                // UI thread, which owns the list, and not while event lighting
+                // may have put an event's colors in this slot; until then the
+                // slot is left alone.
+                if (!LightPatternStore.HoldsSlotContents(KnownPatterns(want), have, ToWireBytes))
+                {
+                    if (!OnUiThread() || EventLightsSlotMayHoldEventPicture(slot)) { deferred++; continue; }
+                    string own = null;
+                    try { own = ReadSlotName(slot); } catch { }
+                    var keptPattern = LightPatternStore.KeepSlotContents(LightPatterns, slot,
+                        string.IsNullOrWhiteSpace(own) ? "CUSTOM " + (slot + 1) : own.Trim(),
+                        have.DirectionWire, have.Rgb, kept);
+                    if (keptPattern != null)
+                    {
+                        kept++;
+                        SimHub.Logging.Current.Info(
+                            $"[TF4ALL] CUSTOM {slot + 1} held a pattern your list did not have; kept it there as '{keptPattern.Name}'.");
+                    }
+                    continue;
+                }
+
                 string msg;
                 bool ok = BorrowSlot(new WheelLedChannel.WheelLedSlot
                 {
@@ -17276,19 +17323,31 @@ namespace TrueforceForAll.Plugin
             // held, and the user's list and their wheel disagree until a read
             // succeeds. Saying nothing would read as "the wheel matches" when it
             // does not.
-            string skipped = unreadable == 0 ? string.Empty
-                : " " + Loc.N("Plugin_SlotsCouldNotBeRead", unreadable, unreadable);
+            string skipped = (unreadable == 0 ? string.Empty
+                : " " + Loc.N("Plugin_SlotsCouldNotBeRead", unreadable, unreadable))
+                + (kept == 0 ? string.Empty : " " + Loc.N("Plugin_KeptWheelPatterns", kept, kept));
+            if (deferred > 0)
+                SimHub.Logging.Current.Info(
+                    $"[TF4ALL] {deferred} light slot(s) hold a pattern your list does not have; left as they are until the Pattern Editor can take them in.");
+            if (held > 0)
+                SimHub.Logging.Current.Info(
+                    $"[TF4ALL] {held} light slot(s) left as they are: the wheel's own patterns are not in "
+                    + "the library yet. They are read in when the Pattern Editor is opened with the wheel free.");
 
             message = (failed > 0
                 ? Loc.F("Plugin_WheelRefusedWrites_Fmt", failed, (lastError ?? string.Empty))
-                : writes == 0 && renames == 0 ? Loc.T("Plugin_WheelAlreadyMatchesList")
+                // Held back, not matching: the slots were read and differ.
+                : held > 0 ? Loc.T("Plugin_WheelPatternsNotReadYet")
+                : writes == 0 && renames == 0 && kept == 0 ? Loc.T("Plugin_WheelAlreadyMatchesList")
+                : writes == 0 && renames == 0 ? string.Empty
                 : writes == 0 ? Loc.N("Plugin_RenamedSlots", renames, renames)
                 : writes == 1 ? Loc.T("Plugin_UpdatedOneSlotWheel")
                 : Loc.F("Plugin_UpdatedSlotsWheel_Fmt", writes)) + skipped;
+            message = message.Trim();
             if (writes > 0 || renames > 0 || unreadable > 0)
                 SimHub.Logging.Current.Info(
                     $"[TF4ALL] slots synced: {writes} written, {renames} renamed, {unreadable} unreadable (left alone)");
-            NoteSlotSyncOutcome(unreadable);
+            NoteSlotSyncOutcome(unreadable, held + deferred);
             return writes;
         }
 
@@ -17321,11 +17380,15 @@ namespace TrueforceForAll.Plugin
         /// <summary>Arm, re-arm or stand down the retry from a sync's result.
         /// Called by SyncSlotsToWheel however it was reached, so a user-driven
         /// sync that succeeds also cancels a retry we owed.</summary>
-        private void NoteSlotSyncOutcome(int unreadable)
+        /// <param name="held">Slots read but left alone because the wheel's own
+        /// patterns are not in the list yet. Not a reason to retry the sync,
+        /// which would hold them again: the import that ends it runs in the
+        /// Pattern Editor.</param>
+        private void NoteSlotSyncOutcome(int unreadable, int held = 0)
         {
             if (unreadable <= 0)
             {
-                if (_slotSyncRetryAtMs != 0)
+                if (_slotSyncRetryAtMs != 0 && held == 0)
                     SimHub.Logging.Current.Info(
                         "[TF4ALL] light slots read cleanly; they now match your list.");
                 _slotSyncRetryAtMs = 0;
@@ -17791,9 +17854,18 @@ namespace TrueforceForAll.Plugin
             {
                 lock (_lightPatternGate)
                 {
+                    // Asked for first, before the cache is looked at: this is
+                    // the getter that notices the user folder has moved (a
+                    // sign-in or sign-out) and drops a library read from the
+                    // old one. Testing the cache first handed out the previous
+                    // account's library until the first save, and that save
+                    // then reloaded and wrote the new account's file WITHOUT
+                    // the edit it was called for (SaveLightPatterns reads the
+                    // store, which clears the cache, then this, which reloads).
+                    var store = LightPatternStoreInstance;
                     if (_lightPatterns == null)
                     {
-                        _lightPatterns = LightPatternStoreInstance.Load();
+                        _lightPatterns = store.Load();
                         // Two separate seedings on purpose: an existing library
                         // has its patterns and still needs the event looks.
                         int seeded = LightPatternStore.AddBuiltins(_lightPatterns)
@@ -17801,7 +17873,7 @@ namespace TrueforceForAll.Plugin
                                    // Shipped looks nobody has edited follow their retune.
                                    + LightPatternStore.RetuneBuiltinLooks(_lightPatterns);
                         if (seeded > 0)
-                            LightPatternStoreInstance.Save(_lightPatterns);
+                            store.Save(_lightPatterns);
                     }
                     return _lightPatterns;
                 }
@@ -17891,10 +17963,7 @@ namespace TrueforceForAll.Plugin
         /// <summary>The one message every caller shows when there is no stage.
         /// One wording, because the user meets this from six different buttons
         /// and it is the same situation each time.</summary>
-        internal const string NoStageSlotMessage =
-            "Could not read the wheel's light slots, so nothing was written. "
-            + "This usually clears on its own within a minute; starting SimHub "
-            + "before the game avoids it.";
+        internal static string NoStageSlotMessage => Loc.T("Plugin_NoStageSlot");
 
         /// <summary>The slot on loan for this session, or -1 before one has been
         /// chosen. Latched: see <see cref="StageSlot"/>.</summary>
@@ -18404,6 +18473,81 @@ namespace TrueforceForAll.Plugin
             if (!EnsureLedChannelOpen()) return false;
             try { return _rpmLeds?.Channel?.TryWriteBrightnessPercent(percent) == true; }
             catch { return false; }
+        }
+
+        /// <summary>The library's patterns plus the ones deleted this session.
+        /// A pattern deleted from the top five is still in its slot until the
+        /// sync writes the next one in, and without this the sync would take it
+        /// for a pattern the list does not have and bring it back. A copy of
+        /// the list, so a sync off the UI thread does not walk it while the
+        /// editor changes it.</summary>
+        private IEnumerable<LightPattern> KnownPatterns(List<LightPattern> library)
+        {
+            LightPattern[] gone;
+            lock (_patternsDeletedThisSession) gone = _patternsDeletedThisSession.ToArray();
+            return library.ToArray().Concat(gone);
+        }
+
+        private readonly List<LightPattern> _patternsDeletedThisSession = new List<LightPattern>();
+
+        /// <summary>The Pattern Editor deleted this pattern: its colors still
+        /// on a slot are not something to keep.</summary>
+        internal void NotePatternDeleted(LightPattern p)
+        {
+            if (p == null) return;
+            lock (_patternsDeletedThisSession) _patternsDeletedThisSession.Add(p.Clone());
+        }
+
+        /// <summary>True on the thread that owns the settings UI, the only one
+        /// allowed to change the pattern list (the editor reads it there with
+        /// no lock).</summary>
+        private static bool OnUiThread()
+        {
+            try { return System.Windows.Application.Current?.Dispatcher?.CheckAccess() == true; }
+            catch { return false; }
+        }
+
+        /// <summary>What a slot holds AS THE USER'S OWN, for the one-time import
+        /// of the wheel's patterns into the library. A slot on loan has one of
+        /// our patterns written into it to show it, and the user's own is the
+        /// backup taken before that write, so the backup answers for it. Null
+        /// when that cannot be known: a backup file that could not be read, or
+        /// a slot that does not answer.</summary>
+        internal WheelLedChannel.WheelLedSlot ReadSlotForImport(int slot)
+        {
+            // Event lighting may have put a flag or pit limiter picture in the
+            // slot in place of its own colors, with no backup to say so.
+            // Unread then; the import tries again later.
+            if (EventLightsSlotMayHoldEventPicture(slot)) return null;
+            var owed = OwedSlotBackup(slot, out bool unknown);
+            if (unknown) return null;
+            return owed != null ? LightSlotBackupStore.ToSlot(owed) : ReadSlot(slot);
+        }
+
+        /// <summary>The slot's own name for the same import: the name it had
+        /// before a loan, or what the wheel reports.</summary>
+        internal string ReadSlotNameForImport(int slot)
+        {
+            var owed = OwedSlotBackup(slot, out bool unknown);
+            if (unknown) return null;
+            return owed != null ? owed.OriginalName : ReadSlotName(slot);
+        }
+
+        private LightSlotBackupEntry OwedSlotBackup(int slot, out bool unknown)
+        {
+            unknown = false;
+            try
+            {
+                var store = SlotBackups;
+                var map = store.Load();
+                if (store.LastLoadCorrupt) { unknown = true; return null; }
+                string key;
+                var e = LightSlotBackupStore.Find(map, SlotWheelId, slot, out key);
+                // A Blanked slot (SLOTBLANK, dev only) was emptied on purpose to
+                // rehearse a factory wheel, and reads as the wheel reports it.
+                return e != null && !e.Restored && !e.Blanked ? e : null;
+            }
+            catch { unknown = true; return null; }
         }
 
         public string ReadSlotName(int slot)
@@ -26738,19 +26882,41 @@ namespace TrueforceForAll.Plugin
         /// keys start with "_" so they can never collide with a setting's name.
         /// Counts only: a pattern's name is typed text and stays on the machine.
         ///
-        /// Read only from a library this session has ALREADY loaded, which a
-        /// programmable wheel does on start. Going through LightPatterns would
-        /// build and save a library on a wheel that cannot use one. A snapshot
-        /// without the keys therefore means "not known", never zero.</summary>
+        /// Sent only by an install whose last wheel was a G PRO or an RS50,
+        /// the wheels that have a Pattern Editor. Whether the keys are there
+        /// must not depend on what happened to load the library this session:
+        /// the tab is shown on trust while no wheel has been found, so a G923
+        /// that was off at start used to send two zeros on those days and no
+        /// keys on the others, and every flip re-sent the whole snapshot.
+        /// For the same reason a library that is not in memory is read from
+        /// its file, never through LightPatterns, which would build and save
+        /// one. No keys means "not known", never zero.
+        ///
+        /// A LOWER BOUND on editor use (CountUserEdits says what it cannot
+        /// see): edits to a pattern taken off the wheel, a deleted or moved
+        /// pattern, the color tuning tick, and every redline or pit limiter
+        /// look are all invisible here.</summary>
         private void AddPatternUsage(Newtonsoft.Json.Linq.JObject o)
         {
             try
             {
-                LightPattern[] patterns;
+                string wheel = Settings?.LastUsedWheel;
+                if (!string.Equals(wheel, "G PRO", StringComparison.Ordinal)
+                    && !string.Equals(wheel, "RS50", StringComparison.Ordinal))
+                    return;
+                LightPattern[] patterns = null;
                 lock (_lightPatternGate)
                 {
-                    if (_lightPatterns?.Patterns == null) return;
-                    patterns = _lightPatterns.Patterns.ToArray();
+                    if (_lightPatterns?.Patterns != null) patterns = _lightPatterns.Patterns.ToArray();
+                }
+                if (patterns == null)
+                {
+                    if (!File.Exists(LightPatternFilePath)) return;
+                    // Load only reads, and shares the store's lock with Save.
+                    // An unreadable file comes back empty, which is not a
+                    // library with nothing made in it.
+                    patterns = LightPatternStoreInstance.Load()?.Patterns?.ToArray();
+                    if (patterns == null || patterns.Length == 0) return;
                 }
                 LightPatternStore.CountUserEdits(patterns, out int made, out int builtinsChanged);
                 o["_patternsMade"] = made;
@@ -36070,8 +36236,12 @@ namespace TrueforceForAll.Plugin
                     UserPresets.Reload();
                     RebuildPresetCacheFromFolders();
                     LoadAndMigrateCarPresets();
-                    InvalidateLightPatternCache("backup zip");
                 }
+                // Both branches: the file was replaced either way. It used to be
+                // dropped only when the settings were kept, so a restore that
+                // applied them held on to the old library, and the next save
+                // (a pattern pick, a car load) wrote it over the restored one.
+                InvalidateLightPatternCache("backup zip");
             }
             catch (Exception ex)
             {

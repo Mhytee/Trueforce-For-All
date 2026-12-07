@@ -483,6 +483,185 @@ namespace TrueforceForAll.Core.Tests
             int added = LightPatternStore.AdoptWheelOrder(lib, throwing, 3, allowAdd: true);
             Assert.Equal(2, added);                    // the other two still land
         }
+
+        // ---- a slot pattern the library does not have is kept ----
+        //
+        // Owner, 2026-12-07: a pattern changed in G HUB with SimHub closed, or
+        // a wheel whose patterns are not in a restored or synced library, is
+        // taken into the list instead of written over.
+
+        private static byte[] Ramp()
+        {
+            var a = new byte[30];
+            for (int i = 0; i < 10; i++) { a[i * 3] = (byte)(40 + i * 20); a[i * 3 + 1] = (byte)(200 - i * 15); a[i * 3 + 2] = (byte)(30 + i * 10); }
+            return a;
+        }
+
+        private static WheelLedChannel.WheelLedSlot SlotOf(byte[] rgb, byte dir = 3)
+            => new WheelLedChannel.WheelLedSlot { Slot = 0, DirectionWire = dir, Rgb = rgb };
+
+        [Theory]
+        [InlineData(1.0f, 1.0f, 1.0f)]
+        [InlineData(LedColorGain.ShippedR, LedColorGain.ShippedG, LedColorGain.ShippedB)]
+        [InlineData(1.0f, 0.8f, 0.4f)]
+        [InlineData(0.5f, 1.0f, 0.7f)]
+        public void A_pattern_written_under_any_trim_is_recognized(float r, float g, float b)
+        {
+            var pattern = Ramp();
+            var onWheel = LedColorGain.Apply(pattern, r, g, b);
+            Assert.True(LightPatternStore.SameUnderSomeTrim(pattern, onWheel));
+
+            var lib = new LightPatternLibrary();
+            LightPatternStore.Add(lib, "Mine", 3, pattern, "user");
+            // The trim in force today is a different one: still known.
+            Assert.True(LightPatternStore.HoldsSlotContents(lib.Patterns, SlotOf(onWheel),
+                p => LedColorGain.Apply(p.Rgb(), 1.0f, 0.3f, 0.9f)));
+        }
+
+        [Fact]
+        public void A_different_pattern_is_not_recognized()
+        {
+            var lib = new LightPatternLibrary();
+            LightPatternStore.AddBuiltins(lib);
+            Assert.False(LightPatternStore.HoldsSlotContents(lib.Patterns, SlotOf(Ramp())));
+            // Same colors, other fill direction: not the same pattern.
+            var mine = Ramp();
+            LightPatternStore.Add(lib, "Mine", 3, mine, "user");
+            Assert.False(LightPatternStore.HoldsSlotContents(lib.Patterns, SlotOf(mine, dir: 4)));
+            Assert.True(LightPatternStore.HoldsSlotContents(lib.Patterns, SlotOf(mine, dir: 3)));
+        }
+
+        [Fact]
+        public void An_empty_slot_holds_nothing_to_keep()
+        {
+            Assert.True(LightPatternStore.HoldsSlotContents(new List<LightPattern>(), SlotOf(new byte[30])));
+        }
+
+        [Fact]
+        public void Every_shipped_pattern_under_the_shipped_trim_is_recognized()
+        {
+            var lib = new LightPatternLibrary();
+            LightPatternStore.AddBuiltins(lib);
+            foreach (var p in lib.Patterns)
+            {
+                var onWheel = LedColorGain.Apply(p.Rgb(), LedColorGain.ShippedR, LedColorGain.ShippedG, LedColorGain.ShippedB);
+                Assert.True(LightPatternStore.HoldsSlotContents(lib.Patterns, SlotOf(onWheel, p.DirectionWire)), p.Name);
+            }
+        }
+
+        [Fact]
+        public void A_kept_pattern_takes_the_slot_and_the_listed_one_moves_below_the_top_five()
+        {
+            var lib = LibOf("A", "B", "C", "D", "E", "F", "G");
+            var theirs = Ramp();
+            var kept = LightPatternStore.KeepSlotContents(lib, 2, "SUNSET", 3, theirs);
+            Assert.NotNull(kept);
+            Assert.Equal(new[] { "A", "B", "SUNSET", "D", "E", "C", "F", "G" }, lib.Patterns.Select(p => p.Name));
+            Assert.Equal(2, kept.Slot);
+            Assert.Equal("wheel", kept.Origin);
+            Assert.True(kept.TrimExempt);   // the wheel's own bytes, never trimmed again
+            Assert.Equal(-1, lib.Patterns.First(p => p.Name == "C").Slot);
+
+            // A second in the same pass goes after the first one moved down.
+            LightPatternStore.KeepSlotContents(lib, 4, "DUSK", 3, Rgb(9, 9, 200), keptBefore: 1);
+            Assert.Equal(new[] { "A", "B", "SUNSET", "D", "DUSK", "C", "E", "F", "G" }, lib.Patterns.Select(p => p.Name));
+        }
+
+        [Fact]
+        public void A_kept_pattern_in_a_short_list_keeps_every_pattern()
+        {
+            var lib = LibOf("A", "B");
+            LightPatternStore.KeepSlotContents(lib, 1, "SUNSET", 3, Ramp());
+            Assert.Equal(new[] { "A", "SUNSET", "B" }, lib.Patterns.Select(p => p.Name));
+        }
+
+        // ---- the import only counts once every slot has answered ----
+        //
+        // The caller marks the wheel as imported, and from then on the list
+        // is written over the slots. A slot that never answered still holds a
+        // pattern of the user's that the library has no copy of, so the count
+        // of those is what keeps the import owed.
+
+        [Fact]
+        public void EverySlotAnsweringLeavesNothingUnread()
+        {
+            var lib = new LightPatternLibrary();
+            int unread;
+            // Two programmed, three never programmed (all black): five answers.
+            LightPatternStore.AdoptWheelOrder(
+                lib, Slots(Rgb(200, 0, 0), Rgb(0, 200, 0), new byte[30], new byte[30], new byte[30]),
+                5, true, out unread);
+
+            Assert.Equal(0, unread);
+            Assert.Equal(2, lib.Patterns.Count);
+        }
+
+        [Fact]
+        public void ASlotThatDoesNotAnswerIsCountedAndTheRestStillLand()
+        {
+            var lib = new LightPatternLibrary();
+            int unread;
+            // Slot 1 gives nothing, and the fake has no slots 3 and 4 at all.
+            int added = LightPatternStore.AdoptWheelOrder(
+                lib, Slots(Rgb(200, 0, 0), null, Rgb(0, 0, 200)), 5, true, out unread);
+
+            Assert.Equal(3, unread);
+            Assert.Equal(2, added);
+        }
+
+        [Fact]
+        public void AThrowingSlotCountsAsUnread()
+        {
+            var lib = new LightPatternLibrary();
+            Func<int, WheelLedChannel.WheelLedSlot> throwing = slot =>
+            {
+                if (slot == 1) throw new System.IO.IOException("wheel busy");
+                return new WheelLedChannel.WheelLedSlot
+                    { Slot = (byte)slot, DirectionWire = 3, Rgb = Rgb((byte)(20 + slot * 60), 7, 7) };
+            };
+            int unread;
+            LightPatternStore.AdoptWheelOrder(lib, throwing, 3, true, out unread);
+
+            Assert.Equal(1, unread);
+        }
+
+        [Fact]
+        public void AWheelThatCannotBeAskedLeavesEverySlotUnread()
+        {
+            int unread;
+            LightPatternStore.AdoptWheelOrder(new LightPatternLibrary(), null, 5, true, out unread);
+            Assert.Equal(5, unread);
+
+            // Wheel off, plugin Off, or a game holding the pipe: five misses.
+            var lib = new LightPatternLibrary();
+            LightPatternStore.AddBuiltins(lib);
+            int before = lib.Patterns.Count;
+            LightPatternStore.AdoptWheelOrder(lib, Slots(), 5, true, out unread);
+            Assert.Equal(5, unread);
+            Assert.Equal(before, lib.Patterns.Count);
+        }
+
+        [Fact]
+        public void ASecondTryAfterAPartialReadAddsNoDuplicates()
+        {
+            var lib = new LightPatternLibrary();
+            int unread;
+            LightPatternStore.AdoptWheelOrder(
+                lib, Slots(Rgb(200, 0, 0), null, Rgb(0, 0, 200), new byte[30], new byte[30]), 5, true, out unread);
+            Assert.Equal(1, unread);
+            Assert.Equal(2, lib.Patterns.Count);
+
+            // The pipe frees up and the missing slot answers.
+            LightPatternStore.AdoptWheelOrder(
+                lib, Slots(Rgb(200, 0, 0), Rgb(0, 200, 0), Rgb(0, 0, 200), new byte[30], new byte[30]),
+                5, true, out unread);
+            Assert.Equal(0, unread);
+            Assert.Equal(3, lib.Patterns.Count);
+            // In the wheel's order, the late one in the middle where it sits.
+            Assert.Equal(0, lib.Patterns[0].Slot);
+            Assert.Equal(200, lib.Patterns[1].Rgb()[1]);
+            Assert.Equal(200, lib.Patterns[2].Rgb()[2]);
+        }
     }
 
     public class LightSlotBackupHexTests

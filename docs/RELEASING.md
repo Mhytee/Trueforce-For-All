@@ -16,11 +16,13 @@ auto-updater all read at runtime. The installer build picks it up via the
 `TRUEFORCEFORALL_VERSION` environment variable (step 6 below); set that to the
 same value.
 
-If you edit `installer/EULA.txt` or `LICENSE`, bump `#define LegalRevision` in
-`installer/TrueforceForAll.iss`. The installer records the revision each user
-agreed to and skips the license + EULA pages on a later update only while it
-still matches; bumping forces those pages to be shown (and re-accepted) once
-after the text changes.
+If you edit `installer/EULA.txt`, `LICENSE` or `PRIVACY.md`, bump
+`#define LegalRevision` in `installer/TrueforceForAll.iss`. The installer
+records the revision each user agreed to and skips the license, EULA and
+privacy pages on a later update only while it still matches; bumping forces
+those pages to be shown (and re-accepted) once after the text changes. For
+`PRIVACY.md`, also move the **Effective** date at the top of the file to the
+day of the edit.
 
 Releases follow the repo's channel model: work lands on `dev`, promotes to
 `beta` for pre-releases, and promotes to `main` for stable releases. The steps

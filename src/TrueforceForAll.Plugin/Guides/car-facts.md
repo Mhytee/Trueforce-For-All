@@ -13,7 +13,7 @@ The line beside a value says where it came from: from the game, from the communi
 - **Car name.** For cars the game names poorly or not at all.
 - **Engine.** The layout, from a single cylinder to a four-rotor. Auto picks the usual choice for the cylinder count.
 - **Redline.** Where the tachometer turns red and you would upshift. **Set** saves it.
-- **Per-gear redlines.** For cars that want the shift cue at a different point in particular gears. The editor shows in **Advanced**, and a car that already has per-gear values saved shows it in Simple too.
+- **Per-gear redlines.** For cars that want the shift cue at a different point in particular gears. The editor shows when the plugin is set to **Advanced**, with the switch at the top of the **Effects** tab ([how it works](guide:tuning-effects)), and a car that already has per-gear values saved shows it in Simple too.
 
 Drive the car for a moment first. The plugin identifies the engine from telemetry and pins your answer to that engine, so a car that comes in several tunes keeps its own facts for each one.
 

@@ -24,7 +24,7 @@
 // section on the Effects tab is Advanced as a whole since the same day.
 // So is event lighting on the LIGHTSYNC tab: its section, and the Pattern
 // Editor's looks (the list switch and a pattern's links to looks). One time
-// setup's lights page introduces it instead.
+// setup introduces it instead, on a page of its own (EventsPage).
 //
 // What hides is marked in the XAML, not listed here: any element on these
 // tabs with Tag="Advanced" collapses in Simple mode. Nothing else may set a

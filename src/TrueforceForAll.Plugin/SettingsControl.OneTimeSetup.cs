@@ -67,6 +67,11 @@ namespace TrueforceForAll.Plugin
             // Holds the init path off while setup carries the welcome.
             if (includeWelcome && !preview) WelcomeWindow.ShownThisSession = true;
 
+            // The pit limiter switch as answered in THIS run, or null while it
+            // has not been touched. The answer lives in the pattern library,
+            // and the library is per account, so a sign-in on the account
+            // page swaps in one that has not heard it (signIn below).
+            bool? pitAnswer = null;
             OneTimeSetupWindow setup = null;
             setup = new OneTimeSetupWindow(
                 includeWelcome,
@@ -86,8 +91,12 @@ namespace TrueforceForAll.Plugin
                 flagsNow: () => s.EventLightFlagYellow || s.EventLightFlagWhite
                              || s.EventLightFlagMeatball || s.EventLightFlagCheckered,
                 setFlags: SetEventFlagsFromSetup,
-                pitNow: () => LightPatternStore.PitDefaultOn(_plugin.LightPatterns),
-                setPit: SetPitLookFromSetup,
+                // Asked only of a wheel that has a library. The ONBOARDING
+                // preview shows the page on any wheel, and reading the library
+                // there would build and save one for a wheel that cannot use it.
+                pitNow: () => _plugin.WheelHasSelectableLightPattern
+                              && LightPatternStore.PitDefaultOn(_plugin.LightPatterns),
+                setPit: on => { pitAnswer = on; SetPitLookFromSetup(on); },
                 isSignedIn: () => _plugin.AuthIsSignedIn,
                 // The same order as the standalone welcome: the proceed commit
                 // first, so the account is created with community features on
@@ -95,7 +104,16 @@ namespace TrueforceForAll.Plugin
                 signIn: w =>
                 {
                     if (setup != null && setup.WelcomeShown && !preview) CommitNetworkedWelcome();
+                    string libraryBefore = _plugin.LightPatternFilePath;
                     RunWelcomeSignIn(w);
+                    // An account that was used on this PC before brings its own
+                    // pattern library. A pit limiter switch turned on earlier in
+                    // this run went into the signed-out one, so it is given
+                    // again. On only: it picks a look where the account has
+                    // none, and never undoes a pick the account already made.
+                    if (pitAnswer == true
+                        && !string.Equals(libraryBefore, _plugin.LightPatternFilePath, StringComparison.OrdinalIgnoreCase))
+                        SetPitLookFromSetup(true);
                 },
                 discordLinked: DiscordLinkedNowAsync,
                 // The Account tab's own flow, so its row and status line stay in
@@ -202,19 +220,22 @@ namespace TrueforceForAll.Plugin
         // Setup's pit limiter switch: White and blue stripes, or nothing.
         private void SetPitLookFromSetup(bool on)
         {
-            if (_plugin == null) return;
+            if (_plugin == null || !_plugin.WheelHasSelectableLightPattern) return;
             if (!LightPatternStore.SetPitDefaultOn(_plugin.LightPatterns, on)) return;
             _plugin.SaveLightPatterns();
             _plugin.EventLightsInvalidate();
             RefreshEventLightsFromSetup();
         }
 
-        // The LIGHTSYNC tab's section shows the same answers. Its refresh also
-        // repaints the Pattern Editor, so it waits for an editor that has been
-        // built; a section never opened reads the settings when it first is.
+        // The LIGHTSYNC tab's section shows the same answers, so it is
+        // repainted wherever that tab exists. It used to wait for the Pattern
+        // Editor's store, which a library reload (a sign-in on setup's own
+        // account page, a cloud pull) takes away: the section then kept the
+        // old ticks while the settings had the new ones. The refresh reads
+        // the settings and the plugin's library, never the editor's store.
         private void RefreshEventLightsFromSetup()
         {
-            if (_patternStore == null) return;
+            if (!PatternEditorAvailable) return;
             try { RefreshEventLightsUi(); }
             catch (Exception ex) { SimHub.Logging.Current.Error("[TF4ALL] event lights refresh failed: " + ex.Message); }
         }

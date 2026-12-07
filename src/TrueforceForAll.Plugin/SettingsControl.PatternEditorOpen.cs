@@ -66,19 +66,27 @@ namespace TrueforceForAll.Plugin
             return true;
         }
 
-        /// <summary>Open the editor on the pattern the picker is showing: one
-        /// of the library's, or one of the wheel's four sweeps. The car's own
-        /// colors have no row, so the editor opens where it last was.</summary>
+        /// <summary>Open the editor on the pattern the picker is showing. One
+        /// of the library's opens as itself. One of the wheel's four sweeps
+        /// cannot be changed, so it opens as a copy of the user's own that
+        /// fills the same way (owner, 2026-12-06; OpenCopyOfSweep). It used to
+        /// open on the sweep's blank read-only stand-in, two clicks from
+        /// writing that to the wheel. The car's own colors have no row, so the
+        /// editor opens where it last was.</summary>
         private void RevLightEditPattern_Click(object sender, RoutedEventArgs e)
         {
             if (!OpenPatternEditor() || PatternList == null) return;
             object tag = (RevLightEffectCombo?.SelectedItem as ComboBoxItem)?.Tag;
+            if (tag is int sweepEffect && sweepEffect >= 1 && sweepEffect <= 4)
+            {
+                OpenCopyOfSweep(sweepEffect - 1);
+                return;
+            }
             foreach (var o in PatternList.Items)
             {
                 if (!(o is ListBoxItem item) || !(item.Tag is PatternRow row)) continue;
                 bool match = tag is string id
-                    ? row.Kind == "library" && row.Pattern != null && row.Pattern.Id == id
-                    : tag is int effect && row.Kind == "wheelEffect" && row.Slot == effect - 1;
+                    && row.Kind == "library" && row.Pattern != null && row.Pattern.Id == id;
                 if (!match) continue;
                 if (!ReferenceEquals(PatternList.SelectedItem, item))
                 {
@@ -92,7 +100,9 @@ namespace TrueforceForAll.Plugin
                     finally { _patternUiLoading = was; }
                     LoadSelectedPattern();
                 }
-                item.BringIntoView();
+                // Not item.BringIntoView(): on the first open the list has
+                // not laid out, so the item has no container yet.
+                PatternList.ScrollIntoView(item);
                 return;
             }
         }
@@ -108,8 +118,30 @@ namespace TrueforceForAll.Plugin
         private void PatternMakerExpander_Collapsed(object sender, RoutedEventArgs e)
         {
             if (!ReferenceEquals(e.OriginalSource, PatternMakerExpander)) return;
+            // An editor that is put away is always on patterns. Left on looks
+            // it kept changing how Color Trim behaves from off the page, with
+            // no list in sight to say why.
+            ShowPatternsInEditorList();
             _patternEditorOpen = false;
             PatternMakerExpander.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>The library was replaced underneath the editor (a restore,
+        /// a cloud pull, signing in or out). InvalidatePatternUi has dropped
+        /// the editor's store, and an editor left open would go on showing the
+        /// old library's patterns, with every button throwing on the missing
+        /// store. Put it away instead: Edit and New are the only way back in,
+        /// and both rebuild it against the new library first.</summary>
+        private void PutPatternEditorAwayAfterReload()
+        {
+            _editing = null;
+            _slotScratch = null;
+            if (PatternMakerExpander != null && PatternMakerExpander.IsExpanded)
+                PatternMakerExpander.IsExpanded = false;     // runs the Collapsed handler above
+            else
+                ShowPatternsInEditorList();
+            _patternEditorOpen = false;
+            SyncPatternEditorDoor();
         }
     }
 }
