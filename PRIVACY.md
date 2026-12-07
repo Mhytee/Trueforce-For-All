@@ -1,20 +1,14 @@
 # Privacy Policy
 
-**Trueforce For All** (the SimHub plugin). Effective 2026-09-26.
+**Trueforce For All** (the SimHub plugin). Effective 2026-12-06.
 
 ## The short version
 
-Community features are on by default and are anonymous: the plugin
-fetches crowd-sourced car data (redlines, engine types, car names) and
-shares back the values you tune, without an account and without your
-name. One switch in Settings turns that off. Everything that identifies
-you is opt-in: sign-in needs only an email address, your username appears
-on presets you choose to share, and anti-abuse protection stores a hashed
-form of your IP address and a device code. You can export everything your
-account holds and delete the account yourself, from inside the plugin.
-Your game telemetry never leaves your PC, and your settings leave it only
-as part of the anonymous usage statistics the plugin shares by default,
-with nothing that identifies you and one switch to turn it off.
+Community features are on by default and need no account: the plugin
+fetches crowd-sourced car data and shares back the values you tune, without
+your name. Anonymous usage statistics are also on by default. Each has its
+own switch in Settings. Signing in is optional and needs only an email
+address. Your game telemetry never leaves your PC.
 
 ## Who runs this
 
@@ -24,214 +18,158 @@ Privacy questions and requests: **mhytee@gmail.com**.
 
 ## What runs by default
 
-Community features start enabled; the welcome screen says so on first
-use and points at the off switch. By default the plugin:
+The welcome screen says so on first use. By default the plugin:
 
 - fetches community car data for the car you are driving (the request
-  carries the game and car id, never account information);
-- fetches per-car rev-light data for that car from the Lovely Sim Racing
-  dataset, which is a public repository on GitHub rather than a service of
-  ours (the request carries the game and car id, goes to
-  raw.githubusercontent.com, and the answer is cached on this PC for a
-  week);
-- submits car data you tune (see Community car data below);
-- fills the in-game leaderboards in Initial D: Arcade Stage 8 Infinity
-  while that game is running, which fetches community times and
-  TeknoParrot's public board (see Arcade leaderboards below);
+  carries only the game and car id);
+- fetches rev-light data for that car from the Lovely Sim Racing dataset, a
+  public repository on GitHub (again only the game and car id);
+- submits car data you tune (see Community car data);
+- fills the leaderboards in Initial D: Arcade Stage 8 Infinity while that
+  game runs (see Arcade leaderboards);
 - fetches the in-app message of the day and checks GitHub for updates;
-- reports anonymous usage statistics (see Anonymous usage statistics
-  below).
+- reports anonymous usage statistics (see Anonymous usage statistics).
 
-Most of it stops with the "Enable community features (online)" switch in
-Settings. The update check and the anonymous usage statistics each have
-their own separate toggle. Your presets stay on your PC, your game
-telemetry is processed in real time to drive the wheel and is never
-uploaded, and your settings leave your PC only as the anonymous usage
-statistics described below, if you leave them on. Signing in, and
-everything tied to an account, stays strictly opt-in.
+The "Enable community features (online)" switch in Settings stops most of
+this. The update check and the usage statistics have their own switches.
+Your presets stay on your PC, and your game telemetry drives the wheel in
+real time and is never uploaded.
 
 ## What each online feature collects
 
 ### Signing in
 
 - **Email address.** Used to sign you in (a one-time code, no password) and
-  for occasional account notices such as backup expiry warnings. Nothing
-  else. Sign-in emails are delivered through Resend, our email provider.
+  for messages about your account or the service, such as backup expiry
+  warnings. Sent through Resend, our email provider.
 - **Sessions.** Each signed-in device stores a session with its IP address,
-  browser-style user agent, Windows device name, wheel model, plugin
-  version, and last-active time. You can see and revoke every session under
-  Account settings.
-- **Device code.** Each signed-in session also records a one-way code
-  derived from your Windows installation ID and Windows username. It exists
-  to make ban evasion harder. It cannot be reversed into your username. If
-  an account is banned for abuse, the ban covers every device code that
-  account has signed in with, on every machine it used. Other accounts that
-  sign in from the same Windows user account on one of those machines can
-  be affected, since they share its code.
+  user agent, Windows device name, wheel model, plugin version, and
+  last-active time. You can see and revoke them under Account settings.
+- **Device code.** Each session also records a one-way code derived from
+  your Windows installation ID and Windows username, to make ban evasion
+  harder. It cannot be reversed into your username. A ban covers every
+  device code the banned account used, which can affect other accounts on
+  the same Windows user account.
 
 ### Community presets, packs, and custom engines
 
 - Anything you **share** is published to signed-in users with your
-  **username** on it, plus the preset content, name, description, and the
-  plugin version that uploaded it.
-- **Votes** you cast are stored against your account but only shown to
-  others as anonymous totals. **Downloads** are recorded per account (this
-  gates voting on things you have actually tried).
-- Every upload, vote, and submission also stores a **hashed form of your IP
-  address**, kept for abuse investigation. The address itself is not written
-  to these records, but the hash is a stable fingerprint derived from it, so
+  **username**, the content, its name and description, and the plugin
+  version that uploaded it.
+- **Votes** are stored against your account and shown to others only as
+  totals. **Downloads** are recorded per account, since only people who
+  downloaded something can vote on it.
+- Uploads, votes, and submissions also store a **hashed form of your IP
+  address** for abuse investigation. The hash is a stable fingerprint, so
   treat it as pseudonymous rather than anonymous.
 
 ### Community car data (car facts)
 
-On by default and account-free. When you set or correct a car fact
+On by default, no account needed. When you set or correct a car fact
 (engine layout, redline, car name), the value is submitted so other
-drivers' wheels behave correctly; the "Share my car data with the
-community" switch in Settings turns this off. The public result is an
-anonymous aggregate: nobody sees who submitted or confirmed a fact.
+drivers' wheels behave correctly. "Share my car data with the community" in
+Settings turns this off. Others see only anonymous totals.
 
-- **Signed in**: the submission is stored with your account id for
-  de-duplication and counts toward achievements. Anonymized if you
-  delete the account.
-- **Not signed in**: the submission carries a random id generated by the
-  plugin (not derived from your hardware or identity) plus the hashed IP
-  used for anti-abuse. It is not linked to you, which also means it
-  cannot be listed by data export or removed by account deletion; there
-  is nothing tying it to an account.
+- **Signed in**: stored with your account id for de-duplication and
+  achievements, and anonymized if you delete the account.
+- **Not signed in**: stored with a random id the plugin generates and a
+  hashed IP. Nothing links it to you, so data export and account deletion
+  cannot reach it.
 
 ### Arcade leaderboards (Initial D: Arcade Stage 8 Infinity)
 
-Two separate things, both under "Arcade leaderboards" in Settings, and both
-off entirely when community features are off.
+Under "Arcade leaderboards" in Settings, and off when community features are
+off.
 
 **Filling the game's boards** is on by default and needs no account. The
-game's leaderboards have been empty since SEGA's servers shut down, so the
-plugin puts real times on them. That direction sends nothing about you: it
-downloads times and draws them on your screen. Records already in your own
-save are read so they can be ranked alongside the rest; they are shown,
-never uploaded.
-
-Some of those times come from TeknoParrot's public high-score page. The
-plugin keeps a copy of that public board on this PC and refreshes it about
-daily, so those players' names sit in a local cache file until it is
-replaced.
+plugin downloads community times and TeknoParrot's public high-score board
+and shows them in the game. That board is cached on this PC, so the public
+names on it are stored locally. Records in your own save are read to rank
+them, never uploaded.
 
 **Sending your times** needs you signed in, is on by default once you are,
-and shows a notice the first time with a button to turn it off. When you
-finish a Time Attack run the plugin submits the course and direction, the
-car and its tuning level, the finished time and its section times, the
-plugin version, and your account id and username. Only runs you drive with
-the plugin watching are sent.
-
-Your username is public here, which is the point of a leaderboard. It shows
-on other players' in-game boards (the game's name field is nine characters
-wide, so longer names are shortened to fit) and in a weekly summary posted
-to the community Discord server. That summary names people in plain text
-with mentions switched off, and it never connects a Trueforce For All
-username to a Discord account.
-
-Deleting your account deletes your times. Leaderboard events that mention
-you (you taking a record, or losing one) stay, with your name removed.
+and the first time shows a notice with a button to turn it off. Each Time
+Attack run you drive with the plugin running sends the course and
+direction, the car and its tuning level, your times, the plugin version,
+and your account id and username. Your username appears on other players'
+boards and in a weekly summary on the community Discord, which never links
+it to a Discord account. Deleting your account deletes your times; record
+events that mention you stay, without your name.
 
 ### Cloud backup (supporters)
 
-Your settings file is stored in your account's private storage slot. No
-other user or account can read it. It is not end-to-end encrypted, so, as
-with any hosted service, the operator and Supabase (the storage host, listed
-below) can technically access the file. If supporter status lapses, the
-backup is kept for 2 years (with warning emails before removal), then
-deleted. Deleting your account deletes the backup (usually instantly; a
-nightly server job guarantees removal, normally within a day, and the file
-stays unreadable to other users in the meantime).
+Your settings file is stored in a private slot only your account can read.
+It is not end-to-end encrypted, so the operator and Supabase can
+technically access it. If supporter status lapses, the backup is kept for 2
+years, with warning emails before removal, then deleted. Deleting your
+account deletes it within about a day.
 
 ### Linking Discord
 
-Stores your Discord user id and username, used to grant matching roles in
-the community server and (if the bot is configured) join you to the server.
-Unlink any time from the Account tab.
+Stores your Discord user id and username, to grant matching roles in the
+community server and, if the bot is configured, add you to it. Unlink any
+time from the Account tab.
 
 ### Linking Patreon
 
-Stores your Patreon user id and name to verify supporter status. Separate
-from linking: the supporters wall lists active patrons of the campaign by
-first name and last initial only (for example "Caleb P."). If you are a
-patron and want off the wall, email and you will be hidden.
+Stores your Patreon user id and name to verify supporter status.
+Separately, the supporters wall lists active patrons by first name and last
+initial (for example "Caleb P."). Email to be taken off it.
 
 ### Reporting content
 
-When you report a community item, the report (including any note you type)
-is forwarded to a private Discord moderation channel so it gets acted on.
-Your identity as the reporter is not included in that forward. The report
-itself is stored on your account; it is included in your data export and
-deleted with your account. Moderation actions against your content leave a
-notice on your account that you can see and appeal in the plugin.
+A report, with any note you add, goes to a private Discord moderation
+channel without your identity. The report is stored on your account,
+included in your data export, and deleted with your account. Moderation
+actions on your content leave a notice you can see and appeal in the
+plugin.
 
 ### Update checks
 
-The plugin periodically asks GitHub for the latest release (and downloads
-installers from GitHub when you choose to update). GitHub sees the request
-like any web request (IP address, a user agent containing only the plugin
-version). No account information is sent. Configurable and disableable in
+The plugin asks GitHub for the latest release, and downloads installers
+from GitHub when you choose to update. GitHub sees the request like any web
+request (your IP address, and a user agent with the plugin version). No
+account information is sent. Configurable, and can be turned off, in
 Settings.
 
 ### Anonymous usage statistics
 
-On by default and anonymous. To guide what gets built, the plugin reports
-how it is used. This is separate from community features and has its own
-switch: "Share anonymous usage statistics" in Settings turns it off
-completely, and off means nothing is sent.
+On by default and anonymous. "Share anonymous usage statistics" in Settings
+turns it off, and off means nothing is sent. A report contains:
 
-A report contains a random id minted by the plugin (not derived from your
-hardware, your identity, or the community car-data id, so reports cannot
-be tied to you or to your car-data submissions), the plugin version, the
-version this copy of the plugin first ran, your wheel model, the games you
-play, your settings, which of the plugin's features you use and how much,
-and two language codes:
-the language Windows is displayed in and the language of your Windows
-regional format setting, each as a two-letter code such as "en" or "de".
-They are there so we can see which languages a translated version of the
-plugin would reach. Neither code carries a region, so "de" covers Germany,
-Austria, and Switzerland alike. A report never contains your name, email,
-or account, or any free text you type such as an OLED greeting or a dash
-driver name, and your IP address is not stored on these records. The full
-report is sent at most once a day. A short report carrying only the checks
-described below is also sent when one of them changes during the day, a
-handful of times a day at most.
+- a random id the plugin creates, not derived from your hardware or
+  identity and separate from the car-data id;
+- the plugin version, and the version this copy first ran;
+- your wheel model, the games you play, and your settings;
+- which features you use and how much;
+- whether the plugin worked that day: whether the wheel connected, a game
+  sent data, effects played, force feedback capture worked, the update
+  check succeeded, and the plugin's page was opened;
+- the languages of your Windows display and regional format as two-letter
+  codes such as "en" or "de", with no region.
 
-A report also says whether the basic pieces worked that day: whether the
-connection to the wheel was running, whether a game was detected and was
-sending data, whether the wheel received any effect, the state of the force
-feedback capture, the result of the update check, and whether the plugin's
-settings page was opened. Each is a yes or no, or one of a few fixed values.
-None of it is a log, a file, or anything from your screen. They are there to
-find out why some people stop using the plugin after their first day, and
-why some never update.
+It never contains your name, email, account, or anything you type, and
+your IP address is not stored with it. The full report is sent at most once
+a day, plus a short one when the checks above change.
 
-The first-run version is stamped once and never changes afterward. It is
-there so an update can be told apart from a new install: both look
-identical otherwise, which makes a download count impossible to read. It
-records only a version number, never a date or a time.
-
-Why: to know how many people use the plugin, which features and settings
-matter, which languages to translate it into, and what goes wrong for people
-who stop using it, so development follows real use. The lawful basis for EU and UK users is legitimate interest, and
-you can turn it off at any time.
+Why: to see how many people use the plugin, which features and settings
+matter, which languages to translate it into, and what goes wrong for
+people who stop using it. The lawful basis for EU and UK users is
+legitimate interest.
 
 ## Who processes the data
 
 | Service | Role |
 |---|---|
-| Supabase | Hosts the database, sign-in, file storage, and server functions (traffic fronted by Cloudflare). Platform request and sign-in logs are retained by Supabase for a limited period. |
-| Resend | Delivers sign-in codes and backup expiry warnings. Retains delivery logs per its own policy. |
-| Discord | Receives role grants and moderation-channel messages described above. |
-| Patreon | Confirms supporter status when you link, and provides the campaign's patron roster for the supporters wall. |
-| GitHub | Serves update checks, downloads, and this repository. |
-| TeknoParrot | Serves the public Initial D: Arcade Stage 8 Infinity high-score page the plugin reads to fill that game's boards. Sees the request like any web request; no account information is sent. |
+| Supabase | Hosts the database, sign-in, file storage, and server functions (traffic fronted by Cloudflare). Keeps request and sign-in logs for a limited period. |
+| Resend | Delivers sign-in codes and account emails. Keeps delivery logs per its own policy. |
+| Discord | Receives role grants and moderation-channel messages. |
+| Patreon | Confirms supporter status when you link, and provides the patron list for the supporters wall. |
+| GitHub | Serves update checks, downloads, the Lovely Sim Racing dataset, and this repository. |
+| TeknoParrot | Serves the public Initial D: Arcade Stage 8 Infinity high-score page. Sees the request like any web request; no account information is sent. |
 
-There is no advertising, no third-party analytics, no crash reporting, and
-no sale or sharing of data beyond the services listed above. The plugin's
-own anonymous usage statistics, described above, are the only usage data
-collected, and they can be turned off in Settings.
+There is no advertising, no third-party analytics, and no sale or sharing
+of data beyond the services listed above.
 
 ## How long data is kept
 
@@ -241,11 +179,11 @@ collected, and they can be turned off in Settings.
 | Sessions and device metadata | Until sign-out, expiry, revoke, or account deletion |
 | Shared presets, packs, engines | Until you delete them; they survive account deletion but lose your name |
 | Votes and car facts | Signed-in ones anonymized on account deletion (attribution replaced, hashed IP redacted); signed-out car facts are unattributed from the start |
-| Hashed IPs on your content | While the content row lives; redacted on account deletion |
-| Cloud backup | While supported, plus 2 years after supporter status lapses; deleted on account deletion (removal completes within about a day) |
+| Hashed IPs on your content | While the content exists; redacted on account deletion |
+| Cloud backup | While supported, plus 2 years after supporter status lapses; deleted on account deletion |
 | Arcade lap times | Until you delete the account; leaderboard events naming you survive but lose your name |
 | Device ban records | For the ban duration; permanent bans persist |
-| Anonymous usage statistics | Kept as anonymous statistics, not tied to you; not covered by data export or account deletion, since nothing links them to an account |
+| Anonymous usage statistics | Kept as anonymous statistics; not covered by data export or account deletion, since nothing links them to an account |
 | Platform logs (Supabase, Resend) | A limited period, per those providers |
 
 ## Your controls
@@ -253,27 +191,26 @@ collected, and they can be turned off in Settings.
 All in the plugin's Account tab:
 
 - **Export my data**: a JSON file with your email, profile, uploads, votes,
-  submissions, arcade lap times, download history, sessions (including their
-  device codes), linked accounts, supporter status, reports you have filed,
-  and any moderation notices.
+  submissions, arcade lap times, download history, sessions (including
+  their device codes), linked accounts, supporter status, reports you have
+  filed, and any moderation notices.
 - **Delete account**: removes the account, email, sessions, links, download
-  history, and cloud backup. Presets you shared stay published (people who
-  downloaded them keep them) but your name comes off them; copies people
-  already downloaded keep the name they had at download time. Your votes
-  and car facts are anonymized and their hashed IPs redacted, and your
-  arcade lap times are deleted.
+  history, cloud backup, and arcade lap times. Presets you shared stay
+  published without your name; copies people already downloaded keep the
+  name they had. Your votes and car facts are anonymized and their hashed
+  IPs redacted.
 - **Session list**: revoke any device, or sign out everywhere else.
 - **Unlink** Discord or Patreon at any time.
 
 Anything else (including supporters wall removal or questions about a ban
 record): email **mhytee@gmail.com**.
 
-If you are in the EU/UK: the lawful bases are consent (signing in and
-each account feature), contract (operating the account you asked for),
-and legitimate interest (anti-abuse, the default community car-data
-exchange, and the anonymous usage statistics, none of which involve
-account data). You also have the right to
-complain to your local data protection authority.
+If you are in the EU/UK: the lawful bases are consent (signing in and each
+account feature), contract (operating the account you asked for), and
+legitimate interest (anti-abuse, the default community car-data exchange,
+and the anonymous usage statistics, none of which involve account data).
+You also have the right to complain to your local data protection
+authority.
 
 ## Children
 
@@ -281,6 +218,7 @@ The online features are not directed at children under 16.
 
 ## Changes
 
-This policy lives in the project repository, so its full history is public.
-Each installer update refreshes the copy of this file in the install folder,
-and changes to the legal text re-show the notice pages on the next update.
+This policy lives in the project repository, so its full history is
+public. Each installer update refreshes the copy of this file in the
+install folder, and changes to the legal text re-show the notice pages on
+the next update.
