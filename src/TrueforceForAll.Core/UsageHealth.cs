@@ -14,7 +14,8 @@
 // its own. A new UTC day starts from nothing.
 //
 // No free text, nothing from the user, nothing about the machine: fixed keys,
-// booleans and two short enums. The server re-checks every key and value.
+// booleans, two short enums, and three event lighting counts sent as bands
+// that only climb (2026-12-07). The server re-checks every key and value.
 //
 // Pure and thread-agnostic (the caller locks), so it lives in Core where the
 // test project can reach it.
@@ -47,11 +48,48 @@ namespace TrueforceForAll.Core
         public string Tap    { get; private set; }   // FFB tap state, null when it never started
         public string Upd    { get; private set; }   // update check result, null when none finished
 
+        // Event lighting's cost to the wheel's storage today (owner, 2026-12-07):
+        // whether the wheel writes a value that did not change cannot be seen from
+        // the PC, so how often real drivers make it save decides how much that
+        // matters. Each is a band (CountBands), counted since SimHub started or
+        // since the UTC day began, whichever is later; the server keeps the higher
+        // band across a day's restarts, so a value is the busiest run of the day.
+        public string EvSave   { get; private set; }  // saves of a slot, estimated from the quiet gaps
+        public string EvSwitch { get; private set; }  // pattern switches over a built-in sweep
+        public string EvHold   { get; private set; }  // hold-off re-selects of the pattern already showing
+
+        // The running counts at the start of the day, so a SimHub left running past
+        // midnight reports the new day from zero.
+        private long _baseSave, _baseSwitch, _baseHold;
+        private bool _seenDay;
+
+        /// <summary>The bands a count is reported in, lowest first. Wire values:
+        /// the server accepts exactly these and keeps the higher of two.</summary>
+        public static readonly string[] CountBands =
+            { "1-2", "3-10", "11-30", "31-100", "101-300", "301-1000", "1001+" };
+
+        /// <summary>The band for a count, or null for none at all.</summary>
+        public static string CountBand(long n)
+        {
+            if (n <= 0) return null;
+            if (n <= 2) return CountBands[0];
+            if (n <= 10) return CountBands[1];
+            if (n <= 30) return CountBands[2];
+            if (n <= 100) return CountBands[3];
+            if (n <= 300) return CountBands[4];
+            if (n <= 1000) return CountBands[5];
+            return CountBands[6];
+        }
+
         /// <summary>Fold in one observation. Returns true when the reported
         /// state changed (including the reset at a new UTC day), so the caller
         /// knows a report is due.</summary>
+        /// <param name="evSaves">Event lighting's running count since SimHub
+        /// started: estimated slot saves. Likewise the next two: sweep
+        /// switches and hold-off re-selects. Only ever grow.</param>
         public bool Observe(string utcDay, bool stream, bool game, bool data, bool fx,
-                            bool panel, string tap, string upd)
+                            bool panel, string tap, string upd,
+                            long evSaves = 0, long evSwitches = 0, long evHolds = 0)
         {
             if (string.IsNullOrEmpty(utcDay)) return false;
             string before = ToJson();
@@ -62,6 +100,15 @@ namespace TrueforceForAll.Core
                 Stream = Game = Data = Fx = Panel = false;
                 Tap = null;
                 Upd = null;
+                EvSave = EvSwitch = EvHold = null;
+                // The first observation of a run is a new day too, and its counts
+                // are what that run had done before it was first sampled, which is
+                // today's. Only a real change of day starts the counts again.
+                bool midnight = _seenDay;
+                _baseSave   = midnight ? evSaves    : 0;
+                _baseSwitch = midnight ? evSwitches : 0;
+                _baseHold   = midnight ? evHolds    : 0;
+                _seenDay = true;
             }
             Stream |= stream;
             Game   |= game;
@@ -76,8 +123,16 @@ namespace TrueforceForAll.Core
 
             if (UpdRank(upd) > UpdRank(Upd)) Upd = upd;
 
+            // A band only climbs within a day, whatever count arrives.
+            EvSave   = HigherBand(EvSave,   CountBand(evSaves    - _baseSave));
+            EvSwitch = HigherBand(EvSwitch, CountBand(evSwitches - _baseSwitch));
+            EvHold   = HigherBand(EvHold,   CountBand(evHolds    - _baseHold));
+
             return newDay || !string.Equals(before, ToJson(), StringComparison.Ordinal);
         }
+
+        private static string HigherBand(string a, string b)
+            => Array.IndexOf(CountBands, b) > Array.IndexOf(CountBands, a) ? b : a;
 
         /// <summary>Compact JSON object, fixed key order, only the facts that are
         /// true or known. "{}" when nothing has happened yet today.</summary>
@@ -103,6 +158,9 @@ namespace TrueforceForAll.Core
             Flag("panel",  Panel);
             Str("tap", Tap);
             Str("upd", Upd);
+            Str("evsave",   EvSave);
+            Str("evswitch", EvSwitch);
+            Str("evhold",   EvHold);
             return sb.Append('}').ToString();
         }
 

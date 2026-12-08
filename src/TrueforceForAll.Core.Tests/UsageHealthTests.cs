@@ -124,5 +124,88 @@ namespace TrueforceForAll.Core.Tests
             Assert.False(h.Observe(null, true, true, true, true, true, "Tapping", "current"));
             Assert.Null(h.Day);
         }
+
+        // ---- event lighting counts (2026-12-07)
+
+        private static bool Ev(UsageHealth h, long saves, long switches = 0, long holds = 0, string day = Day1)
+            => h.Observe(day, false, false, false, false, false, null, null, saves, switches, holds);
+
+        [Theory]
+        [InlineData(0, null)]
+        [InlineData(1, "1-2")]
+        [InlineData(2, "1-2")]
+        [InlineData(3, "3-10")]
+        [InlineData(10, "3-10")]
+        [InlineData(11, "11-30")]
+        [InlineData(100, "31-100")]
+        [InlineData(101, "101-300")]
+        [InlineData(1000, "301-1000")]
+        [InlineData(1001, "1001+")]
+        public void CountsGoOutAsBands(long n, string band)
+        {
+            Assert.Equal(band, UsageHealth.CountBand(n));
+        }
+
+        [Fact]
+        public void NoEventLightingSendsNoCountKeys()
+        {
+            var h = new UsageHealth();
+            Ev(h, 0);
+            Assert.Equal("{}", h.ToJson());
+        }
+
+        [Fact]
+        public void CountsComeAfterTheOtherFactsInAFixedOrder()
+        {
+            var h = new UsageHealth();
+            h.Observe(Day1, true, false, false, false, false, null, UsageHealth.UpdCurrent, 4, 1, 40);
+            Assert.Equal("{\"stream\":true,\"upd\":\"current\",\"evsave\":\"3-10\",\"evswitch\":\"1-2\",\"evhold\":\"31-100\"}",
+                         h.ToJson());
+        }
+
+        [Fact]
+        public void AReportIsDueOnlyWhenABandClimbs()
+        {
+            // Counts climb all day; a report per count would be one every few
+            // seconds while driving. A band changes a handful of times a day.
+            var h = new UsageHealth();
+            Assert.True(Ev(h, 1));
+            Assert.False(Ev(h, 2));
+            Assert.True(Ev(h, 3));
+            Assert.False(Ev(h, 9));
+        }
+
+        [Fact]
+        public void ABandNeverDropsWithinADay()
+        {
+            var h = new UsageHealth();
+            Ev(h, 50);
+            Assert.False(Ev(h, 5));
+            Assert.Equal("31-100", h.EvSave);
+        }
+
+        [Fact]
+        public void TheFirstSampleOfARunCountsItsCountsAsToday()
+        {
+            // SimHub started this morning and drove before the first sample:
+            // all of that is today's.
+            var h = new UsageHealth();
+            Ev(h, 12);
+            Assert.Equal("11-30", h.EvSave);
+        }
+
+        [Fact]
+        public void AtMidnightTheCountsStartAgain()
+        {
+            // SimHub left running past midnight: yesterday's 40 saves are not
+            // today's, and only what comes after counts.
+            var h = new UsageHealth();
+            Ev(h, 40, holds: 500);
+            Assert.True(Ev(h, 40, holds: 500, day: Day2));
+            Assert.Equal("{}", h.ToJson());
+            Ev(h, 41, holds: 503, day: Day2);
+            Assert.Equal("1-2", h.EvSave);
+            Assert.Equal("3-10", h.EvHold);
+        }
     }
 }

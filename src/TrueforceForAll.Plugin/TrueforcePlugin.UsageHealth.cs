@@ -7,7 +7,9 @@
 // facts exist to explain, would report only its first two minutes, before
 // anyone has launched a game. So the state is sampled every few seconds, and a
 // short report goes out whenever it changes. Every fact only moves one way
-// within a day, so a day produces a handful of reports at most.
+// within a day, so a day produces a handful of reports at most, plus one per
+// event lighting count band climbed (seven bands each, three counts, and at
+// least 30 s between reports).
 //
 // Same gates as the daily ping (ShareUsageStats on, the plugin not switched
 // Off), same anonymous transport, same server function. Nothing here is
@@ -15,6 +17,7 @@
 // the union of what it was told.
 
 using System;
+using System.Threading;
 using TrueforceForAll.Core;
 
 namespace TrueforceForAll.Plugin
@@ -129,7 +132,10 @@ namespace TrueforceForAll.Plugin
                         fx:     fx,
                         panel:  panel,
                         tap:    tap,
-                        upd:    UsageUpdateResult());
+                        upd:    UsageUpdateResult(),
+                        evSaves:    Interlocked.Read(ref _evWrites[EvCountSaves]),
+                        evSwitches: Interlocked.Read(ref _evWrites[EvCountSwitch]),
+                        evHolds:    Interlocked.Read(ref _evWrites[EvCountHold]));
                     json = _usageHealth.ToJson();
                     if (json == "{}") return;
                     key = _usageHealth.Day + "|" + json;
