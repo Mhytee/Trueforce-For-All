@@ -119,7 +119,7 @@
     "Waveform": "Square"
   },
   "RevLimiter": {
-    "Enabled": true,
+    "Enabled": false,
     "Gain": 0.110324606,
     "Freq": 96.62285,
     "PulseFreq": 18.1786652,
