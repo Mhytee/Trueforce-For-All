@@ -1,5 +1,25 @@
+{%- comment -%}
+  One layout for every language. A translated page carries `lang: <tag>` front
+  matter (scripts/gen_public_guides.py writes it) and lives under /<tag>/; an
+  English page has neither. Everything language-dependent hangs off that:
+  the sidebar (_data/nav.yml or _data/nav_<tag>.yml), the header and footer
+  words (_data/ui.yml), and which entry the picker shows.
+{%- endcomment -%}
+{%- assign lang = page.lang | default: 'en' -%}
+{%- if lang == 'en' -%}
+  {%- assign prefix = '' -%}
+  {%- assign nav = site.data.nav -%}
+{%- else -%}
+  {%- assign prefix = lang | append: '/' -%}
+  {%- assign navname = 'nav_' | append: lang -%}
+  {%- assign nav = site.data[navname] -%}
+{%- endif -%}
+{%- assign ui = site.data.ui[lang] -%}
+{%- unless ui -%}{%- assign ui = site.data.ui.en -%}{%- endunless -%}
+{%- assign home = '/' | append: prefix -%}
+{%- assign pagekey = page.url | remove_first: home | remove: '.html' -%}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,20 +30,40 @@
      under an unchanging name, so without this a visitor keeps the old file
      after a deploy and sees a half-styled page. -->
 <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}?v={{ site.time | date: "%s" }}">
+{%- comment -%} Every language's copy of this page, for search engines. {%- endcomment -%}
+{%- for l in site.data.langs -%}
+  {%- if l.code == 'en' -%}{%- assign alt = '/' -%}{%- else -%}{%- assign alt = '/' | append: l.code | append: '/' -%}{%- endif -%}
+  {%- if pagekey != '' -%}{%- assign alt = alt | append: pagekey | append: '.html' -%}{%- endif %}
+<link rel="alternate" hreflang="{{ l.code }}" href="{{ alt | absolute_url }}">
+{%- endfor %}
 </head>
 <body>
 
 <header class="site">
-  <a class="brand" href="{{ '/' | relative_url }}">TF4ALL <span>guides</span></a>
+  <a class="brand" href="{{ home | relative_url }}">TF4ALL <span>guides</span></a>
 
   <div class="search">
     <input type="search" id="q" autocomplete="off" spellcheck="false"
-           placeholder="Search the guides" aria-label="Search the guides">
-    <div id="results" hidden></div>
+           placeholder="{{ ui.search | escape }}" aria-label="{{ ui.search | escape }}">
+    <div id="results" hidden data-none="{{ ui.none | escape }}"></div>
   </div>
 
+  {% comment %}
+    The same page in another language, not that language's front page: someone
+    reading the LMU guide who switches wants the LMU guide. Every language has
+    every page (an untranslated guide is published in English under the
+    language's folder, with a line saying so), so the target always exists.
+  {% endcomment %}
+  <select class="lang" aria-label="{{ ui.language | escape }}" onchange="if (this.value) location.href = this.value;">
+    {%- for l in site.data.langs -%}
+      {%- if l.code == 'en' -%}{%- assign t = '/' -%}{%- else -%}{%- assign t = '/' | append: l.code | append: '/' -%}{%- endif -%}
+      {%- if pagekey != '' -%}{%- assign t = t | append: pagekey | append: '.html' -%}{%- endif %}
+    <option value="{{ t | relative_url }}" lang="{{ l.code }}"{% if l.code == lang %} selected{% endif %}>{{ l.name }}</option>
+    {%- endfor %}
+  </select>
+
   <nav>
-    <a href="https://github.com/Mhytee/Trueforce-For-All/releases">Download</a>
+    <a href="https://github.com/Mhytee/Trueforce-For-All/releases">{{ ui.download }}</a>
     <a href="https://discord.gg/sfwsDqTsdn">Discord</a>
     <a href="https://github.com/Mhytee/Trueforce-For-All">GitHub</a>
   </nav>
@@ -34,17 +74,17 @@
   {% comment %}
     The index already lists everything, so the sidebar would only repeat it
     there. On a phone it sits after the content instead, via flex order.
-    Groups and titles come from guides/_data/nav.yml, which the same script
+    Groups and titles come from guides/_data/nav*.yml, which the same script
     that writes the index generates, so the two cannot drift apart.
   {% endcomment %}
-  {% unless page.url == '/' %}
+  {% unless page.url == home %}
   <aside class="sidebar">
-    {% for group in site.data.nav %}
+    {% for group in nav %}
     <h2>{{ group.group }}</h2>
     <ul>
       {% for item in group.items %}
-      {% assign target = item.key | prepend: '/' | append: '.html' %}
-      <li{% if page.url == target %} class="here"{% endif %}><a href="{{ item.key | append: '.html' | relative_url }}">{{ item.title }}</a></li>
+      {% assign target = home | append: item.key | append: '.html' %}
+      <li{% if page.url == target %} class="here"{% endif %}><a href="{{ prefix | append: item.key | append: '.html' | relative_url }}">{{ item.title }}</a></li>
       {% endfor %}
     </ul>
     {% endfor %}
@@ -53,27 +93,29 @@
 
   <main>
     {{ content }}
-    {% unless page.url == '/' %}
-    <p class="back"><a href="{{ '/' | relative_url }}">All guides</a></p>
+    {% unless page.url == home %}
+    <p class="back"><a href="{{ home | relative_url }}">{{ ui.all }}</a></p>
     {% endunless %}
   </main>
 
 </div>
 
 <footer>
-  These are generated from the plugin's own copies, so they never drift from
-  what you see in the app.
+  {{ ui.footer }}
 </footer>
 
 <script>
 // Search over a JSON index built at deploy time from the same pages. No
-// library and no third-party service: 27 guides is small enough to score in
-// a loop, and the index is only fetched once the box is actually used.
+// library and no third-party service: a few dozen guides per language is small
+// enough to score in a loop, and the index is only fetched once the box is
+// actually used. Only pages in the language being read are searched.
 (function () {
   var box = document.getElementById('q');
   var out = document.getElementById('results');
   if (!box || !out) return;
 
+  var lang = document.documentElement.getAttribute('lang') || 'en';
+  var noneFmt = out.getAttribute('data-none') || 'Nothing matches "{0}"';
   var docs = null, loading = null, active = -1;
 
   function load() {
@@ -82,7 +124,8 @@
       loading = fetch({{ '/search.json' | relative_url | jsonify }})
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          docs = d.map(function (x) {
+          docs = d.filter(function (x) { return (x.lang || 'en') === lang; })
+                  .map(function (x) {
             x.lowTitle = (x.title || '').toLowerCase();
             x.lowText = (x.text || '').toLowerCase();
             return x;
@@ -118,8 +161,11 @@
     active = -1;
 
     if (!hits.length) {
-      out.innerHTML = '<p class="none">Nothing matches "' +
-        term.replace(/[<>&]/g, '') + '"</p>';
+      var p = document.createElement('p');
+      p.className = 'none';
+      p.textContent = noneFmt.replace('{0}', term);
+      out.innerHTML = '';
+      out.appendChild(p);
       out.hidden = false;
       return;
     }
@@ -136,7 +182,10 @@
 
   function run() {
     var term = box.value.trim().toLowerCase();
-    if (term.length < 2) { out.hidden = true; return; }
+    // Two characters before searching, except in scripts where one character
+    // is already a word.
+    var min = /^(zh|ja|ko)$/.test(lang) ? 1 : 2;
+    if (term.length < min) { out.hidden = true; return; }
     load().then(function () { render(term); });
   }
 

@@ -39,6 +39,11 @@ For each release:
    guide text changed, edit the source under
    `src/TrueforceForAll.Plugin/Guides/`, then run
    `python scripts/gen_public_guides.py` and commit the regenerated `guides/`.
+   A changed English guide leaves its translations under
+   `src/TrueforceForAll.Plugin/Guides/<tag>/` stale: they still show, with the
+   older text. `tools\loc\validate.ps1` lists them; refresh each one, update its
+   entry in that folder's `sources.json`, and rerun the script so the site's
+   language copies follow.
    The public guides site republishes on a push to `main` that touches
    `guides/**` (or the workflow itself), and can also be run by hand from the
    Actions tab (`.github/workflows/pages.yml`).

@@ -2,22 +2,33 @@
 layout: null
 ---
 {%- comment -%}
-  The search index. Titles come from _data/nav.yml rather than the page object:
-  a page's own title is only set while that page renders, so read from here it
-  falls back to the file name and the results list reads "lmu-setup.md".
+  The search index, every language in one file; each entry says which language
+  it is in and the page only searches its own. Titles come from the sidebar data
+  (_data/nav.yml, or _data/nav_<tag>.yml for a translation) rather than the page
+  object: a page's own title is only set while that page renders, so read from
+  here it falls back to the file name and the results list reads "lmu-setup.md".
 {%- endcomment -%}
 {%- assign docs = site.pages | where_exp: "p", "p.url contains '.html'" -%}
 [
 {%- for p in docs %}
+  {%- assign lang = p.lang | default: 'en' -%}
   {%- assign key = p.url | remove_first: '/' | remove: '.html' -%}
+  {%- assign navdata = site.data.nav -%}
+  {%- if lang != 'en' -%}
+    {%- assign langprefix = lang | append: '/' -%}
+    {%- assign key = key | remove_first: langprefix -%}
+    {%- assign navname = 'nav_' | append: lang -%}
+    {%- assign navdata = site.data[navname] -%}
+  {%- endif -%}
   {%- assign label = p.name | remove: '.md' -%}
-  {%- for group in site.data.nav -%}
+  {%- for group in navdata -%}
     {%- for item in group.items -%}
       {%- if item.key == key %}{% assign label = item.title %}{% endif -%}
     {%- endfor -%}
   {%- endfor %}
   {
     "url": {{ p.url | relative_url | jsonify }},
+    "lang": {{ lang | jsonify }},
     "title": {{ label | jsonify }},
     "text": {{ p.content | strip_html | normalize_whitespace | jsonify }}
   }{% unless forloop.last %},{% endunless %}

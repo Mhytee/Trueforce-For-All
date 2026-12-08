@@ -4,8 +4,9 @@ name: Publish guides
 # Discord answer without sending someone into a GitHub folder listing. Only that
 # folder is published: the rest of the repository, including docs/, is not.
 #
-# The guides carry no YAML front matter and link to each other as plain .md
-# files. Both are fine, because GitHub Pages enables jekyll-optional-front-matter
+# The English guides carry no YAML front matter (the translations under
+# guides/<tag>/ carry only `lang:`) and link to each other as plain .md files.
+# Both are fine, because GitHub Pages enables jekyll-optional-front-matter
 # (renders a bare .md), jekyll-relative-links (rewrites a .md link to its page)
 # and jekyll-readme-index (serves README.md as the front page) by default.
 

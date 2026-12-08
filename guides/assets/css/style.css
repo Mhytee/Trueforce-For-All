@@ -68,6 +68,22 @@ header.site .brand span { color: var(--muted); font-weight: 400; }
 .search input::placeholder { color: var(--muted); }
 .search input:focus { border-color: var(--gold); }
 
+/* ---------- language picker ---------- */
+
+select.lang {
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  cursor: pointer;
+}
+
+select.lang:focus { border-color: var(--gold); }
+
 #results {
   position: absolute;
   right: 0;
