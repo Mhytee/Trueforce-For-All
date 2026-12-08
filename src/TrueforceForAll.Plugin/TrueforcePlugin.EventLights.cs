@@ -184,9 +184,10 @@ namespace TrueforceForAll.Plugin
         private byte[] _evWheelBytes;                      // what that slot holds now, as far as we know
         private byte[] _evStageBytes;                      // what the lent slot holds, as far as we know
         private byte _evStageDir;
-        // The hold-off: the slot that holds colors of ours (-1 when none
-        // does); when we last sent the wheel anything it would save; and
-        // whether it is holding a change of ours it has not saved yet.
+        // The hold-off: the slot that holds an event picture of ours (-1 when
+        // none does: a slot given its own colors back is not held, 2026-12-07);
+        // when we last sent the wheel anything it would save; and whether it is
+        // holding a change of ours it has not saved yet.
         private int _evHoldSlot = -1;
         private long _evTouchMs;
         private bool _evUnsaved;
@@ -794,6 +795,14 @@ namespace TrueforceForAll.Plugin
             // the sweep. Over a sweep each event switches away and back, so
             // the wheel still saves which pattern it is on from time to time.
             // What it saves is the sweep it was already on.
+            //
+            // Only while a slot holds an event picture: on the user's own
+            // pattern, for the length of the event; over a sweep, while the
+            // lent slot holds one, which is until the loan goes back. Once a
+            // slot has its own colors back the wheel is left to save them
+            // (owner, 2026-12-07). Whether a re-select of the pattern already
+            // showing is itself saved could not be seen (SAVEPROBE), and over
+            // a whole drive that would be a save every 8 s.
             if (driving && _evHoldOffOn && _evHoldSlot >= 0)
             {
                 if (quiet < EventLookRules.HoldOffMs) return;
@@ -1098,7 +1107,15 @@ namespace TrueforceForAll.Plugin
             {
                 _evWheelBytes = rgb;
                 Interlocked.Increment(ref _evWrites[counter]);
-                _evHoldSlot = slot;
+                // An event picture keeps the hold-off going, so the wheel never
+                // saves it. The slot's own colors put back end it: from then the
+                // wheel may save them once things go quiet, and they are the
+                // colors it already holds. Holding off for the rest of the drive
+                // instead could cost a save every 8 s if the wheel writes a
+                // selection that did not change, which nothing on the PC can
+                // see (SAVEPROBE, owner's G PRO, 2026-12-07).
+                if (counter == EvCountBack) { if (_evHoldSlot == slot) _evHoldSlot = -1; }
+                else _evHoldSlot = slot;
                 EvTouched();
             }
             // Not acknowledged is not the same as not landed: what the slot
