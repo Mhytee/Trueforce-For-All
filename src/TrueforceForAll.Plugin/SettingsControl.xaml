@@ -4133,8 +4133,12 @@
                  help says where this car's lights fill, or that the car brings
                  its own published timing and the slider does not reach it. -->
             <!-- Advanced, all four rows (owner, 2026-11-29): the start ships
-                 where the lights always started, and moving it is fine tuning. -->
-            <StackPanel Tag="Advanced">
+                 where the lights always started, and moving it is fine tuning.
+                 Home here, above the pattern, on the FFB tab. On LIGHTSYNC it
+                 moves below the pattern and the car ticks (LightsyncRevStartHost),
+                 so the pattern comes first (owner, 2026-12-07). -->
+            <StackPanel x:Name="RevLightStartHome">
+            <StackPanel x:Name="RevLightStartBlock" Tag="Advanced">
             <Grid x:Name="RevLightStartRow" Margin="22,0,0,2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="60"/>
@@ -4162,6 +4166,7 @@
             <TextBlock x:Name="RevLightStartCarText" Style="{StaticResource HelpText}" Margin="22,0,0,12"
                        TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel><!-- Advanced: Lights start at -->
+            </StackPanel><!-- RevLightStartHome -->
 
             <!-- Hidden on wheels whose strip has a fixed look (G923): a
                  pattern picker there reads as a feature the owner is
@@ -4188,6 +4193,13 @@
             </StackPanel>
             <TextBlock x:Name="RevLightPatternHelp" Style="{StaticResource HelpText}" Margin="22,0,0,12" TextWrapping="Wrap"
                        Text="{loc:T TelemetryFfb_RevLightPattern}"/>
+
+            <!-- Filled only while this block sits on the LIGHTSYNC tab
+                 (ApplyLightsyncTabVisibility): the remember and match-the-car
+                 ticks straight under the pattern they decide, then the start
+                 slider. Empty on the FFB tab, which keeps its own order. -->
+            <StackPanel x:Name="LightsyncCarPickHost"/>
+            <StackPanel x:Name="LightsyncRevStartHost"/>
 
             <!-- Fill timing from the published dataset, for a strip whose look is
                  fixed in firmware. Those wheels never see the LIGHTSYNC tab, so
@@ -4224,7 +4236,14 @@
                             ToolTip="{loc:T Lightsync_WhatTheDatasetCovers_Tip}"><Run Text="{loc:T Lightsync_WhatThisCovers}"/></Hyperlink>
                 </TextBlock>
             </StackPanel>
+            </StackPanel><!-- Advanced: car fill timing -->
 
+            <!-- The idle and no-revs rows are Advanced too (the note above). Home
+                 here on the FFB tab; on LIGHTSYNC they move into their own
+                 Idle and Audio section near the bottom (LightsyncIdleHost),
+                 out of the space under the pattern (owner, 2026-12-07). -->
+            <StackPanel x:Name="IdleLightsHome">
+            <StackPanel x:Name="IdleLightsBlock" Tag="Advanced">
             <!-- What the strip does when the revs are not driving it. Two
                  occasions, one vocabulary, and deliberately OUTSIDE the pattern
                  row above, which hides itself on a G923: that wheel's look is
@@ -4262,7 +4281,8 @@
 
             <TextBlock Style="{StaticResource HelpText}" Margin="170,0,0,12" TextWrapping="Wrap"
                        Text="{loc:T TelemetryFfb_WheelLightsBlockColorsComeFromThe}"/>
-            </StackPanel><!-- Advanced: car fill timing, idle and no-revs lights -->
+            </StackPanel><!-- Advanced: idle and no-revs lights -->
+            </StackPanel><!-- IdleLightsHome -->
 
             <!-- Parked here as a starting home; RefreshAmbientLedRows moves each
                  into the host for the picker that wants it, or leaves it hidden
@@ -4614,21 +4634,21 @@
                              the on/off switch because it is the other thing that
                              changes what the lights DO without anyone authoring
                              anything. Attribution is a licence condition, not
-                             decoration: do not remove the credit. -->
-                        <Border Style="{StaticResource SectionHeaderBorder}" Margin="0,20,0,10">
-                            <TextBlock Text="{loc:T Lightsync_LightPatternsFromCar}" Style="{StaticResource SectionHeaderText}"/>
-                        </Border>
-                        <!-- Sits with the other per-car lighting behaviour rather than
-                             beside the pattern list, because it is about what happens
-                             when you PICK a pattern, not about the library itself. -->
+                             decoration: do not remove the credit.
+                             No header of its own since 2026-12-07: on this tab the
+                             block moves up under the pattern picker
+                             (LightsyncCarPickHost), because both ticks decide which
+                             pattern shows (owner: the picker talked about
+                             remembering for a car while the tick sat two sections
+                             further down). This is its home while the tab is off. -->
+                        <StackPanel x:Name="LightsyncCarDataHome">
+                        <StackPanel x:Name="LightsyncCarDataBlock" Margin="22,0,0,0">
                         <!-- Advanced (owner, 2026-11-29): 8% of installs turned it
-                             on (telemetry). -->
+                             on (telemetry). No tooltip or help line: the label says
+                             it (owner, 2026-12-07). -->
                         <StackPanel Tag="Advanced">
                         <CheckBox x:Name="AlwaysRememberPatternCheck" Content="{loc:T Lightsync_AlwaysRememberPattern}"
-                                  Margin="0,0,0,2" Checked="AlwaysRememberPattern_Changed" Unchecked="AlwaysRememberPattern_Changed"
-                                  ToolTip="{loc:T Lightsync_AlwaysRememberPattern_Tip}"/>
-                        <TextBlock Style="{StaticResource HelpText}" Margin="22,0,0,10" TextWrapping="Wrap"
-                                   Text="{loc:T Lightsync_PickAPatternWhile}"/>
+                                  Margin="0,0,0,6" Checked="AlwaysRememberPattern_Changed" Unchecked="AlwaysRememberPattern_Changed"/>
                         </StackPanel><!-- Advanced: Remember my pick -->
                         <CheckBox x:Name="LovelyCarDataCheck" Content="{loc:T Lightsync_LovelyCarData}"
                                   Margin="0,0,0,2" Checked="LovelyCarData_Changed" Unchecked="LovelyCarData_Changed"
@@ -4659,6 +4679,8 @@
                                     Click="LovelyGuide_Click"
                                     ToolTip="{loc:T Lightsync_WhatTheDatasetCovers_Tip}"><Run Text="{loc:T Lightsync_WhatThisCovers}"/></Hyperlink>
                         </TextBlock>
+                        </StackPanel><!-- LightsyncCarDataBlock -->
+                        </StackPanel><!-- LightsyncCarDataHome -->
 
 
                         <!-- Pattern maker. The wheel holds five slots; the library
@@ -5078,6 +5100,24 @@
                                     <TextBlock x:Name="LedTrimStatusText" FontSize="11" Opacity="0.8" TextWrapping="Wrap"
                                                Margin="0,6,0,0" Visibility="Collapsed"/>
                                 </StackPanel>
+                        </Expander>
+
+                        <!-- What the strip does when no revs drive it: idle, a game
+                             with no revs, the sweep and the audio meter. Moved here
+                             from under the pattern picker, where it took the space
+                             people open this tab for (owner, 2026-12-07). The rows
+                             are IdleLightsBlock, moved in by
+                             ApplyLightsyncTabVisibility. Not Tag="Advanced": the
+                             block inside is, and this follows its Visibility so the
+                             header goes with it in Simple. Folds its help into
+                             tooltips like the rows above (LightsyncEditors leaves
+                             it out). -->
+                        <Expander x:Name="LightsyncIdleExpander" IsExpanded="False" Margin="0,10,0,0"
+                                  Visibility="{Binding Visibility, ElementName=IdleLightsBlock}">
+                            <Expander.Header>
+                                <TextBlock Text="{loc:T Lightsync_IdleAudioHeader}" Style="{StaticResource SectionHeaderText}" VerticalAlignment="Center"/>
+                            </Expander.Header>
+                            <StackPanel x:Name="LightsyncIdleHost" Margin="0,8,0,0"/>
                         </Expander>
 
                         <!-- The wheel's screen. Collapsed by default: it is a

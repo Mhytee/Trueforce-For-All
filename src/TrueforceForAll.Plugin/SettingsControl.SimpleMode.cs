@@ -178,7 +178,8 @@ namespace TrueforceForAll.Plugin
         }
 
         // The LIGHTSYNC tab's editors are its top-level expanders (the pattern
-        // editor and the like), all but the one that holds the screen block.
+        // editor and the like), all but the ones that hold the screen block and
+        // the idle and audio rows, which are settings rows like any other.
         // Their paragraphs tell you how to use the editor below them, so none
         // of them folds. Color Trim is one too, and Advanced besides.
         private HashSet<DependencyObject> LightsyncEditors()
@@ -186,7 +187,8 @@ namespace TrueforceForAll.Plugin
             var editors = new HashSet<DependencyObject>();
             if ((LightsyncTab?.Content as ScrollViewer)?.Content is Panel root)
                 foreach (UIElement c in root.Children)
-                    if (c is Expander x && !ReferenceEquals(x, LightsyncScreenExpander)) editors.Add(x);
+                    if (c is Expander x && !ReferenceEquals(x, LightsyncScreenExpander)
+                        && !ReferenceEquals(x, LightsyncIdleExpander)) editors.Add(x);
             return editors;
         }
 

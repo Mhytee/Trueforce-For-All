@@ -10963,12 +10963,15 @@ namespace TrueforceForAll.Plugin
 
         // "and screen" is right on this tab, where the lights and the screen sit
         // back to back under one header. On LIGHTSYNC the screen has its own
-        // named section, so the header stops claiming it.
+        // named section, and so do the idle and audio rows, so what is left
+        // under the header is the rev lights (owner, 2026-12-07).
         private string WheelLightsHeaderLabel()
-            => (_plugin != null && _plugin.WheelHasOledScreen
-                && _plugin.Settings?.LightsyncTabUnlocked != true)
-                ? Loc.T("TelemetryFfb_WheelLightsHeader")
-                : Loc.T("TelemetryFfb_WheelLightsHeaderLightsOnly");
+            => _lightsyncTabShown == true
+                ? Loc.T("Lightsync_RevLightsHeader")
+                : (_plugin != null && _plugin.WheelHasOledScreen
+                   && _plugin.Settings?.LightsyncTabUnlocked != true)
+                    ? Loc.T("TelemetryFfb_WheelLightsHeader")
+                    : Loc.T("TelemetryFfb_WheelLightsHeaderLightsOnly");
 
         // The key the tab header is wearing, for the guide browser's "Open the
         // ... tab" sentence. Null until the first apply, which is the state the
@@ -15439,6 +15442,15 @@ namespace TrueforceForAll.Plugin
 
             MoveBlock(WheelLightsBlock, on ? LightsyncTabHost : ModeBSupportedPanel);
             MoveBlock(WheelScreenBlock, on ? LightsyncScreenHost : ModeBSupportedPanel);
+            // Inside the lights block, LIGHTSYNC's own order (owner, 2026-12-07):
+            // the remember and match-the-car ticks straight under the pattern,
+            // then where the lights start, and the idle and audio rows in a
+            // section of their own near the bottom. Each has a home in its
+            // old place, so the FFB tab's order is unchanged.
+            MoveBlock(LightsyncCarDataBlock, on ? LightsyncCarPickHost : LightsyncCarDataHome);
+            MoveBlock(RevLightStartBlock, on ? LightsyncRevStartHost : RevLightStartHome);
+            MoveBlock(IdleLightsBlock, on ? LightsyncIdleHost : IdleLightsHome);
+            if (WheelLightsHeaderText != null) WheelLightsHeaderText.Text = WheelLightsHeaderLabel();
             // Edit and New ride on the picker row that just moved, and only
             // mean something on the tab that holds the editor.
             SyncPatternEditorDoor();
