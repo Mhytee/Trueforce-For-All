@@ -824,7 +824,19 @@ namespace TrueforceForAll.Plugin
         {
             var leds = _rpmLeds;
             var ch = leds?.Channel;
-            if (ch == null || !ch.IsReady) return;
+            if (ch == null) return;
+            if (!ch.IsReady)
+            {
+                // The wheel went away (power, cable) with something of ours on
+                // it: an event picture, a lent slot, the wheel on that slot. Look
+                // for it, so it is put right as soon as it is back, with no game
+                // frames needed to reopen the channel and no SimHub restart
+                // (owner, 2026-12-07). Under the rule every one-shot write obeys.
+                if (!closing && EvOwesWheel() && MasterMode != TrueforceMasterMode.Off
+                    && OneShotLevelWritesAllowed)
+                    leds.ReconnectIfLost();
+                return;
+            }
 
             lock (_evGate)
             {
@@ -1047,7 +1059,19 @@ namespace TrueforceForAll.Plugin
             if (!again) return;
             _evStageBytes = null;
             _evWheelBytes = null;
+            // A picture of ours that was up when the wheel went is not on it
+            // any more: it was never saved, so the slot came back with its own
+            // colors. Unknown, not gone, so the slot still counts as ours and
+            // the picture is written again while the event lasts. A steady
+            // look used to stay off until the event ended.
+            if (_evOnWheel != null) _evOnWheel = EvUnknown;
         }
+
+        /// <summary>Whether something of event lighting's is, or may be, on the
+        /// wheel: a picture in one of the user's slots, a slot lent over a
+        /// sweep, or a crash note not yet settled.</summary>
+        private bool EvOwesWheel()
+            => _evOnWheel != null || _evStageShowing || _evStageSlot >= 0 || _evRecoverPending;
 
         /// <summary>Write a picture into one of the user's own slots, unless the
         /// slot already holds exactly that. Caller holds _evGate.</summary>

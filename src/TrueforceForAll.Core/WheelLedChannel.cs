@@ -455,6 +455,7 @@ namespace TrueforceForAll.Core
             lock (_io)
             {
                 if (_ready) return true;
+                DropStaleConnectionLocked();
 
                 var groups = new Dictionary<string, List<HidDevice>>(StringComparer.OrdinalIgnoreCase);
                 try
@@ -513,6 +514,46 @@ namespace TrueforceForAll.Core
                 _log("[RPM-LED] probed all interface groups; none answered HID++ getFeature.");
                 return false;
             }
+        }
+
+        /// <summary>What is left of a connection that died under us: a write
+        /// failed because the wheel was switched off or unplugged, which marks
+        /// the channel not ready but kept its handles to a device that is gone,
+        /// the sender thread, and the armed flag. Opening on top of that leaked
+        /// the old handles, and a still-armed channel never armed the new
+        /// connection. Dropped here so the next open starts clean and the
+        /// first level write arms afresh. Writes nothing. Caller holds _io and
+        /// has checked the channel is not ready.</summary>
+        private void DropStaleConnectionLocked()
+        {
+            if (_short == null && _long == null && _veryLong == null && _hbThread == null && !_armed) return;
+            _hbStop = true;
+            _hbThread = null;      // the old sender sees it is no longer THE sender and ends
+            _armed = false;
+            _sentLevel = -1;
+            foreach (var s in new[] { _short, _long, _veryLong })
+            {
+                if (s == null) continue;
+                try { s.Dispose(); } catch { }
+            }
+            ClearStreams();
+        }
+
+        /// <summary>Whether a supported wheel is on the bus at all, asked
+        /// without opening anything or logging. For retrying after the wheel
+        /// went away: a full open logs every candidate it finds, which every
+        /// few seconds while the wheel is off would fill the log.</summary>
+        public static bool WheelOnBus()
+        {
+            try
+            {
+                var list = DeviceList.Local;
+                foreach (var (pid, _) in WheelDiscovery.SupportedPids)
+                    foreach (var unused in list.GetHidDevices(WheelDiscovery.LogitechVid, pid))
+                        return true;
+            }
+            catch { }
+            return false;
         }
 
         // Strip the per-report collection suffix so the SHORT/LONG/VERY_LONG
@@ -1792,7 +1833,12 @@ namespace TrueforceForAll.Core
         private void SenderLoop()
         {
             const int tickMs = 30;
-            while (!_hbStop)
+            // Only while this is THE sender. A connection dropped after the
+            // wheel went away (DropStaleConnectionLocked) and armed again can
+            // clear _hbStop before an old sender wakes from its sleep; without
+            // this it would run on beside the new one.
+            var me = Thread.CurrentThread;
+            while (!_hbStop && ReferenceEquals(Volatile.Read(ref _hbThread), me))
             {
                 Thread.Sleep(tickMs);
                 if (_hbStop || !_ready) continue;
@@ -1805,6 +1851,7 @@ namespace TrueforceForAll.Core
 
                 lock (_io)
                 {
+                    if (!ReferenceEquals(_hbThread, me)) return;   // replaced while asleep
                     if (!_ready || !_armed) continue;
                     int target = _level;
                     if (target == _sentLevel && (NowMs() - _lastWriteMs) < KeepAliveMs)

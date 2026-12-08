@@ -409,7 +409,59 @@ namespace TrueforceForAll.Plugin
                 });
                 return false;
             }
+            // Opened once, and dead since: the wheel was switched off or
+            // unplugged, and the first failed write marked the channel not
+            // ready. Nothing used to open it again, so the rev lights stayed
+            // dark and event lighting could not put the wheel back until a
+            // pattern pick or a SimHub restart (owner, 2026-12-07).
+            if (prev == 2 && !_channel.IsReady)
+            {
+                ReconnectIfLost();
+                return false;
+            }
             return prev == 2;
+        }
+
+        private int _reconnectBusy;      // 0/1: one reconnect attempt at a time
+        private long _nextReconnectMs;   // not before this
+        private bool _lostLogged;
+        private const int ReconnectEveryMs = 3000;
+
+        /// <summary>After the wheel went away (power, cable) while the channel
+        /// was open, look for it every few seconds and open it again once it is
+        /// back. True while the channel is up. Asks the bus first, which costs
+        /// nothing and logs nothing, so a wheel left off for an hour leaves one
+        /// line in the log, not one every three seconds. A channel that never
+        /// opened is the ordinary open's business, not this.</summary>
+        public bool ReconnectIfLost()
+        {
+            if (_channel.IsReady) return true;
+            if (Volatile.Read(ref _openState) != 2) return false;
+            long now = NowMs();
+            if (now < Interlocked.Read(ref _nextReconnectMs)) return false;
+            if (Interlocked.CompareExchange(ref _reconnectBusy, 1, 0) != 0) return false;
+            Interlocked.Exchange(ref _nextReconnectMs, now + ReconnectEveryMs);
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (!_lostLogged)
+                    {
+                        _lostLogged = true;
+                        _log("[RPM-LED] lost the wheel's light connection (switched off or unplugged?); "
+                             + $"looking for it every {ReconnectEveryMs / 1000} s");
+                    }
+                    if (!WheelLedChannel.WheelOnBus()) return;
+                    if (_channel.OpenAndResolve())
+                    {
+                        _lostLogged = false;
+                        _log("[RPM-LED] the wheel's light connection is back");
+                    }
+                }
+                catch (Exception ex) { _log($"[RPM-LED] reconnect failed: {ex.Message}"); }
+                finally { Interlocked.Exchange(ref _reconnectBusy, 0); }
+            });
+            return false;
         }
 
         private static long NowMs() => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
