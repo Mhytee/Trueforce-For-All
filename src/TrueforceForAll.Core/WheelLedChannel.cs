@@ -1132,7 +1132,16 @@ namespace TrueforceForAll.Core
                 {
                     // 1. Select this slot's effect (5 + slot) on the rev page.
                     if (!TryQuery(Fn(3), (byte)(0x05 + config.Slot), resp, drain: !quiet))
-                        _log($"[RPM-LED] slot write: SET_EFFECT {5 + config.Slot} not acknowledged, continuing");
+                    {
+                        // A quiet write is event lighting's, several a second in
+                        // a pit lane, and with a game's force feedback on the same
+                        // pipe the wheel answers a switch late now and then (about
+                        // 3% of writes, owner's iRacing drive, 2026-12-08). The
+                        // switch lands, and the wheel announces it. Counted for
+                        // the caller's summary instead of a line each time.
+                        if (quiet) Interlocked.Increment(ref _quietSelectUnacked);
+                        else _log($"[RPM-LED] slot write: SET_EFFECT {5 + config.Slot} not acknowledged, continuing");
+                    }
 
                     // 2. Pre-config level. Never 0 during the sequence itself: a
                     // level of 0 switches the strip off before the colors land,
@@ -1927,6 +1936,13 @@ namespace TrueforceForAll.Core
         /// slot change it had not saved yet is gone.</summary>
         public int OpenCount => Volatile.Read(ref _openCount);
         private int _openCount;
+
+        /// <summary>Quiet slot writes whose effect select the wheel did not
+        /// confirm in time, since this channel was made. The write went on and
+        /// the select landed; quiet writes count these instead of logging each
+        /// one.</summary>
+        public long QuietSelectUnacked => Interlocked.Read(ref _quietSelectUnacked);
+        private long _quietSelectUnacked;
 
         // ReadSelection's record: whether a read has ever been answered on
         // this connection, how many in a row have not, and a pause after one

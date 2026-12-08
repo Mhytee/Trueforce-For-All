@@ -709,9 +709,11 @@ namespace TrueforceForAll.Plugin
             long total = r + p + f + b;
             if (total + sw + saves == _evCountLogged) return;
             _evCountLogged = total + sw + saves;
+            long late = _rpmLeds?.Channel?.QuietSelectUnacked ?? 0;
             EvLog($"slot writes this session: {total} (redline {r}, pit limiter {p}, flags {f}, rev colors put back {b}); "
                 + $"pattern switches over a built-in sweep: {sw}; hold-off refreshes: {hold}; "
-                + $"saves to the wheel's permanent memory, estimated from the quiet gaps: {saves}");
+                + $"saves to the wheel's permanent memory, estimated from the quiet gaps: {saves}; "
+                + $"slot selects the wheel confirmed too late (they landed anyway): {late}");
         }
 
         // =====================================================================
