@@ -417,6 +417,22 @@ namespace TrueforceForAll.Plugin
         // cleaner velocity, not as a slower one.
         private const double VelEmaTauSec     = 0.003;
 
+        // Stopwatch.GetTimestamp() before which a change in the axis may be the
+        // wheel's range changing rather than the rim moving (RebaseUntil).
+        private long _rebaseUntilTicks;
+
+        /// <summary>Until <paramref name="stopwatchTicks"/> (Stopwatch.GetTimestamp
+        /// clock), a change in the axis moves the reference without counting
+        /// as motion: the velocity the rim had is kept while it goes on moving,
+        /// and bleeds out as usual once it stops. A range change moves the axis
+        /// at once while the rim stands still (the same angle is a different
+        /// share of a different range). Read as motion, a jump too small for
+        /// MaxPlausibleVel's guard passes as a flick, which the damper answers
+        /// with a kick; zeroing the velocity instead drops the damper out of a
+        /// correction. Any thread.</summary>
+        public void RebaseUntil(long stopwatchTicks) =>
+            Interlocked.Exchange(ref _rebaseUntilTicks, stopwatchTicks);
+
         private void PollLoop()
         {
             double lastPos = double.NaN, lastT = 0, lastPollT = 0, vel = 0;
@@ -469,6 +485,15 @@ namespace TrueforceForAll.Plugin
                     double pos = (x - 32767.5) / 32767.5;
                     if (double.IsNaN(lastPos))
                     {
+                        lastX = x; lastPos = pos; lastT = t;
+                    }
+                    else if (x != lastX && Stopwatch.GetTimestamp() < Interlocked.Read(ref _rebaseUntilTicks))
+                    {
+                        // The wheel's range is changing (RebaseUntil): the
+                        // axis may have jumped under a rim that did not move.
+                        // Take where it landed as the reference and keep the
+                        // velocity the rim had; a rim that has stopped bleeds
+                        // it out below, as always.
                         lastX = x; lastPos = pos; lastT = t;
                     }
                     else if (x != lastX)

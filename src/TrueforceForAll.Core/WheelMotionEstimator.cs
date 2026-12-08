@@ -77,6 +77,24 @@ namespace TrueforceForAll.Core
             _directMode = false;
         }
 
+        /// <summary>The source's position may have moved without the wheel
+        /// moving (the wheel's range changed, so the same rim angle is now a
+        /// different share of the axis): take posNorm as where the wheel is,
+        /// and keep the motion it had. Fed through Update instead, the jump
+        /// reads as a flick, and the damper answers it with a kick; zeroing
+        /// the motion instead drops the damper out of a correction and reads
+        /// its return as acceleration. On the DirectInput path the source
+        /// keeps its own velocity through the jump
+        /// (DirectInputWheel.RebaseUntil), so only the position moves.</summary>
+        public void Rebase(double posNorm, long nowTicks)
+        {
+            if (posNorm > 1) posNorm = 1; else if (posNorm < -1) posNorm = -1;
+            if (_directMode) { _posDirect = posNorm; return; }
+            if (!_has) return;   // nothing tracked yet: the next Update seeds it
+            _pos.Shift(posNorm);
+            if (nowTicks > _prevTicks) _prevTicks = nowTicks;
+        }
+
         /// <summary>Ingest a position-only sample; velocity is derived by the
         /// alpha-beta tracker, then filtered.</summary>
         public void Update(double posNorm, long nowTicks, double ticksPerSecond)

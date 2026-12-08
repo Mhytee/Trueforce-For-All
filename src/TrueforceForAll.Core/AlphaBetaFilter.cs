@@ -58,6 +58,15 @@ namespace TrueforceForAll.Core
             Velocity = Velocity + Beta * residual / dtSec;
         }
 
+        /// <summary>Move the tracked value to <paramref name="z"/> without
+        /// counting the move as motion: the velocity is kept. For a source
+        /// whose scale changed under a value that did not.</summary>
+        public void Shift(double z)
+        {
+            if (!HasState) { Update(z, 0); return; }
+            Value = z;
+        }
+
         /// <summary>Extrapolate the current state <paramref name="horizonSec"/>
         /// past the last Update. Clamped to MaxHorizonSec.</summary>
         public double PredictAt(double horizonSec)

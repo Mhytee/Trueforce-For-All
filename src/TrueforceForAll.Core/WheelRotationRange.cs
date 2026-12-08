@@ -119,13 +119,29 @@ namespace TrueforceForAll.Core
         /// where it is (degrees from center, either side): inside the new edge
         /// by NarrowMarginDeg. Owner, 2026-12-04: as soon as the rim is inside
         /// the new range, not only once it is centered and still. A widening
-        /// is always safe and never asks.</summary>
+        /// never snaps the wheel, so it does not ask here; with a game running
+        /// every change also waits for center (CanChangeInGameWithRimAt).</summary>
         public static bool CanNarrowWithRimAt(float rimDeg, int targetDeg)
         {
             if (float.IsNaN(rimDeg) || targetDeg <= 0) return false;
             float limit = targetDeg * 0.5f - NarrowMarginDeg;
             return Math.Abs(rimDeg) <= Math.Max(limit, 5f);
         }
+
+        /// <summary>How near center the rim must be for the range to change,
+        /// wider or narrower, while a game is running. The wheel reports its
+        /// position as a share of its range, so a change moves that number at
+        /// once while the rim stands still, and the game turns the car by the
+        /// difference. Near center the difference is small. Owner, 2026-12-08:
+        /// a 270 that landed with the rim at 122 degrees in Assetto Corsa
+        /// jerked the wheel, the game's steering jumping about 120 degrees.</summary>
+        public const float InGameCenterDeg = 20f;
+
+        /// <summary>True when the range can change with the rim where it is
+        /// (degrees from center, either side) while a game is running: within
+        /// InGameCenterDeg of center. Unknown (NaN) never passes.</summary>
+        public static bool CanChangeInGameWithRimAt(float rimDeg) =>
+            !float.IsNaN(rimDeg) && Math.Abs(rimDeg) <= InGameCenterDeg;
 
         /// <summary>The range to assume the wheel is at when deciding whether a
         /// write narrows it, and where the rim sits inside it: the widest of

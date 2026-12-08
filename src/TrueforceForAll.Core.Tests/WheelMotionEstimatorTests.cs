@@ -84,6 +84,69 @@ namespace TrueforceForAll.Core.Tests
             Assert.Equal(-0.4, e.Position, 3);
         }
 
+        [Fact]
+        public void Rebase_TakesARangeChangeJumpAsStillNotAsAFlick()
+        {
+            // The wheel's range narrows from 360 to 270 with the rim held at
+            // 30 degrees: the axis jumps from 0.167 to 0.222 in one report.
+            var e = new WheelMotionEstimator();
+            for (int ms = 0; ms <= 100; ms++) e.Update(30.0 / 180, ms, TicksPerSec);
+            e.Rebase(30.0 / 135, 101);
+            for (int ms = 102; ms <= 110; ms++) e.Update(30.0 / 135, ms, TicksPerSec);
+            Assert.InRange(e.Velocity, -0.01, 0.01);
+            Assert.InRange(e.Acceleration, -0.05, 0.05);
+            Assert.Equal(30.0 / 135, e.Position, 3);
+
+            // The same jump fed as an ordinary sample is what the damper used
+            // to read: a fast turn out of nothing.
+            var raw = new WheelMotionEstimator();
+            for (int ms = 0; ms <= 100; ms++) raw.Update(30.0 / 180, ms, TicksPerSec);
+            for (int ms = 101; ms <= 110; ms++) raw.Update(30.0 / 135, ms, TicksPerSec);
+            Assert.True(Math.Abs(raw.Velocity) > 0.5, $"unrebased velocity {raw.Velocity:F2}");
+        }
+
+        [Fact]
+        public void Rebase_KeepsTheMotionOfARimTurningThroughTheJump()
+        {
+            // The range narrows while the rim turns through center at 0.5
+            // range/s: the axis jumps by 0.08 on top of the real motion. The
+            // damper must keep the velocity it had, neither a flick nor a drop.
+            // Measured against a twin fed the same motion with no jump at all.
+            var e = new WheelMotionEstimator();
+            var twin = new WheelMotionEstimator();
+            double pos = 0;
+            for (int ms = 0; ms <= 200; ms++)
+            {
+                e.Update(pos, ms, TicksPerSec);
+                twin.Update(pos, ms, TicksPerSec);
+                pos += 0.5 * 0.001;
+            }
+            Assert.InRange(e.Velocity, 0.4, 0.6);
+            e.Rebase(pos + 0.08, 201);
+            twin.Update(pos, 201, TicksPerSec);
+            for (int ms = 202; ms <= 220; ms++)
+            {
+                pos += 0.5 * 0.001;
+                e.Update(pos + 0.08, ms, TicksPerSec);
+                twin.Update(pos, ms, TicksPerSec);
+            }
+            Assert.InRange(e.Velocity, twin.Velocity - 0.05, twin.Velocity + 0.05);
+            Assert.InRange(e.Acceleration, twin.Acceleration - 0.5, twin.Acceleration + 0.5);
+            Assert.Equal(pos + 0.08, e.Position, 2);
+        }
+
+        [Fact]
+        public void Rebase_OnTheDirectInputPathMovesOnlyThePosition()
+        {
+            // That source keeps its own velocity through the jump
+            // (DirectInputWheel.RebaseUntil); the estimator must not touch it.
+            var e = new WheelMotionEstimator { VelocityCutoffHz = 0 };
+            for (int ms = 0; ms <= 100; ms++) e.UpdateWithVelocity(0.1, 2.0, ms, TicksPerSec);
+            e.Rebase(0.4, 101);
+            Assert.Equal(2.0, e.Velocity, 9);
+            Assert.Equal(0.4, e.Position, 9);
+        }
+
         // Ticks at 0.1 ms, so a 2.5 ms report interval and a 1 ms pump tick
         // are both whole numbers.
         private const double FineTicksPerSec = 10000.0;

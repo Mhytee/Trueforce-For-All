@@ -9251,7 +9251,11 @@ namespace TrueforceForAll.Plugin
                 // Wheel angular velocity for the FFB damper: d(steer)/dt with the
                 // real frame interval, EMA-smoothed. Guard dt to a sane window so a
                 // hitch or the first frame can't spike a huge velocity.
-                if (_prevSteerVelTicks != 0)
+                // The game's steering follows the axis, so a steering-rotation
+                // write jumps it too (NoteAxisRescale): a change in that window
+                // moves the reference and keeps the velocity.
+                if (_prevSteerVelTicks != 0
+                    && !(newSteer != _prevSteerForVel && AxisRescaling(nowTicks)))
                 {
                     double dt = (nowTicks - _prevSteerVelTicks) / (double)Stopwatch.Frequency;
                     if (dt > 0.0005 && dt < 0.5)
@@ -16516,7 +16520,12 @@ namespace TrueforceForAll.Plugin
                         if (t != _physVelPrevTicks)
                         {
                             float ps = sr.SteerNorm;
-                            if (_physVelPrevTicks != 0)
+                            // A steering-rotation write moving the axis under
+                            // the rim (NoteAxisRescale): a change moves the
+                            // reference and keeps the velocity; no change still
+                            // bleeds it, so a still rim settles.
+                            if (_physVelPrevTicks != 0
+                                && !(ps != _physVelPrevSteer && AxisRescaling(t)))
                             {
                                 double pdt = (t - _physVelPrevTicks) / (double)Stopwatch.Frequency;
                                 if (pdt > 0.0002 && pdt < 0.05)
@@ -41346,6 +41355,9 @@ namespace TrueforceForAll.Plugin
                 // output filter and its acceleration washout are continuous
                 // filters that should advance in real time whether or not the
                 // reader has a new sample for us.
+                // A steering-rotation write's axis jump is handled in the
+                // reader itself (DirectInputWheel.RebaseUntil): its velocity
+                // never sees it.
                 _hidppMotion.UpdateWithVelocity(wheel.Position, wheel.Velocity, now, Stopwatch.Frequency);
                 NoteMotionSource("the DirectInput reader");
                 return true;
@@ -41380,7 +41392,12 @@ namespace TrueforceForAll.Plugin
                 arrived = steerTicks;
                 NoteMotionSource("the game's own steering telemetry");
             }
-            _hidppMotion.Update(pos, arrived, Stopwatch.Frequency);
+            // A steering-rotation write is moving the axis under the rim
+            // (NoteAxisRescale): the position follows, the motion is kept.
+            if (AxisRescaling(now))
+                _hidppMotion.Rebase(pos, arrived);
+            else
+                _hidppMotion.Update(pos, arrived, Stopwatch.Frequency);
             return true;
         }
 

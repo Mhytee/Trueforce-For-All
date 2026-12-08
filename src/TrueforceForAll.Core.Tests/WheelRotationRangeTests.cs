@@ -148,6 +148,18 @@ namespace TrueforceForAll.Core.Tests
         }
 
         [Theory]
+        [InlineData(0f,    true)]
+        [InlineData(20f,   true)]
+        [InlineData(-20f,  true)]
+        [InlineData(21f,   false)]
+        [InlineData(122f,  false)]   // the AC jerk: a 270 landed here, the game's steering jumping ~120 degrees
+        [InlineData(float.NaN, false)]
+        public void InAGameTheRangeChangesOnlyNearCenter(float rimDeg, bool expected)
+        {
+            Assert.Equal(expected, WheelRotationRange.CanChangeInGameWithRimAt(rimDeg));
+        }
+
+        [Theory]
         [InlineData(0,   0,   900, 900)]   // nothing known on this connection: assume full travel
         [InlineData(360, 0,   900, 360)]   // G HUB's write, seen on the bus
         [InlineData(0,   540, 900, 540)]   // what the plugin set this session

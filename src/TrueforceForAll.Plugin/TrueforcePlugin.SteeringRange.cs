@@ -53,13 +53,20 @@
 //   * Narrowing waits until the rim is inside the new range by a small
 //     margin (owner, 2026-12-04: not until it is centered and still): a
 //     range that lands with the rim past its edge snaps the wheel (mescon's
-//     warning, measured on the direct-drive wheels). Widening is always safe.
+//     warning, measured on the direct-drive wheels). Widening never snaps it.
 //     Whether a write narrows is judged against what the wheel is at NOW:
 //     its own answer on a HID++ wheel, read on the worker right before the
 //     write; on a PlayStation G923, what was seen on the bus or set on this
 //     connection, else its full travel. Never against what the plugin set
 //     in an earlier session, which the wheel's menu or G HUB may have
 //     widened since.
+//   * While a game is running, every change, wider too, waits until the rim
+//     is near center (owner, 2026-12-08). The wheel reports its position as a
+//     share of its range, so a change moves that number at once while the rim
+//     stands still, and the game turns the car by the difference: a 270 that
+//     landed with the rim at 122 degrees jerked the wheel in Assetto Corsa.
+//     The plugin's own motion readers are told the jump is not motion
+//     (NoteAxisRescale), or the rendered damper answers it with a kick.
 //   * The rotation the plugin last set on each wheel is remembered on this
 //     PC (SteeringRangeLastSetByWheel), because it stays on the wheel across
 //     sessions and a PlayStation G923 cannot report it.
@@ -157,8 +164,15 @@ namespace TrueforceForAll.Plugin
         private long _rangeStopLastReportTicks;
         private float _rangeStopSpeed;
         private bool _rangeStopSignLogged;
+        private long _axisRescaleUntilTicks;           // a range write is moving the axis under a still rim (NoteAxisRescale)
 
         private static readonly long RangeDebounceTicks   = Stopwatch.Frequency * 2 / 5;   // 400 ms
+        // How long the motion readers take the axis as still around a range
+        // write: through the write itself (cut short once it returns), then
+        // long enough after it for the wheel's next reports to carry the new
+        // range.
+        private static readonly long AxisRescaleWriteTicks = Stopwatch.Frequency;           // 1 s, until the write returns
+        private static readonly long AxisRescaleAfterTicks = Stopwatch.Frequency * 3 / 20;  // 150 ms after it
         private static readonly long RangeRetryTicks      = Stopwatch.Frequency * 3;
         private static readonly long RangeGameGraceTicks  = Stopwatch.Frequency * 5;
         private static readonly long RangeStopRampTicks   = Stopwatch.Frequency * 3 / 10;  // 300 ms
@@ -829,9 +843,12 @@ namespace TrueforceForAll.Plugin
             // decides there: the wheel may already be at the target, and the
             // answer costs one read.
             int target = want;
-            bool wheelSaid = (_rangeHidpp?.LastKnownRangeDeg ?? 0) > 0
-                || WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString) != WheelRotationRange.Transport.Hidpp;
-            if (wheelSaid && !RimAllowsRange(target, RangeGateBaseDeg(target), now)) return;
+            bool hidpp = WheelRotationRange.TransportFor(_hidWheelPid, _hidWheelProductString) == WheelRotationRange.Transport.Hidpp;
+            bool wheelSaid = !hidpp || (_rangeHidpp?.LastKnownRangeDeg ?? 0) > 0;
+            // A HID++ wheel's base here is its own word; a PlayStation G923's
+            // is a guess (it cannot be read), so a game waits for center even
+            // when the guess says nothing would change.
+            if (wheelSaid && !RimAllowsRange(target, RangeGateBaseDeg(target), hidpp, now)) return;
 
             if (System.Threading.Interlocked.CompareExchange(ref _rangeBusy, 1, 0) != 0) return;
             int gen = _rangeReassertGen;
@@ -877,15 +894,28 @@ namespace TrueforceForAll.Plugin
         }
 
         /// <summary>True when the range can be written with the rim where it
-        /// is: always for a widening; for a narrowing, once the rim is inside
-        /// the new edge (WheelRotationRange.CanNarrowWithRimAt). False sets
-        /// the waiting state the panel shows. currentDeg is the range the
-        /// wheel is at, or the widest it could be. Tick or worker.</summary>
-        private bool RimAllowsRange(int targetDeg, int currentDeg, long now)
+        /// is. With no game running: always for a widening; for a narrowing,
+        /// once the rim is inside the new edge (WheelRotationRange.
+        /// CanNarrowWithRimAt). With a game running: any change, wider too,
+        /// once the rim is near center (CanChangeInGameWithRimAt), because the
+        /// game turns the car by however far the axis moves. False sets the
+        /// waiting state the panel shows. currentDeg is the range the wheel is
+        /// at, or the widest it could be; currentExact says it is the wheel's
+        /// own word, so a write to that same range moves nothing. Tick or
+        /// worker.</summary>
+        private bool RimAllowsRange(int targetDeg, int currentDeg, bool currentExact, long now)
         {
-            if (targetDeg >= currentDeg) { _rangeWaitingForRimDeg = 0; _rangeWaitingBlind = false; return true; }
+            // Any process SimHub sees as a game, or a game sending data.
+            bool inGame = !string.IsNullOrEmpty(_usageGameName);
+            bool narrowing = targetDeg < currentDeg;
+            bool needsRim = inGame ? !(currentExact && targetDeg == currentDeg) : narrowing;
+            if (!needsRim) { _rangeWaitingForRimDeg = 0; _rangeWaitingBlind = false; return true; }
             float rim = RimDegForNarrowing(currentDeg, now);
-            if (WheelRotationRange.CanNarrowWithRimAt(rim, targetDeg))
+            bool allowed = inGame
+                ? WheelRotationRange.CanChangeInGameWithRimAt(rim)
+                  && (!narrowing || WheelRotationRange.CanNarrowWithRimAt(rim, targetDeg))
+                : WheelRotationRange.CanNarrowWithRimAt(rim, targetDeg);
+            if (allowed)
             {
                 _rangeWaitingForRimDeg = 0;
                 _rangeWaitingBlind = false;
@@ -898,11 +928,38 @@ namespace TrueforceForAll.Plugin
             {
                 _rangeDeferLogTicks = now;
                 SimHub.Logging.Current.Info(_rangeWaitingBlind
-                    ? $"[TF4ALL] Steering rotation: narrowing the wheel to {targetDeg} degrees waits for the rim to move; nothing has said where it is."
+                    ? $"[TF4ALL] Steering rotation: changing the wheel to {targetDeg} degrees waits for the rim to move; nothing has said where it is."
+                    : inGame
+                    ? $"[TF4ALL] Steering rotation: a game is running, so changing the wheel to {targetDeg} degrees waits for the rim to be within {WheelRotationRange.InGameCenterDeg:0} degrees of center."
                     : $"[TF4ALL] Steering rotation: waiting for the rim to be inside {targetDeg} degrees before narrowing the wheel to it.");
             }
             return false;
         }
+
+        /// <summary>The wheel's range is about to change, or just did: for a
+        /// moment the position it reports jumps while the rim does not move
+        /// (the same angle is a different share of a different range). Every
+        /// velocity the plugin derives from the axis or the game's steering
+        /// takes a change in this window as the reference moving, keeping the
+        /// velocity the rim had (DirectInputWheel.RebaseUntil,
+        /// WheelMotionEstimator.Rebase, AxisRescaling), instead of reading the
+        /// jump as a flick that the rendered damper answers with a kick.
+        /// Called before the bytes leave, with a window covering the write,
+        /// and again once it returns, which shortens the window to a moment
+        /// after it. Worker thread.</summary>
+        private void NoteAxisRescale(bool writeReturned)
+        {
+            long until = Stopwatch.GetTimestamp() + (writeReturned ? AxisRescaleAfterTicks : AxisRescaleWriteTicks);
+            System.Threading.Interlocked.Exchange(ref _axisRescaleUntilTicks, until);
+            try { _wheelMotion?.RebaseUntil(until); } catch { }
+        }
+
+        /// <summary>True while a range write may be moving the axis under the
+        /// rim (NoteAxisRescale). A velocity estimate takes a change in
+        /// position at <paramref name="ticks"/> (Stopwatch.GetTimestamp) as the
+        /// reference moving, not as motion. Any thread.</summary>
+        private bool AxisRescaling(long ticks) =>
+            ticks < System.Threading.Interlocked.Read(ref _axisRescaleUntilTicks);
 
         /// <summary>Where the rim is, in degrees from center, for the narrowing
         /// check (WheelRotationRange.CanNarrowWithRimAt): the wheel's own axis,
@@ -982,8 +1039,9 @@ namespace TrueforceForAll.Plugin
             });
         }
 
-        /// <summary>A narrower rotation held until the rim is inside it, for
-        /// the panel's status line; 0 when none is waiting.</summary>
+        /// <summary>A rotation held until the rim is where it can land (inside
+        /// a narrower one; near center while a game runs), for the panel's
+        /// status line; 0 when none is waiting.</summary>
         public int SteeringRangeWaitingForRimDeg => _rangeWaitingForRimDeg;
 
         /// <summary>True when that wait has no idea where the rim is (no reader
@@ -1007,13 +1065,15 @@ namespace TrueforceForAll.Plugin
                 if (!f8.Open()) { NoteRangeOpenFailure(); RangeWriteFailed(); return; }
                 // Opening can take a moment: look at the rim again, right
                 // before the write.
-                if (!RimAllowsRange(degrees, RangeGateBaseDeg(degrees), Stopwatch.GetTimestamp())) return;
+                if (!RimAllowsRange(degrees, RangeGateBaseDeg(degrees), false, Stopwatch.GetTimestamp())) return;
                 // No read-back exists on this wheel: a true return means the
                 // write left the PC.
                 // The stop's fade is asked for BEFORE the bytes leave: the
                 // axis rescales as soon as the wheel takes them.
                 _rangeStopFadeAsked = true;
+                NoteAxisRescale(writeReturned: false);
                 took = f8.SendRotationRange(degrees) ? degrees : -1;
+                NoteAxisRescale(writeReturned: true);
             }
             else
             {
@@ -1053,11 +1113,17 @@ namespace TrueforceForAll.Plugin
                 }
                 // The channel's first open and that read take time, so the rim
                 // is looked at here, not where the tick decided.
-                if (!RimAllowsRange(degrees, before > 0 ? before : SteeringRangeMaxDeg, Stopwatch.GetTimestamp())) return;
+                if (!RimAllowsRange(degrees, before > 0 ? before : SteeringRangeMaxDeg, before > 0, Stopwatch.GetTimestamp())) return;
                 // Already there: nothing to send.
                 alreadyThere = before == degrees;
-                if (!alreadyThere) _rangeStopFadeAsked = true;   // before the bytes leave, as above
-                took = alreadyThere ? degrees : ch.TryWriteRotationRange(degrees);
+                if (alreadyThere) took = degrees;
+                else
+                {
+                    _rangeStopFadeAsked = true;   // before the bytes leave, as above
+                    NoteAxisRescale(writeReturned: false);
+                    took = ch.TryWriteRotationRange(degrees);
+                    NoteAxisRescale(writeReturned: true);
+                }
                 if (took > 0) _rangeWheelReportsDeg = took;
             }
 
@@ -1439,7 +1505,10 @@ namespace TrueforceForAll.Plugin
             if (rep != _rangeStopLastReportTicks)
             {
                 double dt = (rep - _rangeStopLastReportTicks) / (double)Stopwatch.Frequency;
-                if (_rangeStopLastReportTicks != 0 && dt > 0 && dt < 0.1)
+                // A change while a range write moves the axis (NoteAxisRescale)
+                // moves the reference only.
+                if (_rangeStopLastReportTicks != 0 && dt > 0 && dt < 0.1
+                    && !(axis != _rangeStopLastAxis && AxisRescaling(rep)))
                 {
                     float inst = (float)((axis - _rangeStopLastAxis) / dt);
                     _rangeStopSpeed += 0.3f * (inst - _rangeStopSpeed);
