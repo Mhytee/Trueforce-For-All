@@ -550,5 +550,84 @@ namespace TrueforceForAll.Core.Tests
             }
             finally { try { File.Delete(path); } catch { } }
         }
+
+        // ---- the pit look parked (owner, 2026-12-08)
+
+        private static (int frame, bool lit) Park(PitParkHold h, long now, double kmh, int frame, bool lit = true)
+        {
+            h.Step(now, kmh, frame, lit, out int f, out bool l);
+            return (f, l);
+        }
+
+        [Fact]
+        public void APitStopStillSwaps()
+        {
+            // "not immediately": stopped for a tyre change, the look keeps going.
+            var h = new PitParkHold();
+            Park(h, 0, 0, 0);
+            Assert.Equal(1, Park(h, PitParkHold.HoldAfterMs - 1, 0, 1).frame);
+            Assert.False(h.Held);
+        }
+
+        [Fact]
+        public void ParkedForAWhileHoldsThePictureShowing()
+        {
+            // Nine minutes in the pits rewrote the slot about 1,900 times.
+            var h = new PitParkHold();
+            Park(h, 0, 0.3, 0);
+            Assert.Equal(1, Park(h, PitParkHold.HoldAfterMs, 0.3, 1).frame);
+            Assert.True(h.Held);
+            Assert.Equal(1, Park(h, PitParkHold.HoldAfterMs + 300, 0.3, 0).frame);
+            Assert.Equal(1, Park(h, PitParkHold.HoldAfterMs + 600, 0.3, 1).frame);
+        }
+
+        [Fact]
+        public void MovingAgainResumesTheSwap()
+        {
+            var h = new PitParkHold();
+            Park(h, 0, 0, 0);
+            Park(h, PitParkHold.HoldAfterMs, 0, 1);
+            Assert.Equal(0, Park(h, PitParkHold.HoldAfterMs + 300, 40, 0).frame);
+            Assert.False(h.Held);
+            // and the wait starts again from nothing
+            Park(h, PitParkHold.HoldAfterMs + 600, 0, 1);
+            Assert.False(h.Held);
+        }
+
+        [Fact]
+        public void ACrawlDownThePitLaneIsMoving()
+        {
+            var h = new PitParkHold();
+            for (long t = 0; t <= 2 * PitParkHold.HoldAfterMs; t += 1000) Park(h, t, 15, (int)(t / 300 % 2));
+            Assert.False(h.Held);
+        }
+
+        [Fact]
+        public void AFlashingLookHoldsLit()
+        {
+            var h = new PitParkHold();
+            Park(h, 0, 0, 0, lit: true);
+            Park(h, PitParkHold.HoldAfterMs, 0, 0, lit: true);
+            Assert.True(Park(h, PitParkHold.HoldAfterMs + 300, 0, 0, lit: false).lit);
+        }
+
+        [Fact]
+        public void ASpeedTheGameDoesNotReportNeverHolds()
+        {
+            var h = new PitParkHold();
+            for (long t = 0; t <= 2 * PitParkHold.HoldAfterMs; t += 1000) Park(h, t, double.NaN, 0);
+            Assert.False(h.Held);
+        }
+
+        [Fact]
+        public void TheNextPitStopStartsFromMoving()
+        {
+            var h = new PitParkHold();
+            Park(h, 0, 0, 0);
+            Park(h, PitParkHold.HoldAfterMs, 0, 0);
+            h.Reset();
+            Park(h, PitParkHold.HoldAfterMs + 1000, 0, 1);
+            Assert.False(h.Held);
+        }
     }
 }

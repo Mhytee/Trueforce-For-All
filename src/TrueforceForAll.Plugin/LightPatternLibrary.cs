@@ -1204,6 +1204,60 @@ namespace TrueforceForAll.Plugin
         public const int PitDwellMs = 200;
     }
 
+    /// <summary>Holds the pit limiter look still while the car sits parked with
+    /// the limiter on (owner, 2026-12-08). A two-picture look rewrites a slot at
+    /// every swap, and nine minutes in the pits came to about 1,900 slot writes
+    /// on the connection the game's force feedback uses. Not at once: a car
+    /// stopped for a pit stop still swaps for a while. Moving again resumes the
+    /// swap.</summary>
+    public sealed class PitParkHold
+    {
+        /// <summary>Stopped this long with the limiter on before the look holds.</summary>
+        public const int HoldAfterMs = 30000;
+
+        /// <summary>Below this the car counts as stopped. A crawl down the pit
+        /// lane is well above it.</summary>
+        public const double StoppedBelowKmh = 2.0;
+
+        private long _stoppedSince = -1;
+        private int _heldFrame;
+
+        /// <summary>The look is being held still.</summary>
+        public bool Held { get; private set; }
+
+        /// <summary>One frame while the pit look is up: the picture and lit state
+        /// the look would show now, and what to show instead. Held, that is the
+        /// picture showing when the hold began, lit. A speed the game does not
+        /// report (NaN) counts as moving, so the look swaps as it always did.</summary>
+        public void Step(long nowMs, double speedKmh, int frame, bool lit, out int showFrame, out bool showLit)
+        {
+            bool stopped = Math.Abs(speedKmh) < StoppedBelowKmh;
+            if (!stopped)
+            {
+                _stoppedSince = -1;
+                Held = false;
+            }
+            else
+            {
+                if (_stoppedSince < 0) _stoppedSince = nowMs;
+                if (!Held && nowMs - _stoppedSince >= HoldAfterMs)
+                {
+                    Held = true;
+                    _heldFrame = frame;
+                }
+            }
+            showFrame = Held ? _heldFrame : frame;
+            showLit = Held || lit;
+        }
+
+        /// <summary>The pit look went away: the next one starts from moving.</summary>
+        public void Reset()
+        {
+            _stoppedSince = -1;
+            Held = false;
+        }
+    }
+
     /// <summary>The flags the rev lights can show. Each has its own setting, and
     /// none depends on the redline and pit limiter looks being in use (owner,
     /// 2026-11-29). Blue and green are left out on purpose: blue comes out

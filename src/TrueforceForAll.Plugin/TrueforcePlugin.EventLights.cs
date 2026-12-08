@@ -141,6 +141,7 @@ namespace TrueforceForAll.Plugin
         private bool _evRedlineActive;
         private long _evPitOnSince, _evPitOffSince, _evPitActiveSince;
         private bool _evPitActive;
+        private readonly PitParkHold _evPitPark = new PitParkHold();
         private EventFlag _evFlagSeen, _evFlagUp;
         private long _evFlagSince, _evFlagUntil;
         private readonly EvFrame[] _evFlagFrames = new EvFrame[5];
@@ -374,9 +375,14 @@ namespace TrueforceForAll.Plugin
                 var pit = _evPitLook;
                 var rl = _evRedlineLook;
                 int f; bool lit;
+                if (!_evPitActive) _evPitPark.Reset();
                 if (_evPitActive && pit != null)
                 {
                     EventLookRules.FrameAt(pit.Frames.Length > 1, pit.BlinkMs, now - _evPitActiveSince, out f, out lit);
+                    // Parked in the pits with the limiter on for a while: hold
+                    // still rather than rewrite the slot three times a second
+                    // (owner, 2026-12-08). Moving again resumes the swap.
+                    _evPitPark.Step(now, frame.SpeedKmh, f, lit, out f, out lit);
                     // No frames: the pattern's own colors, flashed. Nothing
                     // is asked of the slot, only of the level.
                     if (pit.Frames.Length > 0) want = pit.Frames[f];
@@ -425,7 +431,7 @@ namespace TrueforceForAll.Plugin
             if (!_evEngaged) return;
             _evEngaged = false;
             _evRedlineOnSince = _evRedlineOffSince = 0; _evRedlineActive = false;
-            _evPitOnSince = _evPitOffSince = 0; _evPitActive = false;
+            _evPitOnSince = _evPitOffSince = 0; _evPitActive = false; _evPitPark.Reset();
             _evFlagUp = EventFlag.None; _evFlagSeen = EventFlag.None;
             _evRedlineLook = null; _evPitLook = null;
             Interlocked.Exchange(ref _evResolveAtMs, 0);
