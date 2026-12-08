@@ -160,6 +160,48 @@ namespace TrueforceForAll.Core.Tests
         }
 
         [Theory]
+        [InlineData("AssettoCorsa",             WheelRotationRange.GameRotationSource.Setting)]
+        [InlineData("AssettoCorsaCompetizione", WheelRotationRange.GameRotationSource.Setting)]
+        [InlineData("AssettoCorsaEVO",          WheelRotationRange.GameRotationSource.Setting)]
+        [InlineData("RRRE",                     WheelRotationRange.GameRotationSource.Setting)]
+        [InlineData("LMU",                      WheelRotationRange.GameRotationSource.Setting)]
+        [InlineData("RFactor2",                 WheelRotationRange.GameRotationSource.Setting)]
+        [InlineData("IRacing",                  WheelRotationRange.GameRotationSource.Calibration)]
+        [InlineData("Automobilista2",           WheelRotationRange.GameRotationSource.Calibration)]
+        [InlineData("FH6",                      WheelRotationRange.GameRotationSource.None)]   // what the feature is for
+        [InlineData("FM8",                      WheelRotationRange.GameRotationSource.None)]
+        [InlineData(null,                       WheelRotationRange.GameRotationSource.None)]
+        public void GamesThatScaleTheirSteeringByTheirOwnRotationAreKnown(string game, WheelRotationRange.GameRotationSource expected)
+        {
+            Assert.Equal(expected, WheelRotationRange.GameOwnRotation(game));
+        }
+
+        [Fact]
+        public void AssettoCorsasLockIsReadFromItsSteerSection()
+        {
+            // As Content Manager writes it, CRLF and all, with another
+            // section's LOCK ahead of it that must not be taken.
+            string ini = "[HANDBRAKE]\r\nLOCK=0\r\n\r\n[STEER]\r\nAXLE=0\r\nDEBOUNCING_MS=16\r\nLOCK=1080\r\nSCALE=1\r\n\r\n"
+                       + "[__EXTRA_CM]\r\nAUTO_ADJUST_SCALE=0\r\nHARDWARE_LOCK=0\r\n";
+            Assert.True(WheelRotationRange.TryParseAcSteerLock(ini, out int deg));
+            Assert.Equal(1080, deg);
+            Assert.True(WheelRotationRange.TryParseAcSteerLock("[steer]\nLOCK = 900 ; comment\n", out deg));
+            Assert.Equal(900, deg);
+        }
+
+        [Theory]
+        [InlineData("[STEER]\nLOCK=900\n[__EXTRA_CM]\nHARDWARE_LOCK=1\n")]   // AC sets the wheel to each car itself
+        [InlineData("[STEER]\nAXLE=0\n")]                                    // no LOCK
+        [InlineData("[STEER]\nLOCK=abc\n")]
+        [InlineData("[STEER]\nLOCK=40\n")]                                   // no wheel turns that little
+        [InlineData("")]
+        public void AssettoCorsasLockSaysNothingWhenItCannotBeTrusted(string ini)
+        {
+            Assert.False(WheelRotationRange.TryParseAcSteerLock(ini, out int deg));
+            Assert.Equal(0, deg);
+        }
+
+        [Theory]
         [InlineData(0,   0,   900, 900)]   // nothing known on this connection: assume full travel
         [InlineData(360, 0,   900, 360)]   // G HUB's write, seen on the bus
         [InlineData(0,   540, 900, 540)]   // what the plugin set this session

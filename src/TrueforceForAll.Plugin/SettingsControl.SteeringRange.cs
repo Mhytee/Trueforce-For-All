@@ -339,6 +339,8 @@ namespace TrueforceForAll.Plugin
                 text = Loc.T("SteeringRange_Status_LeftAlone");
             if (SteeringRangeStatusText.Text != text) SteeringRangeStatusText.Text = text;
 
+            UpdateSteeringRangeGameNote(game, known);
+
             if (SteeringRangeRememberWheelButton != null)
             {
                 if (offer > 0)
@@ -349,6 +351,57 @@ namespace TrueforceForAll.Plugin
                 var vis = offer > 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (SteeringRangeRememberWheelButton.Visibility != vis) SteeringRangeRememberWheelButton.Visibility = vis;
             }
+        }
+
+        /// <summary>The game's own rotation, for a game that keeps one and
+        /// scales its steering and soft lock by it: a warning where the
+        /// plugin can read the game's number and it differs from the wheel's,
+        /// else a reminder to set it to match while the plugin has a say in
+        /// the wheel's rotation there. Nothing for a game with no setting of
+        /// its own (Forza), or once the two are known to match.</summary>
+        private void UpdateSteeringRangeGameNote(string game, int wheelDeg)
+        {
+            if (SteeringRangeGameNote == null || SteeringRangeGameMismatch == null) return;
+            string note = "", mismatch = "";
+            var source = _plugin.SteeringRangeGameSource;
+            if (source != TrueforceForAll.Core.WheelRotationRange.GameRotationSource.None && wheelDeg > 0)
+            {
+                string name = SteeringRangeGameName(game);
+                int told = _plugin.SteeringRangeGameSettingDeg;
+                if (told > 0)
+                {
+                    if (told != wheelDeg) mismatch = Loc.F("SteeringRange_GameMismatch_Fmt", name, told, wheelDeg);
+                }
+                else if (_plugin.SteeringRangeSetByPluginHere)
+                    note = source == TrueforceForAll.Core.WheelRotationRange.GameRotationSource.Calibration
+                        ? Loc.F("SteeringRange_GameCalibrate_Fmt", name, wheelDeg)
+                        : Loc.F("SteeringRange_GameSetting_Fmt", name, wheelDeg);
+            }
+            SetSteeringRangeLine(SteeringRangeGameNote, note);
+            SetSteeringRangeLine(SteeringRangeGameMismatch, mismatch);
+        }
+
+        /// <summary>The game's name for those lines. Three names GameNames does
+        /// not carry are added here, not there: its map also names a game's
+        /// seeded preset (SeededPresetNameFor), so a name added there would
+        /// seed a second preset beside an existing user's and point Reset
+        /// effects at it.</summary>
+        private static string SteeringRangeGameName(string game)
+        {
+            switch (game)
+            {
+                case "AssettoCorsaEVO": return "Assetto Corsa EVO";
+                case "Automobilista2":  return "Automobilista 2";
+                case "RFactor2":        return "rFactor 2";
+                default:                return GameNames.Display(game);
+            }
+        }
+
+        private static void SetSteeringRangeLine(TextBlock line, string text)
+        {
+            if (line.Text != text) line.Text = text;
+            var vis = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (line.Visibility != vis) line.Visibility = vis;
         }
 
         private void SteeringRangeRememberWheel_Click(object sender, RoutedEventArgs e)

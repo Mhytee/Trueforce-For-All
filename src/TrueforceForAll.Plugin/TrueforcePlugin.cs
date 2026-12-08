@@ -13406,6 +13406,7 @@ namespace TrueforceForAll.Plugin
         // the reader thread and read by the HID++ gate. See HidppSessionActive.
         private volatile bool _r3eInCar;
         private long _r3eSessionTicks;      // Stopwatch stamp of the latch above
+        private volatile int _r3eWheelRotationSettingDeg;   // RaceRoom's Steering wheel rotation (0 Auto, -1 unknown)
         // Friendly car name RaceRoom reports in telemetry, captured in
         // DataUpdate and fed to the CarFacts name cascade (RaceRoom has no
         // FS-style pipe source; this is its telemetryName input).
@@ -13626,6 +13627,9 @@ namespace TrueforceForAll.Plugin
             _r3eInCar = s.ControlType == 0 && !s.GamePaused && !s.GameInMenus
                      && !s.GameInReplay;
             System.Threading.Interlocked.Exchange(ref _r3eSessionTicks, Stopwatch.GetTimestamp());
+            // The game's own wheel-rotation setting, for the steering-rotation
+            // panel's mismatch line (0 = Auto, -1 = not published).
+            _r3eWheelRotationSettingDeg = s.WheelMaxRotationDeg;
 
             if (_r3eProbe)
             {

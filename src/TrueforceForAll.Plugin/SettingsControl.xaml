@@ -3008,6 +3008,16 @@
                            Text="{loc:T SteeringRange_StopHelp}"/>
                 </StackPanel>
                 <TextBlock x:Name="SteeringRangeStatusText" Style="{StaticResource HelpText}" Margin="0,2,0,4"/>
+                <!-- A game with its own rotation setting (Assetto Corsa,
+                     iRacing, RaceRoom...) scales its steering and soft lock by
+                     that number, so it has to match the wheel. The reminder
+                     shows while the plugin has a say in the rotation there; the
+                     warning wherever the game's number can be read and differs.
+                     Text set in code. -->
+                <TextBlock x:Name="SteeringRangeGameNote" Visibility="Collapsed" Style="{StaticResource HelpText}"
+                           Margin="0,0,0,4"/>
+                <TextBlock x:Name="SteeringRangeGameMismatch" Visibility="Collapsed"
+                           Foreground="#FFFFA726" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/>
                 <!-- Keeps the angle the wheel is at (set on its menu, by an
                      onboard profile or in G HUB) in one click, shown whenever
                      that is not what is remembered here. Only the panel changes

@@ -297,6 +297,82 @@ namespace TrueforceForAll.Plugin
             }
         }
 
+        // ---- The game's own rotation -----------------------------------------
+        //
+        // Games like Assetto Corsa, iRacing and RaceRoom keep their own number
+        // for the wheel's rotation and scale the car's steering and their soft
+        // lock by it, so the wheel set here without the game told the same
+        // number puts the car's lock in the wrong place on the rim (owner,
+        // 2026-12-08). The rotation is set on the wheel; the game's setting is
+        // supposed to match it. The panel says so, and where the plugin can
+        // read the game's number, says when the two differ.
+
+        /// <summary>How the panel's game learns the wheel's rotation (None for
+        /// a game that spreads the car's lock over whatever the wheel turns).</summary>
+        public WheelRotationRange.GameRotationSource SteeringRangeGameSource =>
+            WheelRotationRange.GameOwnRotation(SteeringRangeGame);
+
+        /// <summary>True when the plugin has a say in the wheel's rotation
+        /// here: a rotation remembered for this game or car, or one it set
+        /// since the wheel connected.</summary>
+        public bool SteeringRangeSetByPluginHere =>
+            SteeringRangeRememberedHere > 0 || (_rangeOnWheelThisSession && _rangeOnWheelDeg > 0);
+
+        /// <summary>The rotation the panel's game was told, where the plugin
+        /// can read it, else 0: Assetto Corsa's controls.ini, and RaceRoom's
+        /// Manual setting while its reader runs (Auto sets the wheel to each
+        /// car itself). UI thread.</summary>
+        public int SteeringRangeGameSettingDeg
+        {
+            get
+            {
+                string g = SteeringRangeGame;
+                if (string.Equals(g, "AssettoCorsa", StringComparison.Ordinal)) return AcSteerLockDeg();
+                if (IsR3EGame(g))
+                {
+                    long t = System.Threading.Interlocked.Read(ref _r3eSessionTicks);
+                    if (t == 0 || Stopwatch.GetTimestamp() - t > Stopwatch.Frequency * 5) return 0;
+                    int deg = _r3eWheelRotationSettingDeg;
+                    return deg >= 180 ? deg : 0;
+                }
+                return 0;
+            }
+        }
+
+        private long _acLockCheckedTicks;
+        private DateTime _acLockFileTime;
+        private int _acLockDeg;
+
+        /// <summary>Assetto Corsa's LOCK from Documents\Assetto Corsa\cfg\
+        /// controls.ini (WheelRotationRange.TryParseAcSteerLock), 0 when it
+        /// says nothing about the wheel. The file's time is looked at no more
+        /// than every 2 s and the file read only when it changed: the panel
+        /// asks four times a second while it is open. UI thread.</summary>
+        private int AcSteerLockDeg()
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (_acLockCheckedTicks != 0 && now - _acLockCheckedTicks < Stopwatch.Frequency * 2) return _acLockDeg;
+            _acLockCheckedTicks = now;
+            try
+            {
+                string path = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "Assetto Corsa", "cfg", "controls.ini");
+                var fi = new System.IO.FileInfo(path);
+                if (!fi.Exists) { _acLockDeg = 0; _acLockFileTime = default(DateTime); return 0; }
+                if (fi.LastWriteTimeUtc == _acLockFileTime) return _acLockDeg;
+                string text;
+                using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read,
+                                                         System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                using (var rd = new System.IO.StreamReader(fs))
+                    text = rd.ReadToEnd();
+                _acLockFileTime = fi.LastWriteTimeUtc;
+                _acLockDeg = WheelRotationRange.TryParseAcSteerLock(text, out int deg) ? deg : 0;
+            }
+            catch { _acLockDeg = 0; }
+            return _acLockDeg;
+        }
+
         /// <summary>The panel's one-time set still waiting to reach the wheel
         /// (debounce, or a narrowing waiting for the rim), 0 when none.</summary>
         public int SteeringRangeAskDeg => System.Threading.Volatile.Read(ref _rangeAskDeg);

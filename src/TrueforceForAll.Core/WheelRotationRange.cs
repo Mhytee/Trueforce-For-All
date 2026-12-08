@@ -143,6 +143,94 @@ namespace TrueforceForAll.Core
         public static bool CanChangeInGameWithRimAt(float rimDeg) =>
             !float.IsNaN(rimDeg) && Math.Abs(rimDeg) <= InGameCenterDeg;
 
+        /// <summary>How a game learns the wheel's rotation, for the games that
+        /// keep their own number and scale the steering and the soft lock by
+        /// it. Setting the wheel without telling the game puts the car's lock
+        /// (and the game's soft lock with it) at the wrong place on the wheel
+        /// (owner, 2026-12-08: in Assetto Corsa at 1080 with the wheel at 270,
+        /// CSP's wall landed a few degrees before the wheel's own).</summary>
+        public enum GameRotationSource
+        {
+            None,         // the game spreads the car's lock over whatever the wheel turns (Forza)
+            Setting,      // a rotation setting in the game's controls, to set to the wheel's
+            Calibration,  // learned when the wheel is calibrated in the game
+        }
+
+        /// <summary>Which games keep their own rotation, by SimHub game code
+        /// (2026-12-08): Assetto Corsa (controls.ini LOCK, read below),
+        /// Competizione and EVO (Steer lock, which their setup guides say to
+        /// set to the wheel's), RaceRoom (Steering wheel rotation, which the
+        /// plugin reads), Le Mans Ultimate and rFactor 2 (Steering range under
+        /// Calibrate), iRacing and Automobilista 2 (the calibration measures
+        /// it). Not yet listed, unchecked: Assetto Corsa Rally, BeamNG, the
+        /// truck games.</summary>
+        public static GameRotationSource GameOwnRotation(string gameCode)
+        {
+            switch (gameCode)
+            {
+                case "AssettoCorsa":
+                case "AssettoCorsaCompetizione":
+                case "AssettoCorsaEVO":
+                case "RRRE":
+                case "RRRE64":
+                case "RaceRoomRacingExperience":
+                case "LMU":
+                case "RFactor2":
+                    return GameRotationSource.Setting;
+                case "IRacing":
+                case "Automobilista2":
+                    return GameRotationSource.Calibration;
+                default:
+                    return GameRotationSource.None;
+            }
+        }
+
+        /// <summary>Assetto Corsa's own rotation from its controls.ini (what
+        /// Content Manager writes at launch): [STEER] LOCK, lock to lock. False
+        /// when it is missing or out of any wheel's range, and when Content
+        /// Manager's hardware lock is on ([__EXTRA_CM] HARDWARE_LOCK=1), which
+        /// sets the wheel to each car's lock itself, so LOCK says nothing about
+        /// the wheel.</summary>
+        public static bool TryParseAcSteerLock(string iniText, out int lockDeg)
+        {
+            lockDeg = 0;
+            if (string.IsNullOrEmpty(iniText)) return false;
+            string section = null;
+            int found = 0;
+            bool hardwareLock = false;
+            foreach (string raw in iniText.Split('\n'))
+            {
+                string line = raw.Trim();
+                int semi = line.IndexOf(';');
+                if (semi >= 0) line = line.Substring(0, semi).Trim();
+                if (line.Length == 0) continue;
+                if (line[0] == '[')
+                {
+                    int close = line.IndexOf(']');
+                    section = close > 1 ? line.Substring(1, close - 1).Trim() : null;
+                    continue;
+                }
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq).Trim();
+                string val = line.Substring(eq + 1).Trim();
+                if (string.Equals(section, "STEER", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(key, "LOCK", StringComparison.OrdinalIgnoreCase))
+                {
+                    double d;
+                    if (double.TryParse(val, System.Globalization.NumberStyles.Float,
+                                        System.Globalization.CultureInfo.InvariantCulture, out d))
+                        found = (int)Math.Round(d);
+                }
+                else if (string.Equals(section, "__EXTRA_CM", StringComparison.OrdinalIgnoreCase)
+                         && string.Equals(key, "HARDWARE_LOCK", StringComparison.OrdinalIgnoreCase))
+                    hardwareLock = val == "1";
+            }
+            if (hardwareLock || found < 90 || found > Rs50MaxDeg) return false;
+            lockDeg = found;
+            return true;
+        }
+
         /// <summary>The range to assume the wheel is at when deciding whether a
         /// write narrows it, and where the rim sits inside it: the widest of
         /// what was seen on the USB bus and what the plugin itself set on this
