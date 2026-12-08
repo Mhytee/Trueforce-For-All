@@ -44,8 +44,8 @@
   },
   "TractionLoss": {
     "Enabled": true,
-    "Gain": 0.0387813151,
-    "Sensitivity": 0.178701326,
+    "Gain": 0.12,
+    "Sensitivity": 0.3,
     "Freq": 133.901657,
     "NoiseLowpassHz": 250.0,
     "NoiseHighpassHz": 40.9325,
