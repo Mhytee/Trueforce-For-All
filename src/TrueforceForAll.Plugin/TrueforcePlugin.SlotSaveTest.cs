@@ -1544,5 +1544,406 @@ namespace TrueforceForAll.Plugin
             string summary = "SELDELAYTEST done. " + (verdict ?? stoppedWhy ?? "No result.");
             finished?.Invoke(sb.ToString(), summary, true);
         }
+
+        // =====================================================================
+        // SAVEPROBE: can the wheel be seen saving, and does it save a pattern
+        // selection that did not change?
+        // =====================================================================
+        //
+        // A power pull only says what the wheel comes back with, and when the
+        // value did not change that answer is the same, saved or not. Two things
+        // turn on exactly that (owner, 2026-12-07): whether re-selecting the
+        // pattern the wheel is already on, which the 8 s hold-off does while
+        // driving, is saved every time; and whether a switch undone within a
+        // second or two still ends in a save (every short event over a
+        // built-in sweep is one).
+        //
+        // So this listens for the save itself. If writing its storage stalls the
+        // wheel, a selection read sent at that moment is answered late, and the
+        // 1 kHz Trueforce stream's writes back up. Reads go out every few ms and
+        // the stream's packet count is sampled alongside. Control rounds make a
+        // real switch between two built-in sweeps: a stall 2.5 to 7 s later (a
+        // switch was measured to be saved 3.7 to 5.4 s after it is made) says the
+        // stall is the save, and only then do the other rounds mean anything.
+        // Rounds where nothing is done count the stalls that happen anyway.
+        //
+        // Desk only, about three minutes, no power pull, nothing written into
+        // any slot. The bar is lit and changes pattern a few times.
+
+        private const int ProbeWindowMs = 12000;
+        private const int ProbeBaselineMs = 20000;
+        private const int ProbeIgnoreFirstMs = 500;     // the action's own traffic
+        private const int ProbeSaveFromMs = 2500;
+        private const int ProbeSaveToMs = 7000;
+        private const int ProbeBackGapMs = 1500;
+        private const int ProbeReadGapMs = 8;
+
+        private enum ProbeKind { Nothing, Switch, Same, Back }
+
+        private sealed class ProbeWindow
+        {
+            public ProbeKind Kind;
+            public string Label;
+            public double At;                   // clock ms of the action
+            public double Length;
+            public double SaveTo;               // end of the save range, from the action
+            // Results
+            public double SlowestRead, SlowestReadAt = -1, LongestGap, LongestGapAt = -1;
+            public int Unanswered;
+            public double StallAt = -1;         // first stall past ProbeIgnoreFirstMs, ms from the action
+            public string StallWhat;
+            public bool StallInRange;
+        }
+
+        private static void ProbeLog(string m) => SimHub.Logging.Current.Info("[TF4ALL] [SAVEPROBE] " + m);
+
+        /// <summary>Start SAVEPROBE. Same conditions as SELDELAYTEST, without the
+        /// power pull.</summary>
+        public string StartSaveProbe(Action<string> status, Action<string, string, bool> finished)
+        {
+            if (MasterMode == TrueforceMasterMode.Off) return "the plugin is switched off";
+            var ch = _rpmLeds?.Channel;
+            if (ch == null || !WheelHasSelectableLightPattern)
+                return "this needs a wheel with LIGHTSYNC custom slots (G PRO or RS50)";
+            if (_fxTestMode != 0 || _autoTuner != null || _dampCalActiveZero)
+                return "another bench test is using the wheel. Let it finish first";
+            if (!NothingIsPlaying)
+                return "run it with no game running";
+            if (!EnsureLedChannelOpen()) return "could not reach the wheel";
+            int home = ch.KnownSelection;
+            if (home < 1 || home > 9)
+                return "the wheel has not said which pattern it is on. Pick a pattern on the LIGHTSYNC tab first";
+            if (HeldBorrowedSlot() >= 0)
+                return "a library pattern is on loan to one of the wheel's slots. Pick a built-in sweep or one of the "
+                     + "five custom slots first";
+            if (Interlocked.CompareExchange(ref _flashTestRunning, 1, 0) != 0)
+                return "a test is already running";
+
+            var t = new Thread(() =>
+            {
+                try { RunSaveProbe(home, status, finished); }
+                catch (Exception ex)
+                {
+                    ProbeLog("failed: " + ex);
+                    try
+                    {
+                        finished?.Invoke("The probe failed: " + ex.Message + ". No slot was written. If the wheel is on the "
+                                         + "wrong pattern, pick yours again on the LIGHTSYNC tab. See SimHub.txt.",
+                                         "SAVEPROBE failed: " + ex.Message, true);
+                    }
+                    catch { }
+                }
+                finally { Interlocked.Exchange(ref _flashTestRunning, 0); }
+            })
+            { IsBackground = true, Name = "TF4ALL save probe" };
+            t.Start();
+            return null;
+        }
+
+        private void RunSaveProbe(int home, Action<string> status, Action<string, string, bool> finished)
+        {
+            Action<string> say = m => { try { status?.Invoke("SAVEPROBE: " + m); } catch { } };
+            var lines = new List<string>();
+            Action<string> note = m => { lines.Add(m); ProbeLog(m); };
+            string stoppedWhy = null;
+
+            int a = home <= 4 ? home : 1;
+            int b = a == 1 ? 2 : 1;
+            int cur = home;
+
+            var clock = Stopwatch.StartNew();
+            var reads = new List<double[]>(40000);      // { sent at, reply ms or -1 }
+            var stream = new List<long[]>(300000);       // { at (us), packets sent }
+            var dev = _device;
+            bool streamOn = dev != null;
+            int stopStream = 0;
+            Thread sampler = null;
+            if (streamOn)
+            {
+                sampler = new Thread(() =>
+                {
+                    while (Volatile.Read(ref stopStream) == 0)
+                    {
+                        long us = clock.ElapsedTicks * 1000000 / Stopwatch.Frequency;
+                        long n = dev.PacketsSent;
+                        lock (stream) stream.Add(new[] { us, n });
+                        Thread.Sleep(1);
+                    }
+                })
+                { IsBackground = true, Name = "TF4ALL save probe stream", Priority = ThreadPriority.AboveNormal };
+                sampler.Start();
+            }
+
+            Func<bool> stillDesk = () =>
+            {
+                var c = _rpmLeds?.Channel;
+                return c != null && c.IsReady && MasterMode != TrueforceMasterMode.Off && NothingIsPlaying;
+            };
+            Func<int, bool> select = e =>
+            {
+                var c = _rpmLeds?.Channel;
+                bool ok = c != null && c.IsReady && c.SelectPatternNow(e, quiet: true, evenIfKnown: true);
+                if (ok) cur = e;
+                return ok;
+            };
+            // Read until `until` on the clock, every few ms.
+            Func<double, string, bool> listen = (until, what) =>
+            {
+                long lastSay = -1;
+                while (clock.Elapsed.TotalMilliseconds < until)
+                {
+                    if (!stillDesk()) return false;
+                    var c = _rpmLeds?.Channel;
+                    double sentAt = clock.Elapsed.TotalMilliseconds;
+                    double ms = c?.TimeSelectionRead() ?? -1;
+                    reads.Add(new[] { sentAt, ms });
+                    long left = (long)Math.Ceiling((until - clock.Elapsed.TotalMilliseconds) / 1000.0);
+                    if (left != lastSay) { lastSay = left; say($"{what}, listening ({left} s left)."); }
+                    Thread.Sleep(ProbeReadGapMs);
+                }
+                return true;
+            };
+
+            var windows = new List<ProbeWindow>();
+            var plan = new[]
+            {
+                ProbeKind.Switch, ProbeKind.Same, ProbeKind.Nothing,
+                ProbeKind.Switch, ProbeKind.Same, ProbeKind.Back,
+                ProbeKind.Switch, ProbeKind.Same, ProbeKind.Back,
+                ProbeKind.Nothing, ProbeKind.Back,
+            };
+
+            // The steps. Returns why they stopped early, or null.
+            Func<string> steps = () =>
+            {
+                try { _rpmLeds?.TakeStripForBench(_rpmLeds.Channel.StripLength); } catch { }
+
+                // Start from a built-in sweep, and let that switch's own save
+                // happen before anything is measured.
+                if (cur != a)
+                {
+                    if (!select(a)) return "The first switch was not confirmed.";
+                    if (!listen(clock.Elapsed.TotalMilliseconds + ProbeWindowMs, "Getting ready")) return "Stopped while getting ready.";
+                }
+                else if (!listen(clock.Elapsed.TotalMilliseconds + 5000, "Getting ready")) return "Stopped while getting ready.";
+                reads.Clear();
+
+                var baseW = new ProbeWindow { Kind = ProbeKind.Nothing, Label = "Baseline, nothing done", At = clock.Elapsed.TotalMilliseconds, Length = ProbeBaselineMs, SaveTo = ProbeSaveToMs };
+                windows.Add(baseW);
+                if (!listen(baseW.At + baseW.Length, "Baseline")) return "Stopped during the baseline.";
+
+                for (int i = 0; i < plan.Length; i++)
+                {
+                    var kind = plan[i];
+                    int other = cur == a ? b : a;
+                    var w = new ProbeWindow { Kind = kind, Length = ProbeWindowMs, SaveTo = ProbeSaveToMs };
+                    string round = $"Round {i + 1} of {plan.Length}";
+                    w.At = clock.Elapsed.TotalMilliseconds;
+                    bool ok = true;
+                    switch (kind)
+                    {
+                        case ProbeKind.Nothing:
+                            w.Label = $"nothing done (on effect {cur})";
+                            break;
+                        case ProbeKind.Switch:
+                            w.Label = $"switch {cur} to {other}";
+                            ok = select(other);
+                            break;
+                        case ProbeKind.Same:
+                            w.Label = $"re-select {cur}, the pattern it is on";
+                            var chan = _rpmLeds?.Channel;
+                            ok = chan != null && chan.IsReady && chan.ReassertSelection();
+                            break;
+                        case ProbeKind.Back:
+                            int start = cur;
+                            w.Label = $"switch {start} to {other}, back to {start} {ProbeBackGapMs / 1000.0:0.0} s later";
+                            w.SaveTo = ProbeSaveToMs + ProbeBackGapMs;
+                            ok = select(other);
+                            if (ok && !listen(w.At + ProbeBackGapMs, round)) return $"Stopped in round {i + 1}.";
+                            if (ok) ok = select(start);
+                            break;
+                    }
+                    if (!ok) return $"Round {i + 1} ({w.Label}): the wheel did not confirm it.";
+                    windows.Add(w);
+                    if (!listen(w.At + w.Length, round)) return $"Stopped in round {i + 1}.";
+                }
+                return null;
+            };
+
+            try { stoppedWhy = steps(); }
+            catch (Exception ex) { stoppedWhy = "The probe failed: " + ex.Message; ProbeLog("failed: " + ex); }
+            finally
+            {
+                Volatile.Write(ref stopStream, 1);
+                try { sampler?.Join(500); } catch { }
+                string putBack;
+                var c = _rpmLeds?.Channel;
+                if (cur == home) putBack = "The wheel is on your pattern. No slot was written.";
+                else if (c == null || !EnsureLedChannelOpen())
+                    putBack = "The wheel was not reachable at the end, so it may be on a different pattern. No slot was "
+                            + "written. Pick your pattern again on the LIGHTSYNC tab.";
+                else
+                    putBack = c.SelectPatternNow(home, quiet: true, evenIfKnown: true)
+                        ? "Your pattern is selected again. No slot was written."
+                        : "Selecting your pattern again was not confirmed. No slot was written. Pick it again on the "
+                          + "LIGHTSYNC tab.";
+                ProbeLog(putBack);
+                try { _rpmLeds?.ReleaseStripFromBench(); } catch { }
+                lines.Add(putBack);
+            }
+
+            // ---- analysis
+            long[][] st;
+            lock (stream) st = stream.ToArray();
+            // Thresholds from the baseline: a stall is well past anything seen
+            // there, and never under 8 ms.
+            var baseWin = windows.Count > 0 ? windows[0] : null;
+            Func<ProbeWindow, IEnumerable<double[]>> readsIn = w =>
+                reads.Where(r => r[0] >= w.At && r[0] < w.At + w.Length);
+            // Gaps in the stream: from one change of the packet count to the
+            // next. Returned as { start ms, length ms }.
+            Func<ProbeWindow, List<double[]>> gapsIn = w =>
+            {
+                var gaps = new List<double[]>();
+                double from = w.At * 1000, to = (w.At + w.Length) * 1000;
+                long lastN = -1; double lastChange = -1;
+                foreach (var s in st)
+                {
+                    if (s[0] < from || s[0] >= to) continue;
+                    if (lastN < 0) { lastN = s[1]; lastChange = s[0]; continue; }
+                    if (s[1] != lastN)
+                    {
+                        gaps.Add(new[] { lastChange / 1000.0, (s[0] - lastChange) / 1000.0 });
+                        lastN = s[1]; lastChange = s[0];
+                    }
+                }
+                return gaps;
+            };
+
+            double readLimit = 8, gapLimit = 8;
+            bool streamUsable = false;
+            if (baseWin != null)
+            {
+                var br = readsIn(baseWin).Where(r => r[1] >= 0).Select(r => r[1]).OrderBy(x => x).ToList();
+                if (br.Count > 0)
+                {
+                    double max = br[br.Count - 1];
+                    double p99 = br[Math.Min(br.Count - 1, (int)(br.Count * 0.99))];
+                    readLimit = Math.Max(8, Math.Max(max + 4, p99 * 2));
+                    note($"Baseline: {br.Count} reads, typical {br[br.Count / 2]:0.0} ms, slowest {max:0.0} ms. "
+                         + $"A read slower than {readLimit:0.0} ms counts as a stall.");
+                }
+                var bg = gapsIn(baseWin);
+                if (streamOn && bg.Count > 1000)
+                {
+                    streamUsable = true;
+                    double gmax = bg.Max(g => g[1]);
+                    gapLimit = Math.Max(8, Math.Max(gmax + 4, gmax * 2));
+                    note($"Baseline: the Trueforce stream's longest pause was {gmax:0.0} ms. A pause longer than "
+                         + $"{gapLimit:0.0} ms counts as a stall.");
+                }
+                else note("The Trueforce stream was not running steadily, so only the reads are used.");
+            }
+
+            foreach (var w in windows)
+            {
+                if (ReferenceEquals(w, baseWin)) continue;
+                foreach (var r in readsIn(w))
+                {
+                    double rel = r[0] - w.At;
+                    if (r[1] < 0) w.Unanswered++;
+                    double ms = r[1] < 0 ? 400 : r[1];
+                    if (ms > w.SlowestRead) { w.SlowestRead = ms; w.SlowestReadAt = rel; }
+                    if (rel >= ProbeIgnoreFirstMs && ms > readLimit && w.StallAt < 0)
+                    {
+                        w.StallAt = rel;
+                        w.StallWhat = r[1] < 0 ? "a read went unanswered" : $"a read took {ms:0.0} ms";
+                    }
+                }
+                if (streamUsable)
+                    foreach (var g in gapsIn(w))
+                    {
+                        double rel = g[0] - w.At;
+                        if (g[1] > w.LongestGap) { w.LongestGap = g[1]; w.LongestGapAt = rel; }
+                        if (rel >= ProbeIgnoreFirstMs && g[1] > gapLimit && (w.StallAt < 0 || rel < w.StallAt))
+                        {
+                            w.StallAt = rel;
+                            w.StallWhat = $"the stream paused {g[1]:0.0} ms";
+                        }
+                    }
+                w.StallInRange = w.StallAt >= ProbeSaveFromMs && w.StallAt <= w.SaveTo;
+            }
+
+            int roundNo = 0;
+            foreach (var w in windows)
+            {
+                if (ReferenceEquals(w, baseWin)) continue;
+                roundNo++;
+                string stall = w.StallAt < 0 ? "no stall"
+                             : $"STALL at {w.StallAt / 1000.0:0.0} s ({w.StallWhat})"
+                               + (w.StallInRange ? ", in the save range" : ", outside the save range");
+                note($"Round {roundNo}, {w.Label}: {stall}. Slowest read {w.SlowestRead:0.0} ms at {w.SlowestReadAt / 1000.0:0.0} s"
+                     + (w.Unanswered > 0 ? $", {w.Unanswered} unanswered" : "")
+                     + (streamUsable ? $"; longest stream pause {w.LongestGap:0.0} ms at {w.LongestGapAt / 1000.0:0.0} s." : "."));
+            }
+
+            // ---- verdict
+            Func<ProbeKind, int> hits = k => windows.Count(w => w.Kind == k && !ReferenceEquals(w, baseWin) && w.StallInRange);
+            Func<ProbeKind, int> count = k => windows.Count(w => w.Kind == k && !ReferenceEquals(w, baseWin));
+            int ctl = hits(ProbeKind.Switch), ctlN = count(ProbeKind.Switch);
+            int noise = windows.Count(w => w.Kind == ProbeKind.Nothing && !ReferenceEquals(w, baseWin) && w.StallAt >= 0);
+            int noiseN = count(ProbeKind.Nothing);
+            int same = hits(ProbeKind.Same), sameN = count(ProbeKind.Same);
+            int back = hits(ProbeKind.Back), backN = count(ProbeKind.Back);
+
+            var verdict = new List<string>();
+            if (stoppedWhy == null || ctlN > 0)
+            {
+                if (ctlN == 0 || ctl * 2 <= ctlN)
+                {
+                    verdict.Add($"A real switch was followed by a stall in the save range in {ctl} of {ctlN} rounds, so the "
+                                + "wheel's save cannot be seen this way: it saves without pausing anything measured here, or "
+                                + "the reads held the save off. Whether an unchanged selection is saved stays open; only "
+                                + "Logitech can say.");
+                }
+                else
+                {
+                    verdict.Add($"A real switch was followed by a stall {ProbeSaveFromMs / 1000.0:0.0} to {ProbeSaveToMs / 1000.0:0.0} s "
+                                + $"later in {ctl} of {ctlN} rounds, so a save shows as a stall."
+                                + (noise > 0 ? $" Stalls also came with nothing done ({noise} of {noiseN} quiet rounds), so "
+                                              + "read the rest with care." : $" None came with nothing done ({noiseN} quiet rounds)."));
+                    if (sameN > 0)
+                        verdict.Add(same == 0
+                            ? $"Re-selecting the pattern the wheel is on was followed by no stall (0 of {sameN}): the wheel skips "
+                              + "a selection that did not change, so the 8 s hold-off costs no saves."
+                            : same * 2 > sameN
+                                ? $"Re-selecting the pattern the wheel is on was followed by a stall ({same} of {sameN}): the "
+                                  + "wheel saves it even though nothing changed, so the 8 s hold-off costs a save every 8 s of "
+                                  + "driving."
+                                : $"Re-selecting the pattern the wheel is on: {same} of {sameN} rounds stalled. Unclear.");
+                    if (backN > 0)
+                        verdict.Add(back == 0
+                            ? $"A switch undone {ProbeBackGapMs / 1000.0:0.0} s later was followed by no stall (0 of {backN}): "
+                              + "switching back cancels the save, so a short event over a built-in sweep costs none."
+                            : back * 2 > backN
+                                ? $"A switch undone {ProbeBackGapMs / 1000.0:0.0} s later was still followed by a stall ({back} of "
+                                  + $"{backN}): switching back does not cancel the save, so every event over a built-in "
+                                  + "sweep costs one, even a short one."
+                                : $"A switch undone {ProbeBackGapMs / 1000.0:0.0} s later: {back} of {backN} rounds stalled. Unclear.");
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("Save probe: can the wheel be seen saving, and does it save a selection that did not change?\n\n");
+            foreach (var l in lines) sb.Append(l).Append('\n');
+            sb.Append('\n');
+            foreach (var v in verdict) sb.Append("Result: ").Append(v).Append('\n');
+            if (stoppedWhy != null) sb.Append("Stopped early: ").Append(stoppedWhy).Append('\n');
+            sb.Append($"A switch was measured to be saved 3.7 to 5.4 s after it is made; the save range here is "
+                    + $"{ProbeSaveFromMs / 1000.0:0.0} to {ProbeSaveToMs / 1000.0:0.0} s ("
+                    + $"{(ProbeSaveToMs + ProbeBackGapMs) / 1000.0:0.0} s for a switch and its undo). Three rounds of each.");
+            string summary = "SAVEPROBE done. " + (verdict.Count > 0 ? verdict[verdict.Count - 1] : stoppedWhy ?? "No result.");
+            finished?.Invoke(sb.ToString(), summary, true);
+        }
     }
 }

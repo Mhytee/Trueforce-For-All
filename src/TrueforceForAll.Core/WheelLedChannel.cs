@@ -1964,6 +1964,34 @@ namespace TrueforceForAll.Core
             }
         }
 
+        /// <summary>One selection read, timed, for SAVEPROBE: milliseconds
+        /// from the write to the matching reply, or -1 when there was no
+        /// reply within about 400 ms or the channel is not open. The same
+        /// frame as <see cref="ReadSelection"/>, but without its bookkeeping,
+        /// so a slow reply here never pauses the engine's own reads. A wheel
+        /// busy saving may answer late; that delay is what the probe looks
+        /// for.</summary>
+        public double TimeSelectionRead()
+        {
+            if (!_ready) return -1;
+            lock (_io)
+            {
+                var s = _replyStream;
+                if (!_ready || s == null || _idxRev == 0) return -1;
+                byte fn = (byte)(0x20 | SelReadSwId);
+                var resp = new byte[LenVeryLong];
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
+                {
+                    WriteShort(new byte[] { RepShort, DevWired, _idxRev, fn, 0x00, 0x00, 0x00 });
+                    if (!TryMatchReply(s, _idxRev, fn, resp, maxTimeouts: 5)) return -1;
+                }
+                catch { return -1; }
+                return (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0
+                       / System.Diagnostics.Stopwatch.Frequency;
+            }
+        }
+
         /// <summary>Caller holds _io.</summary>
         private int ReadSelectionLocked()
         {

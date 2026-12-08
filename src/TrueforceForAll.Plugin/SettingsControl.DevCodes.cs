@@ -98,6 +98,7 @@ namespace TrueforceForAll.Plugin
             "SLOTHOLDTEST   DEV: what does it take to keep the wheel from saving? Desk only, with one of your own patterns showing. Sending a slot its own colors again was measured not to hold the save off, and a full rewrite was measured to hold it. Round 1 writes one color, then selects the pattern the wheel is already on every 8 s for 70 s before the status line asks for the power pull; original colors back means the select alone is enough. Round 2 (only if round 1 held) does the same over a built-in sweep. Two pulls, about four minutes. Watch the rim for a flicker every 8 s. The slot is backed up first and put back at the end.\n" +
             "SELSAVETEST    DEV: when does the wheel save which pattern it is on? Desk only, any pattern showing except a library pattern on loan to a slot. Leaves the wheel alone for 30 s, then switches through the built-in sweeps every 8 s (the bar visibly changes pattern, that is the test) for 70 s before the status line asks for the power pull. The pattern it comes back on says whether a switch is saved at once, on a clock, or only in a lull. One pull, about two minutes. No slot is written.\n" +
             "SELDELAYTEST   DEV: how soon after a pattern switch does the wheel save it? Desk only, any pattern showing except a library pattern on loan to a slot. Each round leaves the wheel alone for 30 s, then counts down from 8 to a power pull and makes one switch a set time before zero: 3 s in round 1, then 1 s or 5 s depending on the answer. The bar changes pattern on the way; pull at zero anyway. The time that counts is measured, not assumed. Two pulls, about three minutes. No slot is written.\n" +
+            "SAVEPROBE      DEV: can the wheel be seen saving, and does it save a pattern selection that did not change? Desk only, any pattern showing except a library pattern on loan to a slot. No power pull: it reads the wheel every few ms and watches the Trueforce stream for the pause a save may cause, after real switches between two built-in sweeps (the control), after re-selecting the pattern the wheel is on (what the 8 s hold-off sends), after a switch undone 1.5 s later, and in rounds with nothing done. About three minutes. The bar changes pattern a few times. No slot is written.\n" +
             "EVHOLD         DEV: turn the event light hold-off off, or back on, for this session. On, while you drive, the plugin selects the pattern the wheel is already on every 8 s, which was measured to keep the wheel from saving a slot's colors. Off, the wheel saves in every lull, and the [EVENTLIGHT] log line counts them. Session only. Toggle.\n" +
             "SLOTPOWERTEST  DEV: what does the wheel remember after its power is cut? Desk only, with one of your own patterns showing. It writes numbered colors into that slot and tells you, on this line, when to pull the wheel's POWER plug: four pulls over about seven minutes. Round 1 writes non-stop for 100 s (does the wheel save on a clock, or only after a quiet gap?), rounds 2 and 3 narrow how long that gap has to be, round 4 checks whether a pattern switch with no color write is saved. Answers how often our color changes reach the wheel's permanent memory. The slot is backed up first and put back at the end. Small risk: power cut during a save could leave that one slot holding garbage until it is written back.\n" +
             "SLOTSAVETEST   DEV: does the wheel save every LIGHTSYNC slot rewrite to its permanent memory, or once when writes stop? Desk only (no game running), about a minute, unattended. Reads the slot back to back to learn the wheel's normal reply time, then rewrites the showing slot singly, in bursts of ten, and at the 250 ms pit-limiter pace, still reading, and reports when slow replies (a save pausing the wheel) land. Backed up first and put back after. Needs one of your own patterns on the wheel. Log lines under [SLOTSAVETEST].\n" +
@@ -1528,6 +1529,36 @@ namespace TrueforceForAll.Plugin
                     AccessCodeStatus.Text = delayErr == null
                         ? "SELDELAYTEST started. Two pulls, about three minutes. Watch this line: it counts down to each one."
                         : "SELDELAYTEST did not start: " + delayErr + ".";
+                return;
+            }
+
+            // Can a save be seen, and is an unchanged selection saved? No pull.
+            if (code.Equals("SAVEPROBE", StringComparison.OrdinalIgnoreCase))
+            {
+                AccessCodeBox.Text = string.Empty;
+                string probeErr = _plugin.StartSaveProbe(
+                    msg => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = msg;
+                    })),
+                    (report, summary, showDialog) => Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        if (AccessCodeStatus != null) AccessCodeStatus.Text = summary;
+                        if (TrueforceDialog.Show(Window.GetWindow(this), "Save probe", report,
+                                                 DialogKind.Info, okLabel: "Copy report", cancelLabel: "Close") == true)
+                        {
+                            try { Clipboard.SetText(report); }
+                            catch
+                            {
+                                if (AccessCodeStatus != null)
+                                    AccessCodeStatus.Text = summary + " (Copying failed; the full report is in SimHub.txt.)";
+                            }
+                        }
+                    })));
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = probeErr == null
+                        ? "SAVEPROBE started. About three minutes, no power pull. Leave the wheel alone; this line counts down."
+                        : "SAVEPROBE did not start: " + probeErr + ".";
                 return;
             }
 
