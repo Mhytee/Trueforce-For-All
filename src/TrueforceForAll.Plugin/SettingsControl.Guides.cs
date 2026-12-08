@@ -88,9 +88,12 @@ namespace TrueforceForAll.Plugin
             }
         }
 
-        private const string GroupSetup   = "Game setup";
-        private const string GroupTrouble = "When something is wrong";
-        private const string GroupAbout   = "Good to know";
+        // Read each time the browser is built, so the headings follow the panel's
+        // language like the titles under them. The list groups rows by equal
+        // strings, which one build always produces.
+        private static string GroupSetup   => Loc.T("Guides_GroupGameSetup");
+        private static string GroupTrouble => Loc.T("Guides_GroupSomethingWrong");
+        private static string GroupAbout   => Loc.T("Guides_GroupGoodToKnow");
 
         /// <summary>"Open the &lt;tab&gt; tab", using the name the tab is actually
         /// wearing right now.
@@ -386,11 +389,13 @@ namespace TrueforceForAll.Plugin
         /// XAML. Once the guides carried the same steps there were two texts to
         /// keep in agreement, and the one nobody would remember to update is the
         /// one printed next to the controls. Called once, from the panel's
-        /// first refresh.</summary>
+        /// first refresh, and again whenever the panel's language changes, since
+        /// the guides are translated too.</summary>
         private void RenderEmbeddedGuideSteps()
         {
             if (_guideStepsRendered) return;
             _guideStepsRendered = true;
+            SubscribeGuideStepsLanguage();
             try
             {
                 if (ForzaStepsHost != null)
@@ -415,6 +420,33 @@ namespace TrueforceForAll.Plugin
             }
         }
         private bool _guideStepsRendered;
+        private LocStore _guideStepsLocStore;
+
+        // Weak, like MotdStrip: the store lives for the whole process and must
+        // not root the panel. Remove before Add so a second first-refresh cannot
+        // stack two registrations.
+        private void SubscribeGuideStepsLanguage()
+        {
+            var store = Loc.Instance;
+            if (store == null || ReferenceEquals(store, _guideStepsLocStore)) return;
+            if (_guideStepsLocStore != null)
+                WeakEventManager<LocStore, EventArgs>.RemoveHandler(_guideStepsLocStore, nameof(LocStore.LanguageChanged), OnGuideStepsLanguageChanged);
+            WeakEventManager<LocStore, EventArgs>.RemoveHandler(store, nameof(LocStore.LanguageChanged), OnGuideStepsLanguageChanged);
+            WeakEventManager<LocStore, EventArgs>.AddHandler(store, nameof(LocStore.LanguageChanged), OnGuideStepsLanguageChanged);
+            _guideStepsLocStore = store;
+        }
+
+        private void OnGuideStepsLanguageChanged(object sender, EventArgs e)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(() => OnGuideStepsLanguageChanged(sender, e)));
+                return;
+            }
+            if (!_guideStepsRendered) return;   // the first refresh has not drawn them yet
+            _guideStepsRendered = false;
+            RenderEmbeddedGuideSteps();
+        }
 
         // ---- routes the guides' action buttons take -----------------------------
 

@@ -29,4 +29,4 @@ To pick up other people's fixes yourself, keep **Apply translations other people
 
 Each language is one file in the languages folder, and **Open the folder** shows you where. A file you edit there wins over the one the plugin ships, and the plugin picks up a save without restarting SimHub.
 
-The guides, this one included, are still in English.
+The guides follow the panel's language too, in every language the plugin ships. A guide with no translation in yours yet shows in English. **Translate…** covers the panel's text, not the guides.

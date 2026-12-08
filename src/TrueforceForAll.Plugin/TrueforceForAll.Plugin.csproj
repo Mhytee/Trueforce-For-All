@@ -109,8 +109,11 @@
     <EmbeddedResource Include="..\..\gamemods\AssettoCorsaCsp\tf4all\manifest.ini">
       <LogicalName>TrueforceForAll.Plugin.AcCspBridge.manifest.ini</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Guides\*.md">
-      <LogicalName>TrueforceForAll.Plugin.Guides.%(Filename).md</LogicalName>
+    <!-- Guides\<name>.md is English; Guides\<tag>\<name>.md is its translation
+         and embeds as TrueforceForAll.Plugin.Guides.<tag>.<name>.md, the name
+         GuideText.ResourceName builds. -->
+    <EmbeddedResource Include="Guides\**\*.md">
+      <LogicalName>TrueforceForAll.Plugin.Guides.$([System.String]::Copy('%(RecursiveDir)').Replace('\', '.'))%(Filename).md</LogicalName>
     </EmbeddedResource>
     <!-- The panel's text, one JSON file per language (en.json is the source
          of truth, translations sit beside it). Embedded like the Guides so a

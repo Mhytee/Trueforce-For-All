@@ -7,6 +7,11 @@
 // Authoring a guide is writing Markdown in Guides\<name>.md and adding one line
 // to the menu. No C# string concatenation, no escaped newlines, and the file
 // reads as the guide reads.
+//
+// Translations sit in Guides\<tag>\<name>.md and are picked by the panel's
+// language, one guide at a time, falling back to English. Guides\<tag>\
+// sources.json records which English text each one was translated from, so
+// tools\loc\validate.ps1 can list the ones that need a refresh.
 
 using System;
 using System.IO;
@@ -81,9 +86,33 @@ namespace TrueforceForAll.Plugin
             return sb.ToString();
         }
 
+        /// <summary>The language a guide would be shown in right now: the panel's
+        /// language when that guide has a translation, else the nearest parent
+        /// that has one ("pt-BR" falls to "pt"), else English. One guide at a
+        /// time, so a guide written after a language was translated still shows,
+        /// in English, instead of leaving a hole in the list.</summary>
+        internal static string ResolveLanguage(string name)
+        {
+            var asm = typeof(GuideText).Assembly;
+            string tag = Loc.Instance?.ActiveTag;
+            for (string t = tag; !string.IsNullOrEmpty(t); t = LocStore.ParentTag(t))
+            {
+                if (string.Equals(t, LocStore.EnglishTag, StringComparison.OrdinalIgnoreCase)) break;
+                if (asm.GetManifestResourceInfo(ResourceName(t, name)) != null) return t;
+            }
+            return LocStore.EnglishTag;
+        }
+
+        /// <summary>Guides\<name>.md for English, Guides\<tag>\<name>.md for a
+        /// translation. The csproj builds the same names from the folders.</summary>
+        private static string ResourceName(string tag, string name)
+            => string.IsNullOrEmpty(tag) || string.Equals(tag, LocStore.EnglishTag, StringComparison.OrdinalIgnoreCase)
+                ? "TrueforceForAll.Plugin.Guides." + name + ".md"
+                : "TrueforceForAll.Plugin.Guides." + tag + "." + name + ".md";
+
         private static string LoadRaw(string name)
         {
-            string resource = "TrueforceForAll.Plugin.Guides." + name + ".md";
+            string resource = ResourceName(ResolveLanguage(name), name);
             try
             {
                 var asm = typeof(GuideText).Assembly;

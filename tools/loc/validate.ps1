@@ -17,6 +17,8 @@
 #          verbatim), and no translated string wider than the fixed-width
 #          control it is drawn in, measured with WPF's own text engine. C# is
 #          read with comments blanked, so a call quoted in one is not counted.
+#          Last, how many guides each language has translated and which of them
+#          are stale (their English changed since), as notes.
 # Usage:   .\validate.ps1 [-Root <repo>]
 #          -Root checks a rehearsal copy; its tools\loc\converted-files.txt is
 #          read when it exists, the repo's otherwise.
@@ -373,6 +375,38 @@ foreach ($f in @($refsByFile.Keys | Sort-Object)) {
     $fails.Add(('{0} has {1} {{loc:T}} reference(s) but no converted-files.txt line, so none of it is checked for literals' -f $f, $refsByFile[$f]))
 }
 Write-Host ('Converted XAML files: {0} ({1} scoped), literals left: {2}' -f $convertedList.Count, $scoped, $literals)
+
+# ---- 7. translated guides: coverage and staleness
+# Guides\<tag>\<name>.md is shown in place of Guides\<name>.md when the panel is in
+# <tag>. Guides\<tag>\sources.json records, per guide, the first 16 hex digits of
+# the SHA-256 of the English text it was translated from (UTF-8, BOM dropped, CRLF
+# as LF). A guide whose English has changed since is STALE: it still shows, so this
+# is a note, not a failure, and refreshing stale guides is a release checklist step.
+# Structure (links, panel tokens, code spans, headings, numbered steps) is checked by
+# GuideTranslationTests in the test suite.
+$guideDir = Join-Path $plugin 'Guides'
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$enGuides = @(Get-ChildItem -LiteralPath $guideDir -Filter '*.md' -File | Sort-Object Name)
+$enHash = @{}
+foreach ($g in $enGuides) {
+    $text = [System.IO.File]::ReadAllText($g.FullName, (New-Object System.Text.UTF8Encoding($false))).TrimStart([char]0xFEFF).Replace("`r`n", "`n")
+    $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($text))
+    $enHash[$g.BaseName] = (-join ($bytes | ForEach-Object { $_.ToString('x2') })).Substring(0, 16)
+}
+foreach ($d in @(Get-ChildItem -LiteralPath $guideDir -Directory | Sort-Object Name)) {
+    $src = @{}
+    $srcPath = Join-Path $d.FullName 'sources.json'
+    if (Test-Path -LiteralPath $srcPath) {
+        $j = [System.IO.File]::ReadAllText($srcPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        foreach ($p in $j.PSObject.Properties) { $src[$p.Name] = [string]$p.Value }
+    }
+    $have = @(Get-ChildItem -LiteralPath $d.FullName -Filter '*.md' -File | ForEach-Object { $_.BaseName })
+    $stale = @($have | Where-Object { $enHash.ContainsKey($_) -and $src[$_] -ne $enHash[$_] } | Sort-Object)
+    Write-Host ('Guides {0}: {1} of {2} translated, {3} stale' -f $d.Name, $have.Count, $enGuides.Count, $stale.Count)
+    if ($stale.Count -gt 0) {
+        $notes.Add(('guides {0}: English changed since translation, refresh: {1}' -f $d.Name, ($stale -join ', ')))
+    }
+}
 
 # ---- verdict
 foreach ($n in $notes) { Write-Host ('note: ' + $n) }
