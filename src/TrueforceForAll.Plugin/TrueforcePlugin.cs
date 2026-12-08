@@ -18208,18 +18208,19 @@ namespace TrueforceForAll.Plugin
         private bool LibraryPatternShowing { get; set; }
 
         /// <summary>Direction value for one of the wheel's four built-in sweeps,
-        /// given its 1-based effect number. The effect IS the direction, but the
-        /// two lists are numbered differently, which is why this is written out
-        /// rather than computed: effect 1 is inside-out (direction 1), 2 outside-in
-        /// (2), 3 right-to-left (4), 4 left-to-right (3).</summary>
+        /// given its 1-based effect number. The effect IS the direction and the
+        /// two lists share their numbering: effect 1 is inside-out (direction 1),
+        /// 2 outside-in (2), 3 left to right (3), 4 right to left (4). Effects 2
+        /// and 3 are checked on the rim (3 on 2026-12-08); 1 and 4 follow from
+        /// them. Anything else reads as left to right.</summary>
         internal static byte BuiltinEffectDirectionWire(int effect)
         {
             switch (effect)
             {
                 case 1: return 1;   // Inside out
                 case 2: return 2;   // Outside in
-                case 3: return 4;   // Right to left
-                default: return 3;  // Left to right
+                case 4: return 4;   // Right to left
+                default: return 3;  // Left to right (effect 3)
             }
         }
 

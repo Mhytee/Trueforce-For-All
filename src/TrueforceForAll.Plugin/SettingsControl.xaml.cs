@@ -15040,10 +15040,9 @@ namespace TrueforceForAll.Plugin
         // Labels for effects 1-9 (index = effect number; [0] unused). The
         // wheel stores the patterns; picking one sets the wheel's single
         // selector, exactly like the base's own menu. The 1-4 direction
-        // names are INFERRED from mescon's 9.4.1 direction table
-        // (1=inside-out, 2=outside-in, 3=L->R, 4=R->L); effect 2 =
-        // outside-in is confirmed on hardware and matches that table, the
-        // other three are eyeball-checkable in seconds via the pick preview.
+        // names follow mescon's 9.4.1 direction table (1=inside-out,
+        // 2=outside-in, 3=L->R, 4=R->L). Effects 2 and 3 are confirmed on
+        // hardware (3 on 2026-12-08) and match that table; 1 and 4 follow.
         private static string[] RevLightEffectLabels =>
             new[]{
                 Loc.T("Settings_Unused"),

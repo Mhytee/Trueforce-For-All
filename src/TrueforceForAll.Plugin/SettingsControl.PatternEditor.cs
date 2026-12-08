@@ -626,9 +626,10 @@ namespace TrueforceForAll.Plugin
         /// <summary>The wheel's own four sweeps, in device effect order (1..4).
         /// Shown for context: they are firmware patterns we cannot edit, but a
         /// user picking a pattern is choosing among ALL nine things the wheel can
-        /// show, not just ours.</summary>
+        /// show, not just ours. Same order as the picker's labels and
+        /// TrueforcePlugin.BuiltinEffectDirectionWire.</summary>
         private static string[] WheelBuiltinEffects =>
-            new[]{ Loc.T("PatternEditor_InsideOut"), Loc.T("Settings_RemoteRevOutsideInRadio"), Loc.T("PatternEditor_RightLeft"), Loc.T("Settings_RemoteRevLtrRadio") };
+            new[]{ Loc.T("PatternEditor_InsideOut"), Loc.T("Settings_RemoteRevOutsideInRadio"), Loc.T("Settings_RemoteRevLtrRadio"), Loc.T("PatternEditor_RightLeft") };
 
         /// <summary>Device direction value for built-in sweep <paramref name="index"/>
         /// (0-based, effect index + 1). One definition, in TrueforcePlugin: the
