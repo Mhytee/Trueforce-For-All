@@ -61,6 +61,15 @@ namespace TrueforceForAll.Plugin
              : s.Pattern != null ? "p:" + s.Pattern.Id
              : "e:" + s.Effect;
 
+        /// <summary>The custom slot (0-based) a library pattern lives in on the
+        /// wheel, or -1 when it is not on the wheel and has to be shown through
+        /// the lent slot. Only known once the wheel's own slots have been read
+        /// into the library (<paramref name="importedFromWheel"/>): before that,
+        /// the library's top five are not what the slots hold.</summary>
+        public static int HomeSlot(LightPattern pattern, bool importedFromWheel, int customSlotCount)
+            => pattern != null && importedFromWheel && pattern.OnWheel && pattern.Slot < customSlotCount
+                ? pattern.Slot : -1;
+
         /// <summary>Which of the three states the caller's flags describe.
         ///
         /// Auto wins over a library pattern deliberately: while the car's own

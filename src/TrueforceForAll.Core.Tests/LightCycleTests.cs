@@ -317,5 +317,39 @@ namespace TrueforceForAll.Core.Tests
         {
             Assert.Null(LightCycle.KeyFor(null));
         }
+
+        // ---------------- a pattern's own slot ----------------
+
+        [Fact]
+        public void APatternInASlotIsShownFromThatSlot()
+        {
+            // "why does it write into CUSTOM 5 instead of just switching to the
+            // pattern?" Picking Sunset, marked (CUSTOM 4), wrote its colors into
+            // the lent CUSTOM 5. A pattern with a slot of its own is shown by
+            // switching to that slot.
+            Assert.Equal(3, LightCycle.HomeSlot(Pat("sunset", slot: 3), importedFromWheel: true, Slots));
+            Assert.Equal(4, LightCycle.HomeSlot(Pat("neon", slot: 4), importedFromWheel: true, Slots));
+        }
+
+        [Fact]
+        public void APatternOffTheWheelHasNoSlotOfItsOwn()
+        {
+            Assert.Equal(-1, LightCycle.HomeSlot(Pat("rainbow"), importedFromWheel: true, Slots));
+            Assert.Equal(-1, LightCycle.HomeSlot(null, importedFromWheel: true, Slots));
+        }
+
+        [Fact]
+        public void BeforeTheWheelIsReadInNoPatternClaimsASlot()
+        {
+            // Until the wheel's own slots are in the library, its top five are
+            // not what the slots hold: switching to one would show something else.
+            Assert.Equal(-1, LightCycle.HomeSlot(Pat("sunset", slot: 3), importedFromWheel: false, Slots));
+        }
+
+        [Fact]
+        public void ASlotTheWheelDoesNotHaveIsNoHome()
+        {
+            Assert.Equal(-1, LightCycle.HomeSlot(Pat("odd", slot: Slots), importedFromWheel: true, Slots));
+        }
     }
 }

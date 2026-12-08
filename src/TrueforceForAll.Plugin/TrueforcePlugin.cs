@@ -1644,7 +1644,9 @@ namespace TrueforceForAll.Plugin
             {
                 string msg;
                 // Cycling from the rim is the user choosing, so it sticks.
-                if (!ApplyLightPattern(next.Pattern, out msg, userChose: true))
+                // The pattern in the lent slot's own home comes through here
+                // too, and it is shown by giving the slot back, not rewriting it.
+                if (!ShowLightPattern(next.Pattern, out msg, userChose: true))
                 {
                     SimHub.Logging.Current.Info("[TF4ALL] light cycle failed: " + msg);
                     return false;
@@ -1663,7 +1665,7 @@ namespace TrueforceForAll.Plugin
             _lastCycleKey = LightCycle.KeyFor(next);
             DashReadout("LIGHT PATTERN", next.Label);
             SimHub.Logging.Current.Info($"[TF4ALL] light cycle -> {next.Label}"
-                                      + (next.Pattern != null ? " (in the lent slot)" : ""));
+                                      + (next.Pattern != null && HomeSlotOf(next.Pattern) < 0 ? " (in the lent slot)" : ""));
             return true;
         }
 
@@ -11088,7 +11090,33 @@ namespace TrueforceForAll.Plugin
             bool lightsOnly = MasterMode == TrueforceMasterMode.LightsyncOnly;
 
             var rememberedPattern = GetCarRememberedLightPattern();
-            if (rememberedPattern != null)
+            int rememberedHome = HomeSlotOf(rememberedPattern);
+            if (rememberedPattern != null && rememberedHome >= 0)
+            {
+                // It lives in a slot of its own, so this is a selection, the
+                // same single write as a remembered wheel pattern below and
+                // under the same rule. It used to be written into the lent slot
+                // at every load of the car. A slot we had lent goes back once
+                // the wheel has moved off it (ReleaseBorrowIfWheelMovedAway).
+                _rpmLeds.ApplyRemembered(5 + rememberedHome, ffbQuietProven || lightsOnly);
+                var shown = rememberedPattern;
+                // Saves the library, so off this thread, as the write path was.
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        NoteResidentPatternShown(shown, userChose: false);
+                        // The confirmation sweep the write path gave a remembered
+                        // pattern, under the same rule: never in lights-only, and
+                        // the sweep stands down by itself while a game's force
+                        // is live (when the switch above was only staged).
+                        if (!lightsOnly) PreviewRevLightPattern();
+                    }
+                    catch (Exception ex)
+                    { SimHub.Logging.Current.Warn("[TF4ALL] remembered pattern note failed: " + ex.Message); }
+                });
+            }
+            else if (rememberedPattern != null)
             {
                 var p = rememberedPattern;
                 Task.Run(() =>
@@ -17023,6 +17051,17 @@ namespace TrueforceForAll.Plugin
         /// it changed part-way through, so a quick walk down a list never showed
         /// the thing that had just been picked.</param>
         public void PickRevLightPattern(int effect, bool previewAfter = false)
+            => PickRevLightPatternCore(effect, previewAfter, autoRemember: true);
+
+        /// <summary><see cref="PickRevLightPattern"/>, with the auto-remember
+        /// left to the caller.</summary>
+        /// <param name="effect">The wheel effect, 1 to 9.</param>
+        /// <param name="previewAfter">As for <see cref="PickRevLightPattern"/>.</param>
+        /// <param name="autoRemember">Pin the EFFECT to the active car when the
+        /// user has asked for every pick to be remembered. False when the pick
+        /// is a library pattern shown in its own slot: that one is remembered
+        /// by the pattern, which survives the library being reordered.</param>
+        private void PickRevLightPatternCore(int effect, bool previewAfter, bool autoRemember)
         {
             if (_rpmLeds == null || effect < 1 || effect > 9) return;
             // Reachable from the always-visible rev-light dropdown, which is not the
@@ -17033,7 +17072,7 @@ namespace TrueforceForAll.Plugin
             LibraryPatternShowing = false;
             _autoAppliedColors = false;
             NoteLightSelectionChanged();
-            MaybeAutoRememberForCar(null, effect);
+            if (autoRemember) MaybeAutoRememberForCar(null, effect);
             _rpmLeds.StagePattern(effect);   // arm applies it even if the live write loses
             Task.Run(() =>
             {
@@ -18308,7 +18347,7 @@ namespace TrueforceForAll.Plugin
                 try
                 {
                     string msg;
-                    if (!ApplyLightPattern(p, out msg))
+                    if (!ShowLightPattern(p, out msg))
                         SimHub.Logging.Current.Info("[TF4ALL] sticky pattern not applied: " + msg);
                 }
                 catch { }
@@ -18354,10 +18393,75 @@ namespace TrueforceForAll.Plugin
             return true;
         }
 
+        /// <summary>The custom slot (0-4) a library pattern lives in on the
+        /// wheel, or -1 when it is not on the wheel. Only known once the wheel's
+        /// own slots have been read into the library: before that, the
+        /// library's top five are not what the slots hold.</summary>
+        internal int HomeSlotOf(LightPattern pattern)
+            // No pattern, no library read: reading it builds it, and the car
+            // load asks this for every car, remembered pattern or not.
+            => pattern == null ? -1
+             : LightCycle.HomeSlot(pattern, LightPatterns?.ImportedFromWheel == true,
+                                   WheelLedChannel.CustomSlotCount);
+
+        /// <summary>Put a library pattern on the wheel the cheap way when there
+        /// is one. A pattern that already lives in one of the wheel's slots is
+        /// shown by switching to that slot, as picking the slot itself does: no
+        /// slot write, and any slot we had lent goes back to its owner. Only a
+        /// pattern that is not on the wheel goes into the lent slot
+        /// (<see cref="ApplyLightPattern"/>).
+        ///
+        /// Every path that shows a library pattern by its id comes here: the
+        /// pickers, cycling, and the startup pin. Picking a pattern marked
+        /// "(CUSTOM 4)" used to write it into CUSTOM 5 and switch there, backing
+        /// up CUSTOM 5's own colors on the way (owner, 2026-12-07).</summary>
+        /// <param name="userChose">As for <see cref="ApplyLightPattern"/>.</param>
+        /// <param name="sweep">As for <see cref="ApplyLightPattern"/>.</param>
+        public bool ShowLightPattern(LightPattern pattern, out string message,
+                                     bool userChose = false, bool sweep = true)
+        {
+            int home = HomeSlotOf(pattern);
+            // Off, nothing may reach the wheel by a switch either; the lent-slot
+            // path has always given the answer for that, so it still does.
+            if (home < 0 || _rpmLeds == null || MasterMode == TrueforceMasterMode.Off)
+                return ApplyLightPattern(pattern, out message, userChose, sweep);
+
+            message = null;
+            // Before the switch, as picking a wheel slot does: the lent slot's
+            // owner gets their colors back while the wheel is still on it, so
+            // the switch below is the last thing the strip does.
+            EnsureLedChannelOpen();
+            ReleaseBorrowedSlot();
+            NoteResidentPatternShown(pattern, userChose);
+            PickRevLightPatternCore(5 + home, previewAfter: sweep, autoRemember: false);
+            return true;
+        }
+
+        /// <summary>Bookkeeping for a library pattern shown in its own slot:
+        /// what <see cref="ApplyLightPattern"/> records after a write, minus the
+        /// lent-slot flag, because nothing is in the lent slot.</summary>
+        private void NoteResidentPatternShown(LightPattern pattern, bool userChose)
+        {
+            LightPatterns.CurrentId = pattern.Id;
+            if (userChose)
+            {
+                LightPatterns.StickyId = pattern.Id;
+                MaybeAutoRememberForCar(pattern.Id, 0);
+            }
+            SaveLightPatterns();
+            byte[] rgb = pattern.Rgb();
+            if (rgb != null && rgb.Length >= WheelLedChannel.LedCount * 3)
+                PublishDashLightProfile(rgb, DirectionFromWire(pattern.DirectionWire), pattern.Name);
+            LibraryPatternShowing = false;
+            _autoAppliedColors = false;
+            NoteLightSelectionChanged();
+        }
+
         /// <summary>Write a library pattern into the lent slot and mark it as the
-        /// one showing. The single path everything uses to put one of OUR
-        /// patterns on the wheel, so cycling, clicking and the per-car apply all
-        /// behave identically.</summary>
+        /// one showing. The path that puts one of OUR patterns on the wheel when
+        /// it is not already in a slot of its own; callers showing a pattern by
+        /// its id go through <see cref="ShowLightPattern"/>, which comes here
+        /// only for those.</summary>
         /// <param name="userChose">True when this came from the user picking or
         /// cycling, which makes it their standing choice. False for automatic
         /// applies, which must not redefine what they picked.</param>

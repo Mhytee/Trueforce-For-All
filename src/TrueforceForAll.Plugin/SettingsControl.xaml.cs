@@ -15660,7 +15660,13 @@ namespace TrueforceForAll.Plugin
                 var p = _plugin.LightPatterns?.Patterns?.FirstOrDefault(x => x.Id == patternId);
                 if (p == null) return false;
                 string msg;
-                _plugin.ApplyLightPattern(p, out msg);
+                // A row marked "(CUSTOM N)" switches to that slot; only a
+                // pattern not on the wheel is written into the lent one.
+                // A pick here is the user choosing, as cycling from the rim
+                // is: it is remembered for the car when they asked for every
+                // pick to be, and it is what comes back after a car's own
+                // colors (owner, 2026-12-07; it used to count for neither).
+                _plugin.ShowLightPattern(p, out msg, userChose: true);
                 return true;
             }
             if (tag is int v && v >= 1)
