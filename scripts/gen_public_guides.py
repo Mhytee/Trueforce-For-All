@@ -92,7 +92,7 @@ LANGDIR = os.path.join(ROOT, "src", "TrueforceForAll.Plugin", "Languages")
 # Picker order, each language under its own name.
 LANGUAGES = [("en", "English"), ("de", "Deutsch"), ("es", "Español"),
              ("pt", "Português"), ("ru", "Русский"), ("zh", "中文"),
-             ("ja", "日本語"), ("ko", "한국어"), ("pl", "Polski")]
+             ("ja", "日本語"), ("ko", "한국어"), ("pl", "Polski"), ("tr", "Türkçe")]
 
 # The panel key each title is read from. BuildGuideEntries() in
 # SettingsControl.Guides.cs uses the same keys, so the site and the plugin's
@@ -165,6 +165,11 @@ SITE = {
            "footer": "Powstają z kopii w samym pluginie, więc nigdy nie rozjeżdżają się z tym, co widzisz w aplikacji. Tłumaczenie maszynowe z angielskiego.",
            "untranslated": "Ten poradnik nie jest jeszcze przetłumaczony i jest pokazany po angielsku.",
            "forza_forward": "Przekazywanie telemetrii Forzy do SimHub"},
+    "tr": {"index": "TF4ALL rehberleri", "all": "Tüm rehberler", "download": "İndir",
+           "intro": "Eklentinin panelindeki **?** düğmesiyle açılan rehberlerin aynısı.",
+           "footer": "Bu sayfalar eklentinin içindeki kopyalardan oluşturulur, bu yüzden uygulamada gördüklerinizden hiçbir zaman farklılaşmaz. İngilizceden makine çevirisidir.",
+           "untranslated": "Bu rehber henüz çevrilmediği için İngilizce gösteriliyor.",
+           "forza_forward": "Forza telemetrisini SimHub'a iletme"},
 }
 
 

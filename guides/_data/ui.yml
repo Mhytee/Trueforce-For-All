@@ -64,3 +64,10 @@ pl:
   all: "Wszystkie poradniki"
   download: "Pobierz"
   footer: "Powstają z kopii w samym pluginie, więc nigdy nie rozjeżdżają się z tym, co widzisz w aplikacji. Tłumaczenie maszynowe z angielskiego."
+tr:
+  search: "Rehberlerde ara"
+  none: "Hiçbir rehberde “{0}” geçmiyor."
+  language: "Dil"
+  all: "Tüm rehberler"
+  download: "İndir"
+  footer: "Bu sayfalar eklentinin içindeki kopyalardan oluşturulur, bu yüzden uygulamada gördüklerinizden hiçbir zaman farklılaşmaz. İngilizceden makine çevirisidir."
