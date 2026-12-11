@@ -702,6 +702,8 @@ The wire protocol and init sequence are derived from the
   titles and mapped which ones have a true Trueforce off switch (so the
   plugin can take over cleanly) versus which only expose an intensity
   slider, which populated the "Games with native Trueforce" table above.
+- **K. Cihan Sipahi** ([@bcrtvkcs][bcrtvkcs]): contributed the Turkish
+  translation.
 
 Logitech, Trueforce, LIGHTSYNC, G PRO, RS50, and G923 are trademarks of Logitech.
 This project is not affiliated with, endorsed by, or sponsored by Logitech. It is
@@ -723,3 +725,4 @@ me, and uses or redistributes no Logitech source, firmware or assets.
 [patreon]: https://www.patreon.com/Mhytee
 [armando]: https://www.youtube.com/watch?v=p5P_Ww14CNg
 [revasio]: https://www.tiktok.com/@revasio/video/7641185174306180384
+[bcrtvkcs]: https://github.com/bcrtvkcs
