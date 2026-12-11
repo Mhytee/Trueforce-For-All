@@ -315,7 +315,7 @@ namespace TrueforceForAll.Plugin
                     group = e.Group;
                     _listPanel.Children.Add(new TextBlock
                     {
-                        Text = (group ?? "").ToUpperInvariant(),
+                        Text = Loc.Upper(group),
                         Foreground = MutedFg,
                         FontSize = 10,
                         FontWeight = FontWeights.SemiBold,

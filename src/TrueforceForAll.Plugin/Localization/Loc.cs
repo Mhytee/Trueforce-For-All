@@ -54,5 +54,14 @@ namespace TrueforceForAll.Plugin.Localization
             var store = Instance;
             return store == null ? key : store.N(key, n, args);
         }
+
+        /// <summary>Text in capitals for display, by the active language's own
+        /// rules (LocCasing): Turkish needs its dotted capital, which the
+        /// invariant rules do not give. Not for keys, ids or file names.</summary>
+        public static string Upper(string text)
+        {
+            var store = Instance;
+            return LocCasing.Upper(text, store == null ? null : store.ActiveTag);
+        }
     }
 }

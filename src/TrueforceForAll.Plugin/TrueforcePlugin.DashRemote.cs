@@ -1231,9 +1231,12 @@ namespace TrueforceForAll.Plugin
         private void DashReadout(string label, string value)
         {
             _dashReadoutAtTick = Environment.TickCount;
+            // The halves go to the wheel's screen, which draws ASCII only: a
+            // language's own capital outside ASCII would be a blank there, so
+            // they keep the invariant rules. The joined line is the dash's.
             _dashReadoutLabel = (label ?? "").ToUpperInvariant();
             _dashReadoutValue = (value ?? "").ToUpperInvariant();
-            _dashReadout = (label + "   " + value).ToUpperInvariant();
+            _dashReadout = Loc.Upper(label + "   " + value);
         }
 
         // The same readout, kept unjoined for surfaces that lay the label and
@@ -2812,7 +2815,7 @@ namespace TrueforceForAll.Plugin
                     PersistSettings();
                     RefreshDashTabSlots();
                     _dashOverlay = "";
-                    DashToast(Loc.F("DashRemote_BOXSET_Fmt", DashDriveContentLabels[idx].ToUpperInvariant()));
+                    DashToast(Loc.F("DashRemote_BOXSET_Fmt", Loc.Upper(DashDriveContentLabels[idx])));
                     RaiseDashRemoteChanged();
                 });
             }
@@ -3516,7 +3519,7 @@ namespace TrueforceForAll.Plugin
                     }
                     DashClearDirty();
                     _dashSnapValid = false;
-                    DashToast(Loc.F("DashRemote_SAVEDASNEWCAR_Fmt", name.ToUpperInvariant()));
+                    DashToast(Loc.F("DashRemote_SAVEDASNEWCAR_Fmt", Loc.Upper(name)));
                     RaiseDashRemoteChanged();
                     return;
                 }
@@ -3608,8 +3611,8 @@ namespace TrueforceForAll.Plugin
                     DashClearDirty();
                     _dashSnapValid = false;
                     DashToast(reused
-                        ? Loc.F("DashRemote_SameAsExistingPreset_Fmt", newName.ToUpperInvariant())
-                        : Loc.F("DashRemote_SavedAsNewPreset_Fmt", newName.ToUpperInvariant()));
+                        ? Loc.F("DashRemote_SameAsExistingPreset_Fmt", Loc.Upper(newName))
+                        : Loc.F("DashRemote_SavedAsNewPreset_Fmt", Loc.Upper(newName)));
                     RaiseDashRemoteChanged();
                     return;
                 }
@@ -3628,7 +3631,7 @@ namespace TrueforceForAll.Plugin
                 DashClearDirty();
                 _dashSnapValid = false;
                 DashToast(allSectionsOk
-                    ? Loc.F("DashRemote_SAVEDPRESET_Fmt", preset.ToUpperInvariant())
+                    ? Loc.F("DashRemote_SAVEDPRESET_Fmt", Loc.Upper(preset))
                     : Loc.T("DashRemote_PARTLYSAVEDPRESETSee"));
                 RaiseDashRemoteChanged();
             }
@@ -3768,11 +3771,11 @@ namespace TrueforceForAll.Plugin
                 DashClearDirty();
                 _dashSnapValid = false;
                 string presetPart = forkName != null
-                    ? (reusedPreset ? "SAME AS EXISTING PRESET: " : "SAVED AS NEW PRESET: ") + forkName.ToUpperInvariant()
+                    ? (reusedPreset ? "SAME AS EXISTING PRESET: " : "SAVED AS NEW PRESET: ") + Loc.Upper(forkName)
                     : (presetOk ? "SAVED TO PRESET" : "PARTLY SAVED TO PRESET (see log)");
                 string carPart = carScoped.Count == 0
                     ? ""
-                    : carForked ? " + NEW CAR PRESET: " + carForkName.ToUpperInvariant()
+                    : carForked ? " + NEW CAR PRESET: " + Loc.Upper(carForkName)
                     : carHalfOk ? " + THIS CAR"
                     : "; CAR COPY FAILED (see log)";
                 DashToast(presetPart + carPart);
