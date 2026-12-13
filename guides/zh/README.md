@@ -46,3 +46,5 @@ lang: zh
 - [SimHub 需要付费吗？](simhub-license.md)
 - [为什么它需要 USBPcap，那安全吗？](usbpcap.md)
 - [这对反作弊安全吗？](anti-cheat.md)
+- [关于](about.md)
+- [贡献者](credits.md)

@@ -665,35 +665,13 @@ The wire protocol and init sequence are derived from the
 
 ## Acknowledgments
 
-- **[mescon/logitech-trueforce-linux-driver][mescon]**: reverse-engineered
-  the wheel's driver and wire protocol, and later the light-slot protocol
-  (the staging and commit sequence behind the LIGHTSYNC tab). This project
-  would not exist without their work.
-- **[PeposCJ/LogiDynamicDash][logidynamicdash]**: worked out how the wheel
-  base's OLED screen is driven and documented it publicly. The wheel screen
-  support here is built on that work, and PeposCJ's captures settled when
-  the wheel's own pattern selection has to be left alone.
-- **[Lovely Sim Racing's car data][lovely]**: the per-car light patterns,
-  per-gear redlines and blink rates behind "Match my wheel to the car",
-  shared under CC BY-NC-SA 4.0.
-- **Andrew Boersma**: built the telemetry-based force feedback engine
-  and the axle slip, curb thump, and lockup judder effects. The headline
-  features of the 0.2.0 release are his work.
-- **[USBPcap][usbpcap]** by Tomasz Mon: the kernel-mode USB filter that
-  lets us tap the wheel's bus traffic for FFB pass-through.
-- **[mdjarv/assettocorsasharedmemory][acshmem]**: community reference
-  for AC's shared-memory layout, used to validate our SPageFilePhysics
-  field offsets.
-- **[HidSharp][hidsharp]**: cross-platform HID library used for the
-  control-side of wheel communication.
-- **[NAudio][naudio]**: audio I/O library used for the per-process
-  loopback capture pipeline.
-- **[ManteoMax's Forza Horizon 5 spreadsheet][manteomax]**: the
-  canonical community catalog mapping Forza CarOrdinal to year/make/model
-  and engine specs. Our FH5 lookup (engine cylinder / layout / electric
-  detection plus auto-named per-car presets) is built from this data.
-- **[SimHub][simhub]**: the host application. This plugin is unofficial
-  and not affiliated with the SimHub project.
+Trueforce For All is made by [Mhytee](https://github.com/Mhytee). The people
+and projects it builds on are in [Credits](guides/credits.md), and the
+third-party software it uses is in [About](guides/about.md). The plugin shows
+both: Credits on the **Support us** tab, About on the **Settings** tab.
+
+The community has helped in other ways too:
+
 - **Armando Ramirez**: produced a [video walkthrough][armando] of the
   plugin in Forza Horizon 6 and tuned his own presets for it.
 - **Revasio**: produced a [French-language installation tutorial][revasio]
@@ -702,8 +680,6 @@ The wire protocol and init sequence are derived from the
   titles and mapped which ones have a true Trueforce off switch (so the
   plugin can take over cleanly) versus which only expose an intensity
   slider, which populated the "Games with native Trueforce" table above.
-- **K. Cihan Sipahi** ([@bcrtvkcs][bcrtvkcs]): contributed the Turkish
-  translation.
 
 Logitech, Trueforce, LIGHTSYNC, G PRO, RS50, and G923 are trademarks of Logitech.
 This project is not affiliated with, endorsed by, or sponsored by Logitech. It is
@@ -712,17 +688,9 @@ me, and uses or redistributes no Logitech source, firmware or assets.
 
 [mescon]: https://github.com/mescon/logitech-trueforce-linux-driver
 [lovely]: https://github.com/Lovely-Sim-Racing/lovely-car-data
-[logidynamicdash]: https://github.com/PeposCJ/LogiDynamicDash
-[usbpcap]: https://github.com/desowin/usbpcap
-[acshmem]: https://github.com/mdjarv/assettocorsasharedmemory
-[hidsharp]: https://github.com/treehopper-electronics/HIDSharp
-[naudio]: https://github.com/naudio/NAudio
-[manteomax]: https://www.manteomax.com/
-[simhub]: https://www.simhubdash.com/
 [releases]: https://github.com/Mhytee/Trueforce-For-All/releases
 [issues]: https://github.com/Mhytee/Trueforce-For-All/issues
 [discord]: https://discord.gg/sfwsDqTsdn
 [patreon]: https://www.patreon.com/Mhytee
 [armando]: https://www.youtube.com/watch?v=p5P_Ww14CNg
 [revasio]: https://www.tiktok.com/@revasio/video/7641185174306180384
-[bcrtvkcs]: https://github.com/bcrtvkcs

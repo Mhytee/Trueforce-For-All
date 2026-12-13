@@ -70,6 +70,8 @@ namespace TrueforceForAll.Plugin
                 case "lightsync": SelectTab(LightsyncTab); break;
                 case "settings":  SelectTab(SettingsTab); break;
                 case "ffb":       SelectTab(TelemetryFfbTab); break;
+                case "credits":   JumpToCredits(); break;
+                case "about":     JumpToAbout(); break;
                 case "color-trim":
                     // A section rather than a tab: LIGHTSYNC forward, the Color
                     // Trim expander open, and the scroll deferred until the tab

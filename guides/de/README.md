@@ -46,3 +46,5 @@ Diese Seiten entstehen aus den Kopien im Plugin selbst und weichen daher nie von
 - [Muss ich für SimHub bezahlen?](simhub-license.md)
 - [Warum braucht es USBPcap, und ist das sicher?](usbpcap.md)
 - [Ist das mit Anti-Cheat sicher?](anti-cheat.md)
+- [Über](about.md)
+- [Mitwirkende](credits.md)

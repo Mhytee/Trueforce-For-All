@@ -64,3 +64,7 @@
         title: "なぜUSBPcapが必要で、それは安全ですか？"
       - key: "anti-cheat"
         title: "アンチチートに対して安全ですか？"
+      - key: "about"
+        title: "このプラグインについて"
+      - key: "credits"
+        title: "クレジット"

@@ -64,3 +64,7 @@
         title: "为什么它需要 USBPcap，那安全吗？"
       - key: "anti-cheat"
         title: "这对反作弊安全吗？"
+      - key: "about"
+        title: "关于"
+      - key: "credits"
+        title: "贡献者"

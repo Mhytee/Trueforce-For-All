@@ -64,3 +64,7 @@
         title: "¿Por qué necesita USBPcap y eso es seguro?"
       - key: "anti-cheat"
         title: "¿Es seguro con los anti-cheat?"
+      - key: "about"
+        title: "Acerca de"
+      - key: "credits"
+        title: "Créditos"

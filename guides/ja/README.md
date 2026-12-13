@@ -46,3 +46,5 @@ lang: ja
 - [SimHubにお金を払う必要がありますか？](simhub-license.md)
 - [なぜUSBPcapが必要で、それは安全ですか？](usbpcap.md)
 - [アンチチートに対して安全ですか？](anti-cheat.md)
+- [このプラグインについて](about.md)
+- [クレジット](credits.md)

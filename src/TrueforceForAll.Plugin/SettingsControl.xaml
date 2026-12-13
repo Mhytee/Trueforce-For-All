@@ -6343,6 +6343,21 @@
                 </StackPanel>
             </Expander> <!-- /RpmLedSection (iRacing) -->
 
+            <!-- About: the version, the license, third-party software and the
+                 trademark notice. The text is Guides\about.md
+                 (SettingsControl.About.cs), drawn on first open; its Credits
+                 link opens the Support us tab. -->
+            <Expander x:Name="AboutExpander" IsExpanded="False" Margin="0,0,0,8"
+                      Expanded="AboutExpander_Expanded">
+                <Expander.Header>
+                    <TextBlock Text="{loc:T Settings_About}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </Expander.Header>
+                <StackPanel Margin="0,10,0,0">
+                    <TextBlock x:Name="AboutVersionText" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <StackPanel x:Name="AboutHost"/>
+                </StackPanel>
+            </Expander>
+
             <!-- Author identity moved into the Account expander above. The
                  hidden TextBox keeps the existing AuthorNameBox bindings
                  working for parts of the code that read/write the text;
@@ -6612,6 +6627,18 @@
                         <TextBlock x:Name="SupportersWallStatus" FontSize="12" Opacity="0.7"
                                    Text="{loc:T Support_SupportersWall}"/>
                         <StackPanel x:Name="SupportersWallPanel" Margin="0,6,0,0"/>
+
+                        <!-- Credits: the people and projects the plugin is built on.
+                             The text is Guides\credits.md (SettingsControl.About.cs),
+                             drawn on first open; the guides site and the README
+                             carry the same file. -->
+                        <Expander x:Name="CreditsExpander" IsExpanded="False" Margin="0,18,0,0"
+                                  Expanded="CreditsExpander_Expanded">
+                            <Expander.Header>
+                                <TextBlock Text="{loc:T Support_Credits}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </Expander.Header>
+                            <StackPanel x:Name="CreditsHost" Margin="0,10,0,0"/>
+                        </Expander>
 
                     </StackPanel>
                 </ScrollViewer>

@@ -46,3 +46,5 @@ Bu sayfalar eklentinin içindeki kopyalardan oluşturulur, bu yüzden uygulamada
 - [SimHub için ödeme yapmam gerekir mi?](simhub-license.md)
 - [Neden USBPcap gerekiyor ve bu güvenli mi?](usbpcap.md)
 - [Hile korumaları açısından güvenli mi?](anti-cheat.md)
+- [Hakkında](about.md)
+- [Emeği Geçenler](credits.md)

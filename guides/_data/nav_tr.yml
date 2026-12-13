@@ -64,3 +64,7 @@
         title: "Neden USBPcap gerekiyor ve bu güvenli mi?"
       - key: "anti-cheat"
         title: "Hile korumaları açısından güvenli mi?"
+      - key: "about"
+        title: "Hakkında"
+      - key: "credits"
+        title: "Emeği Geçenler"

@@ -73,6 +73,10 @@ TITLES = [
         ("simhub-license", "Do I need to pay for SimHub?"),
         ("usbpcap", "Why does it need USBPcap, and is that safe?"),
         ("anti-cheat", "Is this anti-cheat safe?"),
+        # Not in the in-app browser: the panel shows these two on the
+        # Settings and Support us tabs. Listed so the site files them here.
+        ("about", "About"),
+        ("credits", "Credits"),
     ]),
 ]
 
@@ -112,6 +116,7 @@ TITLE_KEYS = {
     "bindings": "Guides_Bindings", "languages": "Guides_Languages",
     "normal-ffb": "Guides_WillChangeReplaceMy", "simhub-license": "Guides_DoINeedPay",
     "usbpcap": "Guides_WhyDoesNeedUSBPcap", "anti-cheat": "Guides_AntiCheatSafe",
+    "about": "Settings_About", "credits": "Support_Credits",
 }
 GROUP_KEYS = {"Game setup": "Guides_GroupGameSetup",
               "When something is wrong": "Guides_GroupSomethingWrong",

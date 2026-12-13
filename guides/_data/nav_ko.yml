@@ -64,3 +64,7 @@
         title: "왜 USBPcap이 필요하며, 안전한가요?"
       - key: "anti-cheat"
         title: "안티치트에 안전한가요?"
+      - key: "about"
+        title: "정보"
+      - key: "credits"
+        title: "크레디트"

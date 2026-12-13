@@ -46,3 +46,5 @@ Se generan a partir de las copias del propio plugin, así que nunca se apartan d
 - [¿Hay que pagar por SimHub?](simhub-license.md)
 - [¿Por qué necesita USBPcap y eso es seguro?](usbpcap.md)
 - [¿Es seguro con los anti-cheat?](anti-cheat.md)
+- [Acerca de](about.md)
+- [Créditos](credits.md)

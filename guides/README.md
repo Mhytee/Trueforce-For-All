@@ -43,3 +43,5 @@ drift from what you see in the app.
 - [Do I need to pay for SimHub?](simhub-license.md)
 - [Why does it need USBPcap, and is that safe?](usbpcap.md)
 - [Is this anti-cheat safe?](anti-cheat.md)
+- [About](about.md)
+- [Credits](credits.md)

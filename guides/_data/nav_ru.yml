@@ -64,3 +64,7 @@
         title: "Зачем нужен USBPcap и безопасно ли это?"
       - key: "anti-cheat"
         title: "Это безопасно для анти-читов?"
+      - key: "about"
+        title: "О плагине"
+      - key: "credits"
+        title: "Участники"

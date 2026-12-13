@@ -46,3 +46,5 @@ lang: ru
 - [Нужно ли платить за SimHub?](simhub-license.md)
 - [Зачем нужен USBPcap и безопасно ли это?](usbpcap.md)
 - [Это безопасно для анти-читов?](anti-cheat.md)
+- [О плагине](about.md)
+- [Участники](credits.md)

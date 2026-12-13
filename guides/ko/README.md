@@ -46,3 +46,5 @@ lang: ko
 - [SimHub 비용을 내야 하나요?](simhub-license.md)
 - [왜 USBPcap이 필요하며, 안전한가요?](usbpcap.md)
 - [안티치트에 안전한가요?](anti-cheat.md)
+- [정보](about.md)
+- [크레디트](credits.md)
