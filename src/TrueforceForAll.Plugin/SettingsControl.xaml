@@ -4090,6 +4090,31 @@
             <Border Style="{StaticResource SectionHeaderBorder}" Margin="0,24,0,12">
                 <TextBlock x:Name="WheelLightsHeaderText" Text="{loc:T TelemetryFfb_WheelLightsHeader}" Style="{StaticResource SectionHeaderText}"/>
             </Border>
+            <!-- Assetto Corsa without the TF4ALL CSP Bridge. There the bridge
+                 is the only thing that frees the wheel for the screen and our
+                 rev lights, and without it both stand down with nothing to say
+                 so (RS50 tester, 2026-12-09). Shown only in AC, and only while
+                 the bridge is missing, not selected in CSP, or selected but not
+                 running. The button runs the ordinary install, which also
+                 reselects a dropped script and asks for Content Manager to be
+                 closed first; it is hidden for the restart case. Text and
+                 label come from RefreshAcBridgeNotice. Here, at the top of the
+                 lights block, because the screen block always follows it, on
+                 the FFB tab and on LIGHTSYNC alike. -->
+            <Border x:Name="AcBridgeNotice" Visibility="Collapsed"
+                    Background="#1FFFFFFF" CornerRadius="4" Padding="10,8,10,8" Margin="0,0,0,16">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="AcBridgeNoticeText" Grid.Column="0" FontSize="12"
+                               TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <Button x:Name="AcBridgeNoticeButton" Grid.Column="1" Padding="12,3"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="AcBridgeNoticeButton_Click"/>
+                </Grid>
+            </Border>
             <!-- Wheel-wide brightness leads the page: it is the user's own
                  setting that lives on the wheel, applies to every pattern, and
                  is only written when they move it (never on load or shutdown).

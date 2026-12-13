@@ -2364,6 +2364,7 @@ namespace TrueforceForAll.Plugin
             RefreshIRacingAutoReadiness();
             RefreshR3EAutoReadiness();
             RefreshModeBAutoStrengthReadiness();
+            RefreshAcBridgeNotice();
 
             if (_plugin?.AudioCapture != null)
                 CaptureStatusText.Text = _plugin.CaptureStatus;
@@ -15299,6 +15300,70 @@ namespace TrueforceForAll.Plugin
                 return m?.Triggers != null && m.Triggers.Count > 0;
             }
             catch { return false; }
+        }
+
+        // What the bridge notice last showed, in which language and for which
+        // kind of wheel, so the status tick only touches the tree on a change.
+        private TrueforcePlugin.AcBridgeNoticeKind _acBridgeNoticeShown = TrueforcePlugin.AcBridgeNoticeKind.None;
+        private string _acBridgeNoticeLang;
+        private bool _acBridgeNoticeScreen;
+
+        /// <summary>The Assetto Corsa bridge notice at the top of the lights
+        /// section: shown while the plugin says the bridge is missing, not
+        /// selected in CSP, or selected but not running. From the status tick;
+        /// the plugin caches its disk reads, so this is a field read.</summary>
+        private void RefreshAcBridgeNotice()
+        {
+            if (AcBridgeNotice == null) return;
+            var kind = _plugin?.AcBridgeNotice ?? TrueforcePlugin.AcBridgeNoticeKind.None;
+            string lang = Loc.Instance?.ActiveTag;
+            // A G923 has no screen, so its copy talks about the lights alone.
+            bool screen = _plugin?.WheelHasOledScreen == true;
+            // The ACBRIDGE dev code stands in for the live state.
+            if (AcBridgePreview(out var previewKind, out var previewScreen))
+            {
+                kind = previewKind;
+                screen = previewScreen;
+            }
+            if (kind == _acBridgeNoticeShown && screen == _acBridgeNoticeScreen
+                && string.Equals(lang, _acBridgeNoticeLang, StringComparison.Ordinal))
+                return;
+            _acBridgeNoticeShown = kind;
+            _acBridgeNoticeLang = lang;
+            _acBridgeNoticeScreen = screen;
+
+            if (kind == TrueforcePlugin.AcBridgeNoticeKind.None)
+            {
+                AcBridgeNotice.Visibility = Visibility.Collapsed;
+                return;
+            }
+            AcBridgeNoticeText.Text =
+                kind == TrueforcePlugin.AcBridgeNoticeKind.Install
+                    ? (screen ? Loc.T("TelemetryFfb_AcBridgeNoticeInstall")
+                              : Loc.T("TelemetryFfb_AcBridgeNoticeInstallLightsOnly"))
+              : kind == TrueforcePlugin.AcBridgeNoticeKind.Enable
+                    ? (screen ? Loc.T("TelemetryFfb_AcBridgeNoticeEnable")
+                              : Loc.T("TelemetryFfb_AcBridgeNoticeEnableLightsOnly"))
+              : Loc.T("TelemetryFfb_AcBridgeNoticeRestart");
+            bool button = kind != TrueforcePlugin.AcBridgeNoticeKind.Restart;
+            AcBridgeNoticeButton.Visibility = button ? Visibility.Visible : Visibility.Collapsed;
+            if (button)
+                AcBridgeNoticeButton.Content = kind == TrueforcePlugin.AcBridgeNoticeKind.Install
+                    ? Loc.T("TelemetryFfb_FsModInstall")
+                    : Loc.T("TelemetryFfb_AcBridgeEnable");
+            AcBridgeNotice.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>Install or Enable: the same install the Game mods list
+        /// runs. It writes the script, selects it in CSP's FFB Tweaks, refuses
+        /// while Content Manager is open (with Retry), never replaces another
+        /// script the player selected (and names it), and ends by asking for
+        /// an Assetto Corsa restart.</summary>
+        private void AcBridgeNoticeButton_Click(object sender, RoutedEventArgs e)
+        {
+            // An ACBRIDGE preview explains the button instead of installing.
+            if (AcBridgePreviewClick()) return;
+            _plugin?.InstallAcCspBridgeInteractive();
         }
 
         /// <summary>Show the inline cycle-binding hint, or hide it for good. It is

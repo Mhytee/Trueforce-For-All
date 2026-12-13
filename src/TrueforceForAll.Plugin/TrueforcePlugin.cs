@@ -9623,6 +9623,7 @@ namespace TrueforceForAll.Plugin
                 NoteAcLedOwnershipChanges();
                 NoteAcCarShiftLights();
                 MaintainAcRevLightModule();
+                NoteAcBridgeAbsence(cspSupplying, sessionActive);
                 MaybeLogRevLightContention(modeBLeds, modeBOled);
 
                 double pct     = frame.RpmPercent;
@@ -40008,6 +40009,7 @@ namespace TrueforceForAll.Plugin
             try { how = RestoreAcPostProcessScript(); }
             catch (Exception ex) { how = "could not edit FFB Tweaks: " + ex.Message; }
             SimHub.Logging.Current.Info("[TF4ALL] Assetto Corsa CSP bridge script removed; " + how + ".");
+            InvalidateAcBridgeFiles();
             return null;
         }
 
@@ -40226,6 +40228,7 @@ namespace TrueforceForAll.Plugin
             }
 
             SimHub.Logging.Current.Info("[TF4ALL] Assetto Corsa CSP bridge script installed and selected.");
+            InvalidateAcBridgeFiles();
             return null;
         }
 
@@ -40267,11 +40270,22 @@ namespace TrueforceForAll.Plugin
         // (2026-08-30): it is not in use, so the install may take the slot.
         private static string ReadActiveAcPostProcessScript()
         {
+            string ac = null;
+            try { ac = FindAcInstallDir(); } catch { }
+            return ReadActiveAcPostProcessScript(ac);
+        }
+
+        /// <summary><see cref="ReadActiveAcPostProcessScript()"/> against an
+        /// Assetto Corsa folder the caller already found, for a caller that
+        /// asks repeatedly: finding it while AC runs costs a first-chance
+        /// exception (a 32-bit SimHub cannot read a 64-bit acs.exe's path),
+        /// and SimHub logs every one of those as an ERROR.</summary>
+        private static string ReadActiveAcPostProcessScript(string ac)
+        {
             bool? enabled = null;
             string impl = null;
             try
             {
-                string ac = FindAcInstallDir();
                 if (ac != null)
                     ParsePostProcessSection(
                         Path.Combine(ac, "extension", "config", "ffb_tweaks.ini"),
@@ -42984,6 +42998,182 @@ namespace TrueforceForAll.Plugin
             return (CspFieldIsFinalFf ? src.TryGetFreshFfbTarget(1000)
                                       : src.TryGetFreshCspFfbTarget(1000)).HasValue;
         }
+
+        // ---------- Assetto Corsa without the CSP bridge ----------
+        //
+        // In Assetto Corsa the bridge is the only thing that frees the wheel's
+        // HID++ pipe for the screen and our rev lights (cspPipeFree in the
+        // frame path). Without it AC's force rides that pipe and both stand
+        // down by design, with nothing on screen or in the log to say so. An
+        // RS50 tester lost the bridge's selection in CSP between two sessions
+        // (most likely Content Manager rewriting ffb_tweaks.ini), got a dark
+        // screen and AC's own bar, and had no way to tell why (2026-12-09
+        // logs). So: one log line per stretch of driving without it, and a
+        // notice in the lights section whose button runs the ordinary install,
+        // which also reselects a dropped script. Owner decision (2026-12-11):
+        // a button the user presses, never an automatic edit of CSP's files.
+
+        /// <summary>Driving time with nothing from the bridge before its
+        /// absence counts. A working bridge delivers on every physics step
+        /// while the car is on track; this leaves room for a slow first sample
+        /// after a load.</summary>
+        private const int AcNoBridgeAfterMs = 15000;
+
+        private int _acNoBridgeLastTick;    // frame thread only
+        private int _acNoBridgeDrivingMs;   // frame thread only
+        // For the panel, which reads it on another thread: this stretch of
+        // driving in AC has gone AcNoBridgeAfterMs with nothing from the bridge.
+        private volatile bool _acBridgeQuiet;
+
+        /// <summary>From the frame path, beside the CSP gates. Counts driving
+        /// time in Assetto Corsa with nothing from the bridge and logs once
+        /// when it reaches <see cref="AcNoBridgeAfterMs"/>. Menus and pause
+        /// neither count nor clear, because the bridge is silent there by
+        /// nature. Any sample clears it, so a bridge that comes back and then
+        /// goes again is logged again.</summary>
+        private void NoteAcBridgeAbsence(bool cspSupplying, bool sessionActive)
+        {
+            int now = Environment.TickCount;
+            int dt = _acNoBridgeLastTick == 0 ? 0 : unchecked(now - _acNoBridgeLastTick);
+            _acNoBridgeLastTick = now == 0 ? 1 : now;
+
+            bool watching = string.Equals(_activeGame, "AssettoCorsa", StringComparison.OrdinalIgnoreCase)
+                         && _telemetrySource is AcSharedMemoryTelemetrySource
+                         // Forced off with CSPFFB is a choice, not a fault.
+                         && (Settings?.CspBridgeFfbEnabled ?? true);
+            if (!watching || cspSupplying)
+            {
+                _acNoBridgeDrivingMs = 0;
+                _acBridgeQuiet = false;
+                return;
+            }
+            if (!sessionActive) return;
+            // A stalled frame thread is not seconds of driving.
+            if (dt < 0 || dt > 250) dt = 250;
+            if (_acNoBridgeDrivingMs < AcNoBridgeAfterMs) _acNoBridgeDrivingMs += dt;
+            if (_acNoBridgeDrivingMs < AcNoBridgeAfterMs || _acBridgeQuiet) return;
+            _acBridgeQuiet = true;
+
+            string status = (_telemetrySource as AcSharedMemoryTelemetrySource)?.CspBridgeStatus;
+            // The file check reads Assetto Corsa's folder and two ini layers:
+            // cheap, but not frame-thread work.
+            Task.Run(() =>
+            {
+                string files;
+                try
+                {
+                    string other;
+                    var state = ReadAcBridgeFiles(out other);
+                    files = state == AcBridgeFiles.NoAc        ? "Assetto Corsa's folder not found"
+                          : state == AcBridgeFiles.Missing     ? "the bridge script is not installed"
+                          : state == AcBridgeFiles.Unselected  ? "the script is installed but not selected in CSP's FFB Tweaks"
+                          : state == AcBridgeFiles.OtherScript ? "another FFB script is selected in CSP's FFB Tweaks: " + other
+                          : "the script is installed and selected, but CSP has not loaded it "
+                            + "(AC not restarted since, or FFB Tweaks off)";
+                }
+                catch (Exception ex) { files = "file check failed: " + ex.Message; }
+                SimHub.Logging.Current.Info(
+                    "[TF4ALL] Assetto Corsa: nothing from the TF4ALL CSP Bridge in "
+                    + (AcNoBridgeAfterMs / 1000) + " s of driving ("
+                    + (string.IsNullOrEmpty(status) ? "" : status.TrimEnd('.', ' ') + "; ") + files + "). "
+                    + "AC's force reaches the wheel over USB, so the plugin leaves "
+                    + (WheelHasOledScreen ? "the wheel's screen and its own rev lights" : "its own rev lights")
+                    + " to AC.");
+            });
+        }
+
+        internal enum AcBridgeFiles { NoAc, Missing, Unselected, OtherScript, Selected }
+
+        // Assetto Corsa's folder, found once: finding it while AC runs costs a
+        // first-chance exception, which SimHub logs as an ERROR, and the panel
+        // asks every few seconds. A miss is retried a minute later.
+        private string _acDirForBridge;
+        private int _acDirForBridgeMissAt;
+        private bool _acDirForBridgeMissed;
+
+        /// <summary>Where the bridge stands on disk: the script in Assetto
+        /// Corsa's folder, and CSP's selection of it.</summary>
+        private AcBridgeFiles ReadAcBridgeFiles(out string otherScript)
+        {
+            otherScript = null;
+            string ac = _acDirForBridge;
+            if (ac == null)
+            {
+                int now = Environment.TickCount;
+                if (_acDirForBridgeMissed && unchecked(now - _acDirForBridgeMissAt) < 60000)
+                    return AcBridgeFiles.NoAc;
+                ac = FindAcInstallDir();
+                if (ac == null) { _acDirForBridgeMissed = true; _acDirForBridgeMissAt = now; return AcBridgeFiles.NoAc; }
+                _acDirForBridge = ac;
+            }
+            if (!File.Exists(Path.Combine(ac, "extension", "lua", "ffb-postprocess", AcCspScriptName, "ffb.lua")))
+                return AcBridgeFiles.Missing;
+            string active = ReadActiveAcPostProcessScript(ac);
+            if (string.Equals(active, AcCspScriptName, StringComparison.OrdinalIgnoreCase))
+                return AcBridgeFiles.Selected;
+            if (active != null) { otherScript = active; return AcBridgeFiles.OtherScript; }
+            return AcBridgeFiles.Unselected;
+        }
+
+        /// <summary>What the lights section says about the bridge.</summary>
+        public enum AcBridgeNoticeKind { None, Install, Enable, Restart }
+
+        // The panel asks four times a second. The disk is read at most every
+        // few seconds, off the UI thread, and only while the notice could show.
+        private const int AcBridgeFilesRecheckMs = 5000;
+        private volatile int _acBridgeFiles = -1;   // an AcBridgeFiles, or -1 before the first read
+        private int _acBridgeFilesAt;
+        private volatile bool _acBridgeFilesRead;
+        private int _acBridgeFilesReading;          // 0/1, single flight
+
+        /// <summary>What the lights section should say about the bridge.
+        /// Nothing outside Assetto Corsa, outside full mode, with the bridge
+        /// forced off, with neither the rev lights nor the screen switched on,
+        /// or with no wheel. Otherwise the files decide: not installed, or
+        /// installed and not selected (another script selected included, which
+        /// the install then names). With both in place, a stretch of driving
+        /// with nothing from the bridge asks for an AC restart.</summary>
+        public AcBridgeNoticeKind AcBridgeNotice
+        {
+            get
+            {
+                var s = Settings;
+                if (s == null || MasterMode != TrueforceMasterMode.Normal || !WheelDetected
+                    || !s.CspBridgeFfbEnabled
+                    || !(s.ModeBRevLightsEnabled || s.ModeBOledEnabled)
+                    || !string.Equals(_activeGame, "AssettoCorsa", StringComparison.OrdinalIgnoreCase))
+                    return AcBridgeNoticeKind.None;
+                MaybeRereadAcBridgeFiles();
+                switch (_acBridgeFiles)
+                {
+                    case (int)AcBridgeFiles.Missing:     return AcBridgeNoticeKind.Install;
+                    case (int)AcBridgeFiles.Unselected:
+                    case (int)AcBridgeFiles.OtherScript: return AcBridgeNoticeKind.Enable;
+                    case (int)AcBridgeFiles.Selected:
+                        return _acBridgeQuiet ? AcBridgeNoticeKind.Restart : AcBridgeNoticeKind.None;
+                    default:                             return AcBridgeNoticeKind.None;   // not read yet, or no AC folder
+                }
+            }
+        }
+
+        private void MaybeRereadAcBridgeFiles()
+        {
+            int now = Environment.TickCount;
+            if (_acBridgeFilesRead && unchecked(now - _acBridgeFilesAt) < AcBridgeFilesRecheckMs) return;
+            if (System.Threading.Interlocked.CompareExchange(ref _acBridgeFilesReading, 1, 0) != 0) return;
+            _acBridgeFilesAt = now;
+            _acBridgeFilesRead = true;
+            Task.Run(() =>
+            {
+                try { string other; _acBridgeFiles = (int)ReadAcBridgeFiles(out other); }
+                catch { _acBridgeFiles = -1; }
+                finally { System.Threading.Interlocked.Exchange(ref _acBridgeFilesReading, 0); }
+            });
+        }
+
+        /// <summary>Forget the last read after something here changed the
+        /// files (install, remove), so the panel catches up on its next tick.</summary>
+        private void InvalidateAcBridgeFiles() => _acBridgeFilesRead = false;
 
         // True while the tap-free AC path is armed AND recently delivering,
         /// <summary>What the AC force path is doing, for the status line in

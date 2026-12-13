@@ -25,6 +25,51 @@ namespace TrueforceForAll.Plugin
         // WARNEMAIL dev code: which warning stage (1..5) the next trigger sends. Cycles 1->5->1.
         private int _warnPreviewStage = 1;
 
+        // ACBRIDGE dev code: which Assetto Corsa bridge notice the lights
+        // section previews. 0 is the live state; 1..5 are the entries below,
+        // every text the notice can show. Session only, never persisted.
+        private int _acBridgePreviewStep;
+
+        private static readonly (TrueforcePlugin.AcBridgeNoticeKind Kind, bool Screen, string Name)[] AcBridgePreviewSteps =
+        {
+            (TrueforcePlugin.AcBridgeNoticeKind.Install, true,  "bridge not installed, wheel with a screen"),
+            (TrueforcePlugin.AcBridgeNoticeKind.Enable,  true,  "installed but not enabled in CSP, wheel with a screen"),
+            (TrueforcePlugin.AcBridgeNoticeKind.Restart, true,  "enabled but not running (the same text on every wheel)"),
+            (TrueforcePlugin.AcBridgeNoticeKind.Install, false, "bridge not installed, wheel without a screen (G923)"),
+            (TrueforcePlugin.AcBridgeNoticeKind.Enable,  false, "installed but not enabled in CSP, wheel without a screen (G923)"),
+        };
+
+        /// <summary>The notice ACBRIDGE is previewing, or false for the live
+        /// state. Read by RefreshAcBridgeNotice on every status tick.</summary>
+        private bool AcBridgePreview(out TrueforcePlugin.AcBridgeNoticeKind kind, out bool screen)
+        {
+            if (_acBridgePreviewStep <= 0 || _acBridgePreviewStep > AcBridgePreviewSteps.Length)
+            {
+                kind = TrueforcePlugin.AcBridgeNoticeKind.None;
+                screen = false;
+                return false;
+            }
+            var step = AcBridgePreviewSteps[_acBridgePreviewStep - 1];
+            kind = step.Kind;
+            screen = step.Screen;
+            return true;
+        }
+
+        /// <summary>The notice's button during a preview: say what it would do
+        /// instead of installing anything or editing CSP's files.</summary>
+        private bool AcBridgePreviewClick()
+        {
+            if (_acBridgePreviewStep <= 0) return false;
+            TrueforceDialog.Show(Window.GetWindow(this), "Bridge notice preview",
+                "This is the ACBRIDGE preview, so nothing was changed.\n\n"
+                + "In a real case this button runs the same TF4ALL CSP Bridge install as the Game mods list: "
+                + "it writes the script and selects it in CSP's FFB Tweaks, asks for Content Manager to be "
+                + "closed first (with Retry), leaves another selected FFB script alone and names it, and ends "
+                + "by asking for an Assetto Corsa restart.",
+                DialogKind.Info);
+            return true;
+        }
+
         // Email the stage-N backup-deletion warning to the signed-in user's own address, so we
         // can preview the escalating copy. The server scopes it to the JWT email claim and never
         // touches the real entitlement / retention timer.
@@ -99,6 +144,7 @@ namespace TrueforceForAll.Plugin
             "SELSAVETEST    DEV: when does the wheel save which pattern it is on? Desk only, any pattern showing except a library pattern on loan to a slot. Leaves the wheel alone for 30 s, then switches through the built-in sweeps every 8 s (the bar visibly changes pattern, that is the test) for 70 s before the status line asks for the power pull. The pattern it comes back on says whether a switch is saved at once, on a clock, or only in a lull. One pull, about two minutes. No slot is written.\n" +
             "SELDELAYTEST   DEV: how soon after a pattern switch does the wheel save it? Desk only, any pattern showing except a library pattern on loan to a slot. Each round leaves the wheel alone for 30 s, then counts down from 8 to a power pull and makes one switch a set time before zero: 3 s in round 1, then 1 s or 5 s depending on the answer. The bar changes pattern on the way; pull at zero anyway. The time that counts is measured, not assumed. Two pulls, about three minutes. No slot is written.\n" +
             "SAVEPROBE      DEV: can the wheel be seen saving, and does it save a pattern selection that did not change? Desk only, any pattern showing except a library pattern on loan to a slot. No power pull: it reads the wheel every few ms and watches the Trueforce stream for the pause a save may cause, after real switches between two built-in sweeps (the control), after re-selecting the pattern the wheel is on (what the 8 s hold-off sends), after a switch undone 1.5 s later, and in rounds with nothing done. About three minutes. The bar changes pattern a few times. No slot is written.\n" +
+            "ACBRIDGE       Preview the Assetto Corsa bridge notice at the top of the wheel lights section, in any game and language: each entry steps to the next of its five texts (not installed, not enabled, not running, then the two lights-only texts a wheel without a screen gets), then back to the live state. ACBRIDGE 1 to 5 picks one, ACBRIDGE 0 ends the preview. Opens the lights section. In a preview the button only explains itself; nothing touches CSP's files.\n" +
             "EVHOLD         DEV: turn the event light hold-off off, or back on, for this session. On, while you drive and one of the wheel's slots holds an event color, the plugin selects the pattern the wheel is already on every 8 s, which was measured to keep the wheel from saving a slot's colors. Off, the wheel saves in every lull, and the [EVENTLIGHT] log line counts them. Session only. Toggle.\n" +
             "SLOTPOWERTEST  DEV: what does the wheel remember after its power is cut? Desk only, with one of your own patterns showing. It writes numbered colors into that slot and tells you, on this line, when to pull the wheel's POWER plug: four pulls over about seven minutes. Round 1 writes non-stop for 100 s (does the wheel save on a clock, or only after a quiet gap?), rounds 2 and 3 narrow how long that gap has to be, round 4 checks whether a pattern switch with no color write is saved. Answers how often our color changes reach the wheel's permanent memory. The slot is backed up first and put back at the end. Small risk: power cut during a save could leave that one slot holding garbage until it is written back.\n" +
             "SLOTSAVETEST   DEV: does the wheel save every LIGHTSYNC slot rewrite to its permanent memory, or once when writes stop? Desk only (no game running), about a minute, unattended. Reads the slot back to back to learn the wheel's normal reply time, then rewrites the showing slot singly, in bursts of ten, and at the 250 ms pit-limiter pace, still reading, and reports when slow replies (a save pausing the wheel) land. Backed up first and put back after. Needs one of your own patterns on the wheel. Log lines under [SLOTSAVETEST].\n" +
@@ -1559,6 +1605,38 @@ namespace TrueforceForAll.Plugin
                     AccessCodeStatus.Text = probeErr == null
                         ? "SAVEPROBE started. About three minutes, no power pull. Leave the wheel alone; this line counts down."
                         : "SAVEPROBE did not start: " + probeErr + ".";
+                return;
+            }
+
+            // Preview the Assetto Corsa bridge notice: step through its texts,
+            // or pick one by number (0 = back to the live state).
+            if (code.StartsWith("ACBRIDGE", StringComparison.OrdinalIgnoreCase))
+            {
+                string arg = code.Substring("ACBRIDGE".Length).Trim();
+                int n = AcBridgePreviewSteps.Length;
+                if (arg.Length == 0)
+                    _acBridgePreviewStep = (_acBridgePreviewStep + 1) % (n + 1);
+                else if (int.TryParse(arg, System.Globalization.NumberStyles.Integer,
+                                      System.Globalization.CultureInfo.InvariantCulture, out int pick)
+                         && pick >= 0 && pick <= n)
+                    _acBridgePreviewStep = pick;
+                else
+                {
+                    if (AccessCodeStatus != null)
+                        AccessCodeStatus.Text = "ACBRIDGE takes nothing (next text) or a number from 0 to " + n + ".";
+                    return;
+                }
+                AccessCodeBox.Text = string.Empty;
+                RefreshAcBridgeNotice();
+                if (_acBridgePreviewStep > 0) JumpToWheelLights();
+                if (AccessCodeStatus != null)
+                    AccessCodeStatus.Text = _acBridgePreviewStep == 0
+                        ? "Bridge notice preview off: back to the live state, which shows only in Assetto Corsa "
+                          + "while the bridge is missing, not enabled or not running."
+                        : "Bridge notice preview " + _acBridgePreviewStep + " of " + n + ": "
+                          + AcBridgePreviewSteps[_acBridgePreviewStep - 1].Name
+                          + ". It is at the top of the wheel lights section. Change the language to see a "
+                          + "translation. Type ACBRIDGE again for the next one.";
                 return;
             }
 
