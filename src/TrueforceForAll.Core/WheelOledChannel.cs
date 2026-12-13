@@ -196,6 +196,10 @@ namespace TrueforceForAll.Core
         private long _lastWriteMs;
         private Thread _txThread;
         private volatile bool _txStop;
+        /// <summary>Screen writes that timed out in a row. Three and the
+        /// connection is taken for dead.</summary>
+        private int _writeTimeouts;
+        private const int WriteTimeoutsBeforeLost = 3;
 
         public bool IsReady => _ready;
         /// <summary>Still on the pipe: either holding a frame up, or running
@@ -225,6 +229,7 @@ namespace TrueforceForAll.Core
             lock (_io)
             {
                 if (_ready) return true;
+                DropStaleConnectionLocked();
 
                 var groups = new Dictionary<string, List<HidDevice>>(StringComparer.OrdinalIgnoreCase);
                 try
@@ -272,6 +277,50 @@ namespace TrueforceForAll.Core
                 _log("[OLED] probed all interface groups; none answered HID++ getFeature for 0x8130.");
                 return false;
             }
+        }
+
+        /// <summary>What is left of a connection that died under us: the
+        /// wheel was switched off or unplugged, a write failed, and the channel
+        /// was marked not ready with its handles still pointing at a device
+        /// that is gone. Opening on top of them leaked them. The sender thread
+        /// is left alone: it idles while the channel is not ready and writes
+        /// through whatever handles the next open brings. Nothing of ours is
+        /// on the panel any more (a wheel that lost power came back on its own
+        /// view), so the next frame is a fresh one. Writes nothing. Caller
+        /// holds _io and has checked the channel is not ready.</summary>
+        private void DropStaleConnectionLocked()
+        {
+            if (_short == null && _long == null && _veryLong == null) return;
+            foreach (var s in new[] { _short, _long, _veryLong })
+            {
+                if (s == null) continue;
+                try { s.Dispose(); } catch { }
+            }
+            ClearStreams();
+            // Neither what was on the panel nor what was waiting to go on it
+            // belongs to the new connection: the frame was built for the old
+            // one, and the sender would write it the moment this one is ready,
+            // whether or not the screen is still wanted. The controller hands
+            // over a fresh frame on its next pass.
+            _sent = null;
+            _pending = null;
+            _writeTimeouts = 0;
+        }
+
+        /// <summary>Whether a wheel with a screen is on the bus at all, asked
+        /// without opening anything or logging. For retrying after the wheel
+        /// went away: a full open logs every candidate it finds.</summary>
+        public static bool WheelOnBus()
+        {
+            try
+            {
+                var list = DeviceList.Local;
+                foreach (ushort pid in OledPids)
+                    foreach (var unused in list.GetHidDevices(WheelDiscovery.LogitechVid, pid))
+                        return true;
+            }
+            catch { }
+            return false;
         }
 
         // Strip the per-report collection suffix so the SHORT/LONG/VERY_LONG
@@ -626,11 +675,27 @@ namespace TrueforceForAll.Core
                         _veryLong.Write(want);
                         _sent = want;
                         _lastWriteMs = NowMs();
+                        _writeTimeouts = 0;
                     }
                     catch (Exception ex)
                     {
-                        _log($"[OLED] sender failed: {ex.Message}");
-                        _ready = false;   // force a re-probe on the next OpenAndResolve()
+                        // A timeout is a busy connection, not a dead one: the
+                        // frame goes out again at the next interval. One used to
+                        // end the screen for the rest of the session. Anything
+                        // else (or three timeouts running) is a wheel that has
+                        // gone, and forces a re-probe on the next
+                        // OpenAndResolve(), which the controller now asks for.
+                        if (ex is TimeoutException && ++_writeTimeouts < WriteTimeoutsBeforeLost)
+                        {
+                            _lastWriteMs = NowMs();
+                            _log($"[OLED] screen write timed out ({ex.Message}); keeping the connection");
+                        }
+                        else
+                        {
+                            _writeTimeouts = 0;
+                            _log($"[OLED] sender failed: {ex.Message}");
+                            _ready = false;
+                        }
                     }
                 }
             }

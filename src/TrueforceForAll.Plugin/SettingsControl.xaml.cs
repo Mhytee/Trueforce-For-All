@@ -6489,9 +6489,16 @@ namespace TrueforceForAll.Plugin
             sb.AppendLine(elevated
                 ? Loc.T("Settings_OKSimHubRunningAs")
                 : Loc.T("Settings_FAILSimHubNOTRunning"));
-            sb.AppendLine((ghub ? Loc.T("Plugin_FAIL") : Loc.T("Plugin_OK"))
-                + (ghub ? Loc.T("Settings_LogitechGHUBRunning")
-                        : Loc.T("Settings_LogitechGHUBNot")));
+            // G HUB counts as a failure only while the wheel or its stream is
+            // not up, the same rule the "wheel is quiet" line follows. The
+            // plugin attaches beside an open G HUB, and a FAIL here above
+            // "Overall: healthy" left the reader to guess which line to trust.
+            // With everything working the line is left out: neither of its
+            // two sentences is true then.
+            if (!ghub)
+                sb.AppendLine(Loc.T("Plugin_OK") + Loc.T("Settings_LogitechGHUBNot"));
+            else if (!(wheelOk && streamOk))
+                sb.AppendLine(Loc.T("Plugin_FAIL") + Loc.T("Settings_LogitechGHUBRunning"));
             sb.AppendLine((wheelOk ? Loc.T("Plugin_OK") : Loc.T("Plugin_FAIL")) + Loc.F("Settings_SelfTestWheel_Fmt", (string.IsNullOrEmpty(wheel) ? Loc.T("Settings_Unknown") : wheel)));
             if (!wheelOk)
             {

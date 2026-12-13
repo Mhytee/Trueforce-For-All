@@ -1183,16 +1183,69 @@ namespace TrueforceForAll.Plugin
         }
 
         /// <summary>How long the redline must hold before its color is written.
-        /// A tap of the limiter on the way to an upshift is over in less than a
-        /// blink, and writing a slot for it (and again to undo it) buys nothing
-        /// anyone could see.
         ///
-        /// A blinking redline opens with a dark state, so the wait rides inside
-        /// it: the write lands just before the first lit state, which then comes
-        /// up already in the right color. A steady one has no dark state to hide
-        /// in and gets a short fixed wait.</summary>
+        /// As short as the wheel allows (owner, 2026-12-10: "i want the flash
+        /// as responsive as possible. the timing matters especially at high
+        /// skill levels"). The wait used to be most of a blink (160 ms of a
+        /// 185 ms one), to save a slot write on a tap of the limiter, back when
+        /// how many writes the wheel's memory could take was the worry; it is
+        /// not one any more. It also meant a visit to the redline shorter than
+        /// that never got the color at all, and left the write 25 ms to finish
+        /// in before the first lit state.
+        ///
+        /// A blinking redline opens with a dark state, and the write still
+        /// rides inside it, but at its start: after <see cref="RedlineLeadMs"/>,
+        /// which is what the level writer needs to get the dark level out
+        /// first, so the write never delays the flash itself. That leaves the
+        /// rest of the dark state for the write's steps, one missed answer
+        /// from the wheel included, and the first lit state comes up in the
+        /// right color.
+        ///
+        /// What it cannot do is show the color AT the redline on a visit
+        /// shorter than one blink: the flash is dark for that long. On such a
+        /// visit the color shows on the bar as it relights afterwards, for the
+        /// release time, as a confirmation the redline was reached.
+        ///
+        /// A steady look has no flash to wait for, and its color is the whole
+        /// signal: it is written at once.</summary>
         public static int RedlineDwellMs(bool blinks, int stateMs)
-            => blinks ? Math.Max(0, stateMs - 25) : 120;
+            => blinks ? Math.Max(0, Math.Min(RedlineLeadMs, stateMs - 25)) : 0;
+
+        /// <summary>The head start the flash's first dark level gets over the
+        /// color write. A flash edge is an urgent level
+        /// (WheelLedChannel.SetLevel), which the level writer sends at once or
+        /// at most 20 ms behind its last write, so this is that with a little
+        /// over.</summary>
+        public const int RedlineLeadMs = 30;
+
+        /// <summary>The on/off rule every event uses: on once the signal has
+        /// held for <paramref name="dwellMs"/>, off once it has been gone for
+        /// <paramref name="releaseMs"/>.</summary>
+        /// <param name="bridgeGaps">Count the hold from the first touch across
+        /// gaps shorter than the release. For the redline: a limiter drops
+        /// the flag for a frame or two at every cut, and counting from scratch
+        /// each time meant a car held on its limiter might never get its color
+        /// (on-bursts of 12 to 138 ms in a recorded Forza drive), while once
+        /// the color was on the same gaps were ridden out. With this both ends
+        /// treat a bounce the same way.</param>
+        public static void Hold(bool on, long now, int dwellMs, int releaseMs,
+                                ref long onSince, ref long offSince, ref bool active, ref long activeSince,
+                                bool bridgeGaps)
+        {
+            if (on)
+            {
+                offSince = 0;
+                if (onSince == 0) onSince = now;
+                if (!active && now - onSince >= dwellMs) { active = true; activeSince = now; }
+                return;
+            }
+            if (!bridgeGaps) onSince = 0;
+            if (!active && !bridgeGaps) return;
+            if (offSince == 0) offSince = now;
+            if (now - offSince < releaseMs) return;
+            onSince = 0;
+            active = false;
+        }
 
         /// <summary>How long after the redline ends before the rev colors go
         /// back. Rides out the limiter's bounce, which drops the flag for a few

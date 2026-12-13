@@ -406,20 +406,122 @@ namespace TrueforceForAll.Core.Tests
         // ---------------- keeping writes down ----------------
 
         [Fact]
-        public void ABlinkingRedlineWaitsInsideItsOwnDarkState()
+        public void ABlinkingRedlineWritesItsColorAtTheStartOfItsDarkState()
         {
-            // The flash opens dark, so the color write rides inside that state
-            // and a tap shorter than it costs nothing.
-            Assert.Equal(160, EventLookRules.RedlineDwellMs(blinks: true, stateMs: 185));
+            // The flash opens dark. The color write waits only for the dark
+            // level to get out first, so the flash itself is never delayed and
+            // the first lit state comes up in the color (owner, 2026-12-10: as
+            // responsive as possible). It used to wait for most of the blink.
+            Assert.Equal(EventLookRules.RedlineLeadMs, EventLookRules.RedlineDwellMs(blinks: true, stateMs: 185));
+            Assert.Equal(EventLookRules.RedlineLeadMs, EventLookRules.RedlineDwellMs(true, 300));
+            // A blink too short for that still leaves the write its last 25 ms.
             Assert.Equal(25, EventLookRules.RedlineDwellMs(true, 50));
             Assert.Equal(0, EventLookRules.RedlineDwellMs(true, 20));     // never negative
         }
 
         [Fact]
-        public void ASteadyRedlineGetsAShortFixedWait()
+        public void TheWriteAndOneMissedAnswerStillFitInsideTheDarkState()
         {
-            Assert.Equal(120, EventLookRules.RedlineDwellMs(blinks: false, stateMs: 185));
-            Assert.Equal(120, EventLookRules.RedlineDwellMs(false, 0));
+            // The slot read and write at the start of an event take about
+            // 20 ms; any one answer the wheel does not give (the read's, the
+            // select's, the upload's, the refresh's) costs one 80 ms window.
+            // Both have to be over before the shipped looks' first lit state at
+            // 185 ms, or that state comes up late. (The once-a-second check of
+            // which pattern the wheel is on still waits two windows, and is
+            // not asked again for 30 s after a miss.)
+            int start = EventLookRules.RedlineDwellMs(true, 185);
+            Assert.True(start + 20 + 80 <= 185);
+        }
+
+        [Fact]
+        public void TheColorWriteStartsBehindTheFlashGoingDark()
+        {
+            // The level writer sends a flash edge at once, or 20 ms behind its
+            // last write. The color write must not get to the wheel first, or
+            // a missed answer would hold the bar lit at the redline.
+            Assert.True(EventLookRules.RedlineLeadMs > 20);
+        }
+
+        [Fact]
+        public void ASteadyRedlineGetsItsColorAtOnce()
+        {
+            // No flash to wait for: the color is the whole signal.
+            Assert.Equal(0, EventLookRules.RedlineDwellMs(blinks: false, stateMs: 185));
+            Assert.Equal(0, EventLookRules.RedlineDwellMs(false, 0));
+        }
+
+        // ---------------- on and off ----------------
+
+        private sealed class HoldState
+        {
+            public long OnSince, OffSince, ActiveSince; public bool Active;
+            public void Step(bool on, long now, int dwell, int release, bool bridge)
+                => EventLookRules.Hold(on, now, dwell, release, ref OnSince, ref OffSince, ref Active, ref ActiveSince, bridge);
+        }
+
+        [Fact]
+        public void ASteadySignalComesOnAfterTheDwellAndGoesOffAfterTheRelease()
+        {
+            foreach (bool bridge in new[] { false, true })
+            {
+                var h = new HoldState();
+                h.Step(true, 1000, 75, 100, bridge); Assert.False(h.Active);
+                h.Step(true, 1074, 75, 100, bridge); Assert.False(h.Active);
+                h.Step(true, 1075, 75, 100, bridge); Assert.True(h.Active);
+                Assert.Equal(1075, h.ActiveSince);
+                h.Step(false, 1200, 75, 100, bridge); Assert.True(h.Active);
+                h.Step(false, 1299, 75, 100, bridge); Assert.True(h.Active);
+                h.Step(false, 1300, 75, 100, bridge); Assert.False(h.Active);
+            }
+        }
+
+        [Fact]
+        public void ALimiterThatBouncesStillGetsItsColor()
+        {
+            // On for 40 ms, off for 30 ms, over and over: no single burst is as
+            // long as the dwell. Counted from scratch at each cut the color
+            // never came on; counted across the gaps it is on by the third burst.
+            var plain = new HoldState(); var bridged = new HoldState();
+            bool plainEver = false, bridgedEver = false;
+            for (long t = 1000; t < 2000; t += 10)
+            {
+                bool on = (t - 1000) % 70 < 40;
+                plain.Step(on, t, 75, 100, false); bridged.Step(on, t, 75, 100, true);
+                plainEver |= plain.Active; bridgedEver |= bridged.Active;
+                if (t >= 1200) Assert.True(bridged.Active);     // and it stays on through the cuts
+            }
+            Assert.False(plainEver);
+            Assert.True(bridgedEver);
+        }
+
+        [Fact]
+        public void ATouchThatIsNotFollowedUpIsForgotten()
+        {
+            // One frame at the redline, then nothing for longer than the
+            // release: the count starts over, so a touch a second later does
+            // not inherit it.
+            var h = new HoldState();
+            h.Step(true, 1000, 75, 100, true);
+            for (long t = 1010; t <= 1200; t += 10) h.Step(false, t, 75, 100, true);
+            Assert.False(h.Active);
+            h.Step(true, 2000, 75, 100, true); Assert.False(h.Active);
+            h.Step(true, 2074, 75, 100, true); Assert.False(h.Active);
+            h.Step(true, 2075, 75, 100, true); Assert.True(h.Active);
+        }
+
+        [Fact]
+        public void WithoutBridgingAFlickerStartsTheCountOver()
+        {
+            // The pit limiter keeps this: a flicker of the flag is not a pit stop.
+            var h = new HoldState();
+            h.Step(true, 1000, 200, 200, false);
+            h.Step(true, 1150, 200, 200, false);
+            h.Step(false, 1160, 200, 200, false);
+            h.Step(true, 1170, 200, 200, false);
+            h.Step(true, 1300, 200, 200, false);
+            Assert.False(h.Active);                 // 130 ms since the flicker, not 300 since the start
+            h.Step(true, 1370, 200, 200, false);
+            Assert.True(h.Active);
         }
 
         // ---------------- the bank ----------------

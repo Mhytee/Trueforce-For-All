@@ -194,7 +194,9 @@ namespace TrueforceForAll.Plugin
             if (!_channel.IsReady) return;
 
             if (SuspendPushes) return;
-            Commit(level, redline, force: false, NowMs());
+            // The flash, not the raw flag: across a limiter cut the flash keeps
+            // running (ComputeLevel), and its edges there are flash edges.
+            Commit(level, _inFlash, force: false, NowMs());
         }
 
         /// <summary>Drive the bar from something that is not the revs, given as
@@ -234,6 +236,7 @@ namespace TrueforceForAll.Plugin
             // than from wherever the meter happened to leave the ramp.
             _hystLevel = -1;
             _redlineStartMs = 0;
+            _inFlash = false;
 
             if (!gateOpen) { ReleaseStrip(); return; }
 
@@ -289,6 +292,7 @@ namespace TrueforceForAll.Plugin
                 // Peak. Cars whose real dash holds the bar solid do that here
                 // too; the rest blink at their own rate where they publish one,
                 // else iRacing's ~2.7 Hz.
+                _inFlash = true;
                 if (!RedlineBlinks) { _redlineStartMs = 0; return steps; }
 
                 // Anchored to the START of this redline burst, not to the wall
@@ -305,14 +309,26 @@ namespace TrueforceForAll.Plugin
                 // period behind for the rest of the burst (owner, 2026-08-24:
                 // "when one is off, the other is on").
                 if (_redlineStartMs == 0) _redlineStartMs = nowMs;
-                long half = RedlineBlinkHalfMs > 0 ? RedlineBlinkHalfMs : 185L;
-                bool on = (((nowMs - _redlineStartMs) / half) & 1L) == 1L;
-                return on ? steps : 0;
+                _lastRedlineFrameMs = nowMs;
+                return FlashLevel(nowMs, steps);
             }
             else
             {
-                // Out of redline: the next burst starts its own phase.
+                // Out of redline: the next burst starts its own phase. Unless
+                // this is a limiter cut: the flag drops for a frame or two at
+                // every cut (12 to 51 ms in a recorded Forza drive) while the
+                // bar still reads full. Starting the flash over at each cut
+                // meant a car held on its limiter never reached a lit state,
+                // and with the flash edges written at once (they used to wait
+                // out the pacing) each cut became a full-bar blink at the cut
+                // rate, up to 50 level writes a second. So while the bar still
+                // reads full, a gap shorter than the event color's own release
+                // keeps the flash running in its phase; both ends treat a
+                // bounce the same way. A real exit (an upshift, a lift) takes
+                // the bar below full and releases on that frame.
+                long gapStart = _redlineStartMs;
                 _redlineStartMs = 0;
+                _inFlash = false;
 
                 // Per-car curve first when one is set. It already returns whole
                 // levels derived from the car's own switch-on points, so the
@@ -327,29 +343,56 @@ namespace TrueforceForAll.Plugin
                     try { curved = curve(rpms, steps); }
                     catch { curved = null; }
                 }
+                int lvl;
                 if (curved.HasValue)
                 {
-                    int cl = curved.Value;
-                    if (cl < 0) cl = 0; else if (cl > steps) cl = steps;
-                    _hystLevel = cl;
-                    return cl;
+                    lvl = curved.Value;
+                    if (lvl < 0) lvl = 0; else if (lvl > steps) lvl = steps;
+                    _hystLevel = lvl;
+                }
+                else
+                {
+                    double scaled = pct * steps;
+                    lvl = (int)Math.Floor(scaled + 0.5);
+                    if (lvl < 0) lvl = 0;
+                    else if (lvl > steps) lvl = steps;
+                    // Hysteresis: need ~0.55 LED past the boundary to change, so a
+                    // steady RPM with telemetry jitter doesn't flicker the bar
+                    // (the mid-RPM flashing the user saw).
+                    if (_hystLevel >= 0)
+                    {
+                        if (lvl > _hystLevel && scaled < _hystLevel + 0.55) lvl = _hystLevel;
+                        else if (lvl < _hystLevel && scaled > _hystLevel - 0.55) lvl = _hystLevel;
+                    }
+                    _hystLevel = lvl;
                 }
 
-                double scaled = pct * steps;
-                int lvl = (int)Math.Floor(scaled + 0.5);
-                if (lvl < 0) lvl = 0;
-                else if (lvl > steps) lvl = steps;
-                // Hysteresis: need ~0.55 LED past the boundary to change, so a
-                // steady RPM with telemetry jitter doesn't flicker the bar
-                // (the mid-RPM flashing the user saw).
-                if (_hystLevel >= 0)
+                if (gapStart != 0 && lvl >= steps && RedlineBlinks
+                    && nowMs - _lastRedlineFrameMs < EventLookRules.RedlineReleaseMs)
                 {
-                    if (lvl > _hystLevel && scaled < _hystLevel + 0.55) lvl = _hystLevel;
-                    else if (lvl < _hystLevel && scaled > _hystLevel - 0.55) lvl = _hystLevel;
+                    _redlineStartMs = gapStart;     // the cut: same burst, same phase
+                    _inFlash = true;
+                    return FlashLevel(nowMs, steps);
                 }
-                _hystLevel = lvl;
                 return lvl;
             }
+        }
+
+        /// <summary>When the last frame at the redline came in, for telling a
+        /// limiter cut from leaving the redline.</summary>
+        private long _lastRedlineFrameMs;
+
+        /// <summary>The level ComputeLevel last returned is the flash's (at the
+        /// redline, or across a limiter cut), not the rev ramp's.</summary>
+        private bool _inFlash;
+
+        /// <summary>The flash's level now: dark first, then lit, a state each
+        /// half period, anchored to the start of the burst.</summary>
+        private int FlashLevel(long nowMs, int steps)
+        {
+            long half = RedlineBlinkHalfMs > 0 ? RedlineBlinkHalfMs : 185L;
+            bool on = (((nowMs - _redlineStartMs) / half) & 1L) == 1L;
+            return on ? steps : 0;
         }
 
         /// <summary>Write a level to the wheel, subject to the change and rate
@@ -366,7 +409,10 @@ namespace TrueforceForAll.Plugin
             if (!force && !changed) return;
             if (!force && (nowMs - _lastPushTicks) < MinPushIntervalMs && !redline) return;
 
-            try { _channel.SetLevel(target); }
+            // The flash's own edges, into it, during it and out of it, do not
+            // wait on the level writer's pacing: its going dark is the cue a
+            // driver shifts on (owner, 2026-12-10: as responsive as possible).
+            try { _channel.SetLevel(target, urgent: redline || _lastRedline); }
             catch (Exception ex) { _log($"[RPM-LED] push error: {ex.Message}"); }
 
             _lastBucket = target;
@@ -416,6 +462,12 @@ namespace TrueforceForAll.Plugin
             // pattern pick or a SimHub restart (owner, 2026-12-07).
             if (prev == 2 && !_channel.IsReady)
             {
+                // The new connection comes up with nothing lit and unarmed, so
+                // the next level has to be sent even if it is the one that was
+                // showing when the wheel went: left as it was, a bar sitting at
+                // a steady level (parked, a steady redline) stayed dark after
+                // the reconnect until the revs moved.
+                _lastBucket = -1;
                 ReconnectIfLost();
                 return false;
             }
@@ -512,7 +564,7 @@ namespace TrueforceForAll.Plugin
                         bool ok;
                         try { ok = _channel.OpenAndResolve(); }
                         catch (Exception ex) { _log($"[RPM-LED] test open threw: {ex.Message}"); ok = false; }
-                        Interlocked.Exchange(ref _openState, ok ? 2 : 3);
+                        NoteManualOpen(ok);
                         opened = ok;
                     }
                     if (!opened)
@@ -592,15 +644,37 @@ namespace TrueforceForAll.Plugin
             // The pick is NOT cancelled into the preview, it lands through the
             // channel's live switch path and shows up mid-sweep.
             if (TestOwnsLeds) return false;
-            if (!_channel.IsReady)
-            {
-                bool ok;
-                try { ok = _channel.OpenAndResolve(); }
-                catch (Exception ex) { _log($"[RPM-LED] pattern-select open threw: {ex.Message}"); ok = false; }
-                Interlocked.Exchange(ref _openState, ok ? 2 : 3);
-                if (!ok) return false;
-            }
-            return _channel.SelectPatternNow(effect);
+            if (!_channel.IsReady && !OpenForPick()) return false;
+            if (_channel.SelectPatternNow(effect)) return true;
+            // The write found the connection dead: the wheel was switched off
+            // and on again since the last one, and with the bar not being
+            // driven (a menu, a pause) nothing had noticed. The channel kept
+            // the pick staged, so opening again applies it. This used to fail
+            // the same way at every press until something drove the bar.
+            if (_channel.IsReady || !OpenForPick()) return false;
+            return _channel.KnownSelection == effect || _channel.SelectPatternNow(effect);
+        }
+
+        private bool OpenForPick()
+        {
+            bool ok;
+            try { ok = _channel.OpenAndResolve(); }
+            catch (Exception ex) { _log($"[RPM-LED] pattern-select open threw: {ex.Message}"); ok = false; }
+            NoteManualOpen(ok);
+            return ok;
+        }
+
+        /// <summary>Record an open made outside EnsureOpening (a pick, the Test
+        /// button, a preview). One that fails on a channel that had opened
+        /// before leaves it "open, lost", which the reconnect keeps trying for
+        /// as long as it takes. Marking it failed handed it to the startup
+        /// retries instead, and those give up after five tries: a pick made
+        /// while the wheel was switched off cost the rev lights for the rest
+        /// of the session.</summary>
+        private void NoteManualOpen(bool ok)
+        {
+            if (ok) Interlocked.Exchange(ref _openState, 2);
+            else if (Volatile.Read(ref _openState) != 2) Interlocked.Exchange(ref _openState, 3);
         }
 
         /// <summary>A car with a remembered pattern just became active:
@@ -675,7 +749,7 @@ namespace TrueforceForAll.Plugin
                         bool ok;
                         try { ok = _channel.OpenAndResolve(); }
                         catch (Exception ex) { _log($"[RPM-LED] preview open threw: {ex.Message}"); ok = false; }
-                        Interlocked.Exchange(ref _openState, ok ? 2 : 3);
+                        NoteManualOpen(ok);
                         opened = ok;
                     }
                     if (!opened)

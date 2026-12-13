@@ -830,7 +830,60 @@ namespace TrueforceForAll.Plugin
                 });
                 return false;
             }
+            // Opened once, and dead since: the wheel was switched off or
+            // unplugged, and the failed write marked the channel not ready.
+            // Nothing opened it again, so the screen stayed on the wheel's own
+            // view until SimHub restarted, while the rev lights (which have had
+            // this since 2026-12-08) came back by themselves (owner's G PRO log,
+            // 2026-12-08; an RS50 tester, 2026-12-10).
+            if (prev == 2 && !_channel.IsReady)
+            {
+                ReconnectIfLost();
+                return false;
+            }
             return prev == 2;
+        }
+
+        private int _reconnectBusy;      // 0/1: one reconnect attempt at a time
+        private long _nextReconnectMs;   // not before this
+        private bool _lostLogged;
+        private const int ReconnectEveryMs = 3000;
+
+        /// <summary>After the wheel went away (power, cable) while the channel
+        /// was open, look for it every few seconds and open it again once it is
+        /// back. Asks the bus first, which costs nothing and logs nothing, so a
+        /// wheel left off for an hour leaves one line in the log. Called only
+        /// from where a frame would be shown, so only while the screen is ours
+        /// to write. A channel that never opened is the ordinary open's
+        /// business, not this. Mirrors RpmLedController.ReconnectIfLost.</summary>
+        private void ReconnectIfLost()
+        {
+            if (_channel.IsReady) return;
+            if (Volatile.Read(ref _openState) != 2) return;
+            long now = NowMs();
+            if (now < Interlocked.Read(ref _nextReconnectMs)) return;
+            if (Interlocked.CompareExchange(ref _reconnectBusy, 1, 0) != 0) return;
+            Interlocked.Exchange(ref _nextReconnectMs, now + ReconnectEveryMs);
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (!_lostLogged)
+                    {
+                        _lostLogged = true;
+                        _log("[OLED] lost the wheel's screen connection (switched off or unplugged?); "
+                             + $"looking for it every {ReconnectEveryMs / 1000} s");
+                    }
+                    if (!WheelOledChannel.WheelOnBus()) return;
+                    if (_channel.OpenAndResolve())
+                    {
+                        _lostLogged = false;
+                        _log("[OLED] the wheel's screen connection is back");
+                    }
+                }
+                catch (Exception ex) { _log($"[OLED] reconnect failed: {ex.Message}"); }
+                finally { Interlocked.Exchange(ref _reconnectBusy, 0); }
+            });
         }
 
         private static long NowMs() => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
@@ -861,7 +914,12 @@ namespace TrueforceForAll.Plugin
                         bool ok;
                         try { ok = _channel.OpenAndResolve(); }
                         catch (Exception ex) { _log($"[OLED] test open threw: {ex.Message}"); ok = false; }
-                        Interlocked.Exchange(ref _openState, ok ? 2 : 3);
+                        // A channel that had opened before stays "open, lost"
+                        // when this fails, so the reconnect keeps looking;
+                        // marking it failed would hand it to the startup
+                        // retries, which give up after five tries.
+                        if (ok) Interlocked.Exchange(ref _openState, 2);
+                        else if (Volatile.Read(ref _openState) != 2) Interlocked.Exchange(ref _openState, 3);
                         opened = ok;
                     }
                     if (!opened)

@@ -46,8 +46,12 @@
 // can take is not known:
 //   * nothing is written unless the event's picture differs from what the
 //     slot holds (a car with no redline color costs no writes at all);
-//   * the redline must hold for most of a blink before its color goes on, so
-//     a tap of the limiter on the way to an upshift writes nothing;
+//   * (until 2026-12-10 the redline also had to hold for most of a blink
+//     before its color went on, to spare a write on a tap of the limiter.
+//     That made the color late and left a well-timed shift without it, and
+//     the owner wants the flash as responsive as it can be, so the wait is
+//     now only what lets the flash's dark level out first: see
+//     EventLookRules.RedlineDwellMs.)
 //   * a look that swaps two frames is held to 250 ms a frame;
 //   * every write and every switch is counted, and the counts are logged.
 //
@@ -228,6 +232,17 @@ namespace TrueforceForAll.Plugin
         // Spacing for writing a slot's own colors back after a failure.
         private long _evBackRetryAtMs;
         private int _evBackFails;
+        // The same for an event's picture that could not be written or
+        // switched to (EventWriteRetryRules).
+        private long _evWriteRetryAtMs;
+        private int _evWriteFails;
+        /// <summary>When the worker should run again without being signalled,
+        /// because a retry falls due then. 0 = nothing scheduled, and it wakes
+        /// on its one second poll. Without this a retry due in a tenth of a
+        /// second waited out the whole poll, which is how a redline color
+        /// stayed on the bar for over a second after one missed answer from
+        /// the wheel (an RS50 tester, 2026-12-10).</summary>
+        private long _evWakeAtMs;
         /// <summary>After giving the lent slot back failed: not again before this.</summary>
         private long _evStageReleaseRetryAtMs;
         // The channel open last seen by the worker, to notice the wheel coming
@@ -351,7 +366,8 @@ namespace TrueforceForAll.Plugin
 
             int dwell = EventLookRules.RedlineDwellMs(leds.RedlineBlinks, leds.RedlineBlinkHalfMs);
             EvHold(redline, now, dwell, EventLookRules.RedlineReleaseMs,
-                   ref _evRedlineOnSince, ref _evRedlineOffSince, ref _evRedlineActive, ref _evRedlineActiveSince);
+                   ref _evRedlineOnSince, ref _evRedlineOffSince, ref _evRedlineActive, ref _evRedlineActiveSince,
+                   bridgeGaps: true);
 
             // A flag is shown briefly when it comes OUT, not for as long as it
             // flies: a full-course yellow can last minutes.
@@ -449,24 +465,13 @@ namespace TrueforceForAll.Plugin
         }
 
         /// <summary>On after holding for <paramref name="dwellMs"/>, off after
-        /// being gone for <paramref name="releaseMs"/>.</summary>
+        /// being gone for <paramref name="releaseMs"/>. The rule itself is
+        /// EventLookRules.Hold.</summary>
         private static void EvHold(bool on, long now, int dwellMs, int releaseMs,
-                                   ref long onSince, ref long offSince, ref bool active, ref long activeSince)
-        {
-            if (on)
-            {
-                offSince = 0;
-                if (onSince == 0) onSince = now;
-                if (!active && now - onSince >= dwellMs) { active = true; activeSince = now; }
-            }
-            else
-            {
-                onSince = 0;
-                if (!active) return;
-                if (offSince == 0) offSince = now;
-                if (now - offSince >= releaseMs) active = false;
-            }
-        }
+                                   ref long onSince, ref long offSince, ref bool active, ref long activeSince,
+                                   bool bridgeGaps = false)
+            => EventLookRules.Hold(on, now, dwellMs, releaseMs,
+                                   ref onSince, ref offSince, ref active, ref activeSince, bridgeGaps);
 
         /// <summary>Work out the look for each event from the car, the showing
         /// pattern and the library. Cheap, and run four times a second rather
@@ -716,10 +721,12 @@ namespace TrueforceForAll.Plugin
             if (total + sw + saves == _evCountLogged) return;
             _evCountLogged = total + sw + saves;
             long late = _rpmLeds?.Channel?.QuietSelectUnacked ?? 0;
+            long readBack = _rpmLeds?.Channel?.UploadsReadBack ?? 0;
             EvLog($"slot writes this session: {total} (redline {r}, pit limiter {p}, flags {f}, rev colors put back {b}); "
                 + $"pattern switches over a built-in sweep: {sw}; hold-off refreshes: {hold}; "
                 + $"saves to the wheel's permanent memory, estimated from the quiet gaps: {saves}; "
-                + $"slot selects the wheel confirmed too late (they landed anyway): {late}");
+                + $"slot selects the wheel confirmed too late (they landed anyway): {late}; "
+                + $"color uploads the wheel did not confirm in time, checked by reading the slot back: {readBack}");
         }
 
         // =====================================================================
@@ -737,7 +744,7 @@ namespace TrueforceForAll.Plugin
                 {
                     while (!_evStop)
                     {
-                        _evSignal.WaitOne(1000);
+                        _evSignal.WaitOne(EvWorkerWaitMs());
                         if (_evStop) break;
                         try { EventLightsApply(false); }
                         catch (Exception ex)
@@ -749,6 +756,71 @@ namespace TrueforceForAll.Plugin
                 { IsBackground = true, Name = "TF4ALL event lights" };
                 _evWorker.Start();
             }
+        }
+
+        /// <summary>Ask the worker to run again at <paramref name="whenMs"/> at
+        /// the latest, for a retry that falls due then. The earliest asked for
+        /// wins. A pass that finds its retry not yet due asks again, so the
+        /// wake is never lost to a signal that came first.</summary>
+        private void EvWakeAt(long whenMs)
+        {
+            while (true)
+            {
+                long cur = Interlocked.Read(ref _evWakeAtMs);
+                if (cur != 0 && cur <= whenMs) return;
+                if (Interlocked.CompareExchange(ref _evWakeAtMs, whenMs, cur) == cur) return;
+            }
+        }
+
+        /// <summary>How long the worker sleeps when nothing signals it: until
+        /// the next retry is due, or the one second poll.</summary>
+        private int EvWorkerWaitMs()
+        {
+            long at = Interlocked.Exchange(ref _evWakeAtMs, 0);
+            if (at == 0) return 1000;
+            return (int)Math.Max(1, Math.Min(1000, at - EvNowMs()));
+        }
+
+        /// <summary>An event's picture could not be put on the wheel. Try
+        /// again soon, then less soon: each failed attempt holds the level
+        /// writes while it waits on the wheel. Caller holds _evGate.</summary>
+        private void EvWriteFailed()
+        {
+            long now = EvNowMs();
+            // Failures in a row means close together. An event can end with a
+            // failure still counted (nothing of ours left on the wheel, so no
+            // success ever clears it), and a single miss minutes later would
+            // then wait a second instead of 60 ms. Not cleared when the event
+            // ends: a limiter bouncing on a wheel that is not answering would
+            // start the short step over at every bounce.
+            if (_evWriteRetryAtMs != 0 && now - _evWriteRetryAtMs > EventWriteRetryRules.ForgetAfterMs)
+                _evWriteFails = 0;
+            _evWriteFails = Math.Min(_evWriteFails + 1, EventWriteRetryRules.MaxFails);
+            _evWriteRetryAtMs = now + EventWriteRetryRules.RetryMs(_evWriteFails);
+            EvWakeAt(_evWriteRetryAtMs);
+        }
+
+        private void EvWriteOk() { _evWriteFails = 0; _evWriteRetryAtMs = 0; }
+
+        /// <summary>Wait, briefly, for the level writer to send the level it
+        /// has been given: a moment for the telemetry thread to hand over this
+        /// frame's level, then until it is on the wire, 25 ms at most (an
+        /// urgent level goes out within 20). Caller holds _evGate, which the
+        /// telemetry thread never takes, so nothing it needs is held.</summary>
+        private static void EvLetFlashEdgeOut(WheelLedChannel ch)
+        {
+            Thread.Sleep(2);
+            var sw = Stopwatch.StartNew();
+            while (ch.LevelPending && sw.ElapsedMilliseconds < 25) Thread.Sleep(1);
+        }
+
+        /// <summary>True while a failed event write is waiting out its
+        /// spacing; the worker is asked back for when it ends.</summary>
+        private bool EvWriteWaiting(long now)
+        {
+            if (now >= _evWriteRetryAtMs) return false;
+            EvWakeAt(_evWriteRetryAtMs);
+            return true;
         }
 
         /// <summary>Bring the wheel into line with what the telemetry thread
@@ -894,6 +966,15 @@ namespace TrueforceForAll.Plugin
                 // Not at all while the pass is only waiting out a retry, since
                 // it will not move the wheel then.
                 bool ours = _evStageShowing || _evOnWheel != null;
+                // A redline picture about to go on: let the flash's own level
+                // out first. The worker is signalled before the telemetry
+                // thread hands over the frame's level (the redline can come
+                // back after a short lift on the very frame the flash starts
+                // over dark), and from here it holds the channel for its reads
+                // and the write, so the bar would stay lit at the redline for
+                // all of that.
+                if (want != null && !ours && want.Counter == EvCountRedline)
+                    EvLetFlashEdgeOut(ch);
                 int sel = ch.KnownSelection;
                 bool waiting = ours ? now < _evBackRetryAtMs
                                     : now < _evStageRetryAtMs || now < _evStageReleaseRetryAtMs;
@@ -914,15 +995,24 @@ namespace TrueforceForAll.Plugin
                     }
                     else if (want == null)
                     {
-                        if (!EvSwitch(leds, ch, _evStageHome)) return;      // tried again on the next pass
+                        if (!EvSwitch(leds, ch, _evStageHome))
+                        {
+                            // Tried again shortly, not on the one second poll.
+                            EvWakeAt(EvNowMs() + EventWriteRetryRules.RetryMs(1));
+                            return;
+                        }
                         _evStageShowing = false; _evOnWheel = null;
+                        EvWriteOk();
                         sel = ch.KnownSelection;
                     }
                     else
                     {
                         // Another frame of the same event, or another event.
-                        if (!ReferenceEquals(want, _evOnWheel) && EvStageWrite(leds, ch, _evStageDir, want))
-                            _evOnWheel = want;
+                        if (!ReferenceEquals(want, _evOnWheel) && !EvWriteWaiting(now))
+                        {
+                            if (EvStageWrite(leds, ch, _evStageDir, want)) { _evOnWheel = want; EvWriteOk(); }
+                            else EvWriteFailed();
+                        }
                         return;
                     }
                 }
@@ -950,9 +1040,12 @@ namespace TrueforceForAll.Plugin
                     }
                     else
                     {
-                        if (!ReferenceEquals(want, _evOnWheel)
-                            && EvWrite(leds, ch, _evSlot, _evRev.DirectionWire, want.Wire, want.Counter))
-                            _evOnWheel = want;
+                        if (!ReferenceEquals(want, _evOnWheel) && !EvWriteWaiting(now))
+                        {
+                            if (EvWrite(leds, ch, _evSlot, _evRev.DirectionWire, want.Wire, want.Counter))
+                            { _evOnWheel = want; EvWriteOk(); }
+                            else EvWriteFailed();
+                        }
                         return;
                     }
                 }
@@ -976,8 +1069,14 @@ namespace TrueforceForAll.Plugin
                         if (ch.KnownSelection != sel) return;
                     }
                     int slot = sel - 5;
+                    // A read that just failed is spaced like a write that did.
+                    if (EvWriteWaiting(now)) return;
                     WheelLedChannel.WheelLedSlot rev;
-                    if (!ch.TryReadSlot(slot, out rev, quiet: true) || rev?.Rgb == null
+                    // One reply window: the flash waits behind this read, and
+                    // one that goes unanswered is tried again in a moment. It
+                    // used to wait two windows and then for the one second
+                    // poll, by which time the redline was over.
+                    if (!ch.TryReadSlot(slot, out rev, quiet: true, replyWindows: 1) || rev?.Rgb == null
                         || rev.Rgb.Length < WheelLedChannel.LedCount * 3)
                     {
                         if (!_evReadWarned)
@@ -985,6 +1084,7 @@ namespace TrueforceForAll.Plugin
                             _evReadWarned = true;
                             EvLog($"CUSTOM {slot + 1} could not be read, so no event color was written.");
                         }
+                        EvWriteFailed();
                         return;     // never write over a slot whose colors we could not capture
                     }
                     _evReadWarned = false;
@@ -994,12 +1094,15 @@ namespace TrueforceForAll.Plugin
                         // Not acknowledged, which does not mean it did not land.
                         // Keep what the slot held, so the slot is never read
                         // again as its own colors while an event picture may be
-                        // in it. The next pass tries the picture again; the end
-                        // of the event writes the colors back.
+                        // in it. The picture is tried again in a moment (not on
+                        // the one second poll, which a redline rarely outlasts);
+                        // the end of the event writes the colors back.
                         _evOnWheel = EvUnknown;
+                        EvWriteFailed();
                         return;
                     }
                     _evOnWheel = want;
+                    EvWriteOk();
                     return;
                 }
 
@@ -1011,6 +1114,7 @@ namespace TrueforceForAll.Plugin
         {
             _evOnWheel = null; _evRev = null; _evSlot = -1; _evWheelBytes = null;
             _evBackFails = 0; _evBackRetryAtMs = 0;
+            EvWriteOk();
         }
 
         /// <summary>Where the wheel is, asked of the wheel, or the last known
@@ -1030,7 +1134,11 @@ namespace TrueforceForAll.Plugin
         private bool EvPutBack(RpmLedController leds, WheelLedChannel ch, int sel, bool live, bool force)
         {
             long now = EvNowMs();
-            if (!force && now < _evBackRetryAtMs) return false;
+            if (!force && now < _evBackRetryAtMs)
+            {
+                EvWakeAt(_evBackRetryAtMs);     // back when it is due, not a poll later
+                return false;
+            }
             if (EvWrite(leds, ch, _evSlot, _evRev.DirectionWire, _evRev.Rgb, EvCountBack))
             {
                 if (_evBackFails > 0) EvLog($"CUSTOM {_evSlot + 1} has its own colors back.");
@@ -1039,8 +1147,13 @@ namespace TrueforceForAll.Plugin
             }
             if (_evBackFails == 0) EvLog($"CUSTOM {_evSlot + 1} could not be given its own colors back; trying again.");
             bool away = sel != 5 + _evSlot;
-            _evBackFails = Math.Min(_evBackFails + 1, 4);
-            _evBackRetryAtMs = now + EventPutBackRules.RetryMs(_evBackFails, away && live);
+            // What the slot holds is no longer known (the write may have
+            // landed), so an event that starts while this waits writes its
+            // picture again instead of trusting that the old one is still up.
+            _evOnWheel = EvUnknown;
+            _evBackFails = Math.Min(_evBackFails + 1, EventPutBackRules.MaxFails);
+            _evBackRetryAtMs = EvNowMs() + EventPutBackRules.RetryMs(_evBackFails, away && live);
+            EvWakeAt(_evBackRetryAtMs);
             // The write's first step selects the slot, acknowledged or not. If
             // the wheel had been moved to another pattern, put it back there.
             if (away) EvSelectBack(leds, ch, sel, 5 + _evSlot);
@@ -1167,6 +1280,10 @@ namespace TrueforceForAll.Plugin
                 return;
             }
 
+            // A write or a switch that just failed is spaced, and the worker is
+            // asked back for when the spacing ends.
+            if (EvWriteWaiting(now)) return;
+
             if (_evStageHome != home)
             {
                 _evStageHome = home;
@@ -1175,7 +1292,7 @@ namespace TrueforceForAll.Plugin
             _evStageShowing = true;     // before the wheel moves, so nobody reads the move as the user's
             bool same = _evStageDir == dir && _evStageBytes != null && _evStageBytes.SequenceEqual(want.Wire);
             bool ok = same ? EvSwitch(leds, ch, 5 + _evStageSlot) : EvStageWrite(leds, ch, dir, want);
-            if (ok) _evOnWheel = want;
+            if (ok) { _evOnWheel = want; EvWriteOk(); }
             else
             {
                 _evStageShowing = false;
@@ -1183,6 +1300,7 @@ namespace TrueforceForAll.Plugin
                 // not. Left there, the next read would take it for the user's
                 // choice and the sweep would be lost.
                 EvSelectBack(leds, ch, home, 5 + _evStageSlot);
+                EvWriteFailed();
             }
         }
 

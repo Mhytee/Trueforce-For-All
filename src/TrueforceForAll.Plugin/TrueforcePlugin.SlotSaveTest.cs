@@ -1945,5 +1945,327 @@ namespace TrueforceForAll.Plugin
             string summary = "SAVEPROBE done. " + (verdict.Count > 0 ? verdict[verdict.Count - 1] : stoppedWhy ?? "No result.");
             finished?.Invoke(sb.ToString(), summary, true);
         }
+
+        // =====================================================================
+        // DARKWRITETEST: can a color write on a dark strip go without the one
+        // LED it lights?
+        // =====================================================================
+        //
+        // A slot write lights at least one LED while it runs (TryWriteSlot's
+        // floor step). At the redline the color is written while the flash is
+        // dark, so that LED ticks on for about 10 ms just after the bar goes
+        // out, the moment a driver shifts on (review, 2026-12-11). Two ways
+        // round it, neither proven: write at level 0 (an old note says the
+        // colors then do not show, from a time the strip stayed dark after),
+        // or take the wheel's brightness to 0 around the write and put it back
+        // (owner, 2026-12-11: 0 is fully dark, and the wheel keeps it).
+        //
+        // The test plays the redline at the desk each way in turn: the bar lit,
+        // then dark, the color written 30 ms into the dark, lit again at 185 ms,
+        // dark, lit, the way the flash does it. The color alternates red and
+        // blue at every write, so a flash that comes up in the color it had
+        // before is plain to see, and the status line says which color each
+        // flash should be. The owner watches for the tick and for the color;
+        // the report has the timings and a read-back of every write.
+        //
+        // Desk only. The slot is backed up first through BorrowSlot and put
+        // back after (the showing slot when it is one of the user's own
+        // patterns, the lent one over a built-in sweep). The brightness round
+        // reads the brightness before every write, never sets one it could not
+        // put back, puts it back after every write and checks it at the end.
+
+        private const int DarkTestCycles = 6;
+        private const int DarkTestLitMs = 700;     // the bar lit before each redline
+        private const int DarkTestLeadMs = 30;     // the color write this far into the dark
+        private const int DarkTestHalfMs = 185;    // one flash state, as the shipped looks
+
+        private static void DarkLog(string m) => SimHub.Logging.Current.Info("[TF4ALL] [DARKWRITETEST] " + m);
+
+        private sealed class DarkRound
+        {
+            public WheelLedChannel.DarkSlotWrite Mode;
+            public string Label, Watch, Skipped;
+            public readonly List<double> WriteMs = new List<double>();
+            public int Writes, Failures, ReadbackWrong, Late;
+        }
+
+        /// <summary>Start DARKWRITETEST. Same contract and conditions as
+        /// SELDELAYTEST, without a power pull.</summary>
+        public string StartDarkWriteTest(Action<string> status, Action<string, string, bool> finished)
+        {
+            if (MasterMode == TrueforceMasterMode.Off) return "the plugin is switched off";
+            var ch = _rpmLeds?.Channel;
+            if (ch == null || !WheelHasSelectableLightPattern)
+                return "this needs a wheel with LIGHTSYNC custom slots (G PRO or RS50)";
+            if (_fxTestMode != 0 || _autoTuner != null || _dampCalActiveZero)
+                return "another bench test is using the wheel. Let it finish first";
+            if (!NothingIsPlaying)
+                return "run it with no game running";
+            if (!EnsureLedChannelOpen()) return "could not reach the wheel";
+            int home = ch.KnownSelection;
+            if (home < 1 || home > 9)
+                return "the wheel has not said which pattern it is on. Pick a pattern on the LIGHTSYNC tab first";
+            if (HeldBorrowedSlot() >= 0)
+                return "a library pattern is on loan to one of the wheel's slots. Pick a built-in sweep or one of the "
+                     + "five custom slots first";
+            if (Interlocked.CompareExchange(ref _flashTestRunning, 1, 0) != 0)
+                return "a test is already running";
+
+            var t = new Thread(() =>
+            {
+                try { RunDarkWriteTest(home, status, finished); }
+                catch (Exception ex)
+                {
+                    DarkLog("failed: " + ex);
+                    try
+                    {
+                        finished?.Invoke("The test failed: " + ex.Message + ". If the rev lights look dim or dark, set the "
+                                         + "brightness again on the LIGHTSYNC tab; if a slot looks wrong, pick your pattern "
+                                         + "again. See SimHub.txt.",
+                                         "DARKWRITETEST failed: " + ex.Message, true);
+                    }
+                    catch { }
+                }
+                finally { Interlocked.Exchange(ref _flashTestRunning, 0); }
+            })
+            { IsBackground = true, Name = "TF4ALL dark write test" };
+            t.Start();
+            return null;
+        }
+
+        private static void DarkSleepUntil(Stopwatch sw, long ms)
+        {
+            long left = ms - sw.ElapsedMilliseconds;
+            if (left > 0) Thread.Sleep((int)left);
+        }
+
+        private void RunDarkWriteTest(int home, Action<string> status, Action<string, string, bool> finished)
+        {
+            Action<string> say = m => { try { status?.Invoke("DARKWRITETEST: " + m); } catch { } };
+            var ch = _rpmLeds.Channel;
+            int steps = ch.StripLength;
+            string stoppedWhy = null;
+
+            int target = home >= 5 ? home - 5 : StageSlot();
+            if (target == NoStageSlot)
+            {
+                finished?.Invoke("Nothing was written: no slot could be read to lend to the test.",
+                                 "DARKWRITETEST stopped before writing anything: no slot to lend.", true);
+                return;
+            }
+            WheelLedChannel.WheelLedSlot own;
+            if (!ch.TryReadSlot(target, out own) || own?.Rgb == null)
+            {
+                finished?.Invoke($"Nothing was written: CUSTOM {target + 1} could not be read.",
+                                 "DARKWRITETEST stopped before writing anything: the slot could not be read.", true);
+                return;
+            }
+            bool loanWasOpen;
+            {
+                var store = SlotBackups;
+                var map = store.Load();
+                if (store.LastLoadCorrupt)
+                {
+                    finished?.Invoke("Nothing was written: the slot backup file could not be read.",
+                                     "DARKWRITETEST stopped before writing anything: backup file unreadable.", true);
+                    return;
+                }
+                string key;
+                var entry = LightSlotBackupStore.Find(map, SlotWheelId, target, out key);
+                loanWasOpen = entry != null && !entry.Restored;
+            }
+
+            int brightBefore = ch.TryReadBrightnessPercent();
+            DarkLog($"start: home effect {home}, CUSTOM {target + 1}, own colors {LightSlotBackupStore.ToHex(own.Rgb)} "
+                    + $"direction {own.DirectionWire}, brightness {brightBefore}%");
+
+            Func<byte, byte, byte, WheelLedChannel.WheelLedSlot> solid = (r, g, b) =>
+            {
+                var s = new WheelLedChannel.WheelLedSlot
+                {
+                    Slot = (byte)target, DirectionWire = own.DirectionWire, Rgb = new byte[WheelLedChannel.LedCount * 3],
+                };
+                for (int i = 0; i < WheelLedChannel.LedCount; i++) { s.Rgb[i * 3] = r; s.Rgb[i * 3 + 1] = g; s.Rgb[i * 3 + 2] = b; }
+                return s;
+            };
+            var red = solid(0xFF, 0x00, 0x00);
+            var blue = solid(0x00, 0x00, 0xFF);
+
+            var rounds = new List<DarkRound>
+            {
+                new DarkRound
+                {
+                    Mode = WheelLedChannel.DarkSlotWrite.Floor, Label = "Round 1 of 3, as it is now",
+                    Watch = "Watch for one LED ticking on just after the bar goes dark.",
+                },
+                new DarkRound
+                {
+                    Mode = WheelLedChannel.DarkSlotWrite.LevelZero, Label = "Round 2 of 3, written at level 0",
+                    Watch = "Watch whether each flash comes up in the NEW color, and for any LED in the dark.",
+                },
+                new DarkRound
+                {
+                    Mode = WheelLedChannel.DarkSlotWrite.BrightnessMask, Label = "Round 3 of 3, brightness taken to 0",
+                    Watch = "Watch for any LED in the dark, and whether each flash comes up in the new color.",
+                },
+            };
+
+            if (!_rpmLeds.TakeStripForBench(steps))
+            {
+                finished?.Invoke("Nothing was written: the strip could not be taken for the test.",
+                                 "DARKWRITETEST stopped before writing anything: the strip was busy.", true);
+                return;
+            }
+
+            bool loanOpened = false, borrowed = false;
+            string putBack = null;
+            try
+            {
+                string borrowMsg;
+                borrowed = BorrowSlot(red, out borrowMsg, rawColors: true);
+                if (!borrowed)
+                {
+                    stoppedWhy = "the first write did not land (" + (borrowMsg ?? "no detail") + "). Nothing else was written, "
+                               + "and the slot was given back.";
+                }
+                else
+                {
+                    loanOpened = !loanWasOpen;
+                    var showing = red;
+                    foreach (var r in rounds)
+                    {
+                        if (stoppedWhy != null) break;
+                        if (r.Mode == WheelLedChannel.DarkSlotWrite.BrightnessMask && brightBefore <= 0)
+                        {
+                            r.Skipped = brightBefore < 0 ? "skipped: this wheel's brightness could not be read."
+                                                         : "skipped: the brightness is already 0.";
+                            continue;
+                        }
+                        for (int s = 3; s > 0; s--)
+                        {
+                            ch.SetLevel(steps);
+                            say($"{r.Label} starts in {s} s. {r.Watch}");
+                            Thread.Sleep(1000);
+                        }
+                        for (int i = 1; i <= DarkTestCycles; i++)
+                        {
+                            if (!ch.IsReady) { stoppedWhy = "the wheel went away."; break; }
+                            var next = ReferenceEquals(showing, red) ? blue : red;
+                            string name = ReferenceEquals(next, red) ? "red" : "blue";
+                            say($"{r.Label}: redline {i} of {DarkTestCycles}. The flash should come up {name}. {r.Watch}");
+
+                            ch.SetLevel(steps);
+                            Thread.Sleep(DarkTestLitMs);
+                            // The redline: dark at once, the color written a little
+                            // into the dark, lit at the end of the first state.
+                            var sw = Stopwatch.StartNew();
+                            ch.SetLevel(0, urgent: true);
+                            DarkSleepUntil(sw, DarkTestLeadMs);
+                            double t0 = sw.Elapsed.TotalMilliseconds;
+                            bool ok = ch.TryWriteSlot(next, 0, quiet: true, dark: r.Mode);
+                            r.WriteMs.Add(sw.Elapsed.TotalMilliseconds - t0);
+                            r.Writes++;
+                            if (!ok) r.Failures++;
+                            if (sw.ElapsedMilliseconds > DarkTestHalfMs) r.Late++;
+                            DarkSleepUntil(sw, DarkTestHalfMs);
+                            ch.SetLevel(steps, urgent: true);
+                            DarkSleepUntil(sw, 2 * DarkTestHalfMs);
+                            ch.SetLevel(0, urgent: true);
+                            DarkSleepUntil(sw, 3 * DarkTestHalfMs);
+                            ch.SetLevel(steps, urgent: true);
+                            DarkSleepUntil(sw, 4 * DarkTestHalfMs);
+
+                            // What the slot holds, outside the timing.
+                            WheelLedChannel.WheelLedSlot back;
+                            bool same = ch.TryReadSlot(target, out back, quiet: true) && back?.Rgb != null
+                                        && back.Rgb.Length >= next.Rgb.Length
+                                        && back.Rgb.Take(next.Rgb.Length).SequenceEqual(next.Rgb);
+                            if (!same) r.ReadbackWrong++;
+                            if (same || ok) showing = next;
+                            DarkLog($"{r.Label}: write {i} ({name}) {r.WriteMs[r.WriteMs.Count - 1]:0.0} ms"
+                                    + $"{(ok ? "" : " NOT CONFIRMED")}, read back {(same ? "right" : "WRONG")}"
+                                    + $"{(sw.ElapsedMilliseconds > 4 * DarkTestHalfMs + 50 ? ", ran late" : "")}");
+                        }
+                        // The brightness goes back after every masked write; this
+                        // is the belt to those braces.
+                        if (ch.BrightnessOwed >= 0) ch.RestoreOwedBrightness();
+                    }
+                }
+            }
+            finally
+            {
+                // The brightness first: it is the user's own setting, and a rev
+                // bar left at 0 looks like a dead wheel.
+                if (ch.BrightnessOwed >= 0) ch.RestoreOwedBrightness();
+                // A first write that failed can still have opened the loan (the
+                // backup goes to disk first) and selected the slot: give it back
+                // too, so the wheel is not left on a borrowed, often black slot.
+                bool loanHeld = borrowed ? loanOpened : (!loanWasOpen && HeldBorrowedSlot() == target);
+                if (borrowed || loanHeld)
+                {
+                    bool ok = true;
+                    string m = null;
+                    if (loanHeld) ok = RestoreSlot(target, out m);
+                    else ok = ch.TryWriteSlot(own);
+                    // A slot write selects the slot, so a sweep has to go home.
+                    if (home <= 4) ok &= ch.SelectPatternNow(home, evenIfKnown: true);
+                    putBack = ok
+                        ? "The slot and the pattern were put back as they were."
+                        : "Putting the slot back did not fully confirm" + (m != null ? " (" + m + ")" : "")
+                          + $". Check the LIGHTSYNC tab, and SLOTRESTORE{target + 1} if CUSTOM {target + 1} looks wrong.";
+                }
+                // Again, now that putting the slot back may have opened the
+                // connection afresh after the wheel dropped mid-round.
+                if (ch.BrightnessOwed >= 0 && (ch.IsReady || EnsureLedChannelOpen())) ch.RestoreOwedBrightness();
+                _rpmLeds.ReleaseStripFromBench();
+            }
+
+            int brightAfter = ch.TryReadBrightnessPercent();
+            int owed = ch.BrightnessOwed;
+
+            var sb = new StringBuilder();
+            sb.Append("Dark write test: can the color be written on a dark strip without one LED ticking on?\n\n");
+            sb.Append($"CUSTOM {target + 1}, {(home >= 5 ? "the pattern showing" : "lent over built-in sweep " + home)}. "
+                    + $"Each round: {DarkTestCycles} redlines, the color written {DarkTestLeadMs} ms into the dark, "
+                    + $"lit again at {DarkTestHalfMs} ms, red and blue taking turns.\n\n");
+            foreach (var r in rounds)
+            {
+                sb.Append(r.Label).Append(": ");
+                if (r.Skipped != null) { sb.Append(r.Skipped).Append('\n'); continue; }
+                if (r.Writes == 0) { sb.Append("not run.\n"); continue; }
+                var ms = r.WriteMs.OrderBy(x => x).ToList();
+                sb.Append($"{r.Writes} writes, {ms[ms.Count / 2]:0} ms typical, {ms[ms.Count - 1]:0} ms longest; "
+                        + $"{r.Failures} not confirmed; slot read back wrong {r.ReadbackWrong} times; "
+                        + $"{r.Late} ran past the lit edge.\n");
+            }
+            sb.Append('\n');
+            sb.Append($"Brightness: {brightBefore}% before, {brightAfter}% after"
+                    + (owed >= 0 ? $". IT DID NOT GO BACK: set it again on the LIGHTSYNC tab (it was {brightBefore}%)." : ".")
+                    + $" Masked writes: {ch.BrightnessMasks}.\n");
+            if (putBack != null) sb.Append(putBack).Append('\n');
+            if (stoppedWhy != null) sb.Append("Stopped early: ").Append(stoppedWhy).Append('\n');
+            sb.Append("\nWhat to report: in each round, did one LED tick on in the dark, and did each flash come up in "
+                    + "the new color (the status line said which)?");
+            foreach (var line in sb.ToString().Split('\n')) DarkLog(line.TrimEnd('\r'));
+
+            string summary = "DARKWRITETEST done. "
+                + (owed >= 0 ? $"The brightness did not go back: set it again on the LIGHTSYNC tab (it was {brightBefore}%)."
+                   : stoppedWhy != null ? "Stopped early: " + stoppedWhy
+                   : "Which rounds showed a tick, and which showed the new color?");
+            finished?.Invoke(sb.ToString(), summary, true);
+        }
+
+        /// <summary>DEV (DARKWRITE): how event lighting and every other slot
+        /// write handle a strip meant to be dark, for the rest of this SimHub
+        /// run: one LED lit for the write (as shipped), or the write at level 0.
+        /// Returns the mode now in force.</summary>
+        public WheelLedChannel.DarkSlotWrite ToggleDarkWrite()
+        {
+            var next = WheelLedChannel.DarkWriteDefault == WheelLedChannel.DarkSlotWrite.LevelZero
+                ? WheelLedChannel.DarkSlotWrite.Floor : WheelLedChannel.DarkSlotWrite.LevelZero;
+            WheelLedChannel.DarkWriteDefault = next;
+            SimHub.Logging.Current.Info($"[TF4ALL] [DARKWRITE] slot writes on a dark strip: {next}");
+            return next;
+        }
     }
 }

@@ -55,17 +55,68 @@ namespace TrueforceForAll.Plugin
     public static class EventPutBackRules
     {
         /// <summary>The wait after the <paramref name="fails"/>th failed attempt
-        /// in a row: 1, 2, 4, then 8 s. 8 s keeps a select step going out well
-        /// inside the shortest quiet the wheel was seen to save after, so an
-        /// event color is not saved while it waits. 30 s instead when the
-        /// wheel is on another pattern while driving: each attempt selects the
-        /// owed slot for a moment, which shows on the rim.</summary>
+        /// in a row: a tenth of a second, 0.3 s, then 1, 2, 4 and 8 s.
+        ///
+        /// The first two are short because the event color is on the rev bar
+        /// for as long as this waits, and a failed attempt nearly always means
+        /// the wheel was busy for a moment, not that it has stopped answering.
+        /// The first wait used to be a whole second, which a driver sees as
+        /// the redline color hanging on after the shift (an RS50 tester,
+        /// 2026-12-10). Each attempt has already sent the colors, read the slot
+        /// back and sent them once more where they had not landed, so a failure
+        /// here is rare.
+        ///
+        /// 8 s keeps a select step going out well inside the shortest quiet
+        /// the wheel was seen to save after, so an event color is not saved
+        /// while it waits.
+        ///
+        /// With the wheel on another pattern while driving it is 1, 2, 4, then
+        /// 30 s, as it always was: each attempt selects the owed slot for a
+        /// moment, which shows on the rim, and the event color is not on the
+        /// bar to begin with.</summary>
         public static int RetryMs(int fails, bool awayWhileDriving)
         {
-            if (fails <= 1) return 1000;
-            if (fails == 2) return 2000;
-            if (fails == 3) return 4000;
-            return awayWhileDriving ? 30000 : EventLookRules.HoldOffMs;
+            if (awayWhileDriving)
+            {
+                if (fails <= 1) return 1000;
+                if (fails == 2) return 2000;
+                if (fails == 3) return 4000;
+                return 30000;
+            }
+            if (fails <= 1) return 100;
+            if (fails == 2) return 300;
+            if (fails == 3) return 1000;
+            if (fails == 4) return 2000;
+            if (fails == 5) return 4000;
+            return EventLookRules.HoldOffMs;
         }
+
+        /// <summary>Where the count of failures in a row stops rising: the
+        /// step the wait settles on.</summary>
+        public const int MaxFails = 6;
+    }
+
+    /// <summary>When to try again after an event's own picture could not be
+    /// put on the wheel (a slot write or a switch that failed). Soon, because
+    /// a redline is over in well under a second and the one second poll this
+    /// used to wait for rarely came in time; then less soon, because every
+    /// failed attempt holds the level writes (the flash) while it waits on
+    /// the wheel.</summary>
+    public static class EventWriteRetryRules
+    {
+        /// <summary>The wait after the <paramref name="fails"/>th failed
+        /// attempt in a row: 60 ms, 250 ms, then a second.</summary>
+        public static int RetryMs(int fails)
+        {
+            if (fails <= 1) return 60;
+            if (fails == 2) return 250;
+            return 1000;
+        }
+
+        public const int MaxFails = 3;
+
+        /// <summary>How long after its last retry time a count of failures
+        /// stops counting as "in a row".</summary>
+        public const int ForgetAfterMs = 2000;
     }
 }

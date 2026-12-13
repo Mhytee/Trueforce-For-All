@@ -77,21 +77,38 @@ namespace TrueforceForAll.Core.Tests
     public class EventPutBackRulesTests
     {
         [Fact]
-        public void TheWaitDoublesThenSettles()
+        public void TheFirstTriesComeQuicklyThenTheWaitDoublesAndSettles()
         {
-            Assert.Equal(1000, EventPutBackRules.RetryMs(1, false));
-            Assert.Equal(2000, EventPutBackRules.RetryMs(2, false));
-            Assert.Equal(4000, EventPutBackRules.RetryMs(3, false));
-            Assert.Equal(EventLookRules.HoldOffMs, EventPutBackRules.RetryMs(4, false));
+            // The event color is on the rev bar for as long as this waits, so
+            // the first two retries are short: a second here was the redline
+            // color hanging on after the shift (an RS50 tester, 2026-12-10).
+            Assert.Equal(100, EventPutBackRules.RetryMs(1, false));
+            Assert.Equal(300, EventPutBackRules.RetryMs(2, false));
+            Assert.Equal(1000, EventPutBackRules.RetryMs(3, false));
+            Assert.Equal(2000, EventPutBackRules.RetryMs(4, false));
+            Assert.Equal(4000, EventPutBackRules.RetryMs(5, false));
+            Assert.Equal(EventLookRules.HoldOffMs, EventPutBackRules.RetryMs(EventPutBackRules.MaxFails, false));
             Assert.Equal(EventLookRules.HoldOffMs, EventPutBackRules.RetryMs(40, false));
         }
 
         [Fact]
-        public void WhileDrivingOnAnotherPatternItWaitsLonger()
+        public void TheWaitNeverGetsShorterAsFailuresMount()
         {
-            // Each attempt selects the owed slot for a moment, which shows.
+            foreach (bool away in new[] { false, true })
+                for (int n = 1; n < 12; n++)
+                    Assert.True(EventPutBackRules.RetryMs(n + 1, away) >= EventPutBackRules.RetryMs(n, away));
+        }
+
+        [Fact]
+        public void WhileDrivingOnAnotherPatternItWaitsAsLongAsItAlwaysDid()
+        {
+            // Each attempt selects the owed slot for a moment, which shows on
+            // the rim, and the event color is not on the bar to begin with.
+            Assert.Equal(1000, EventPutBackRules.RetryMs(1, true));
+            Assert.Equal(2000, EventPutBackRules.RetryMs(2, true));
             Assert.Equal(4000, EventPutBackRules.RetryMs(3, true));
             Assert.Equal(30000, EventPutBackRules.RetryMs(4, true));
+            Assert.Equal(30000, EventPutBackRules.RetryMs(EventPutBackRules.MaxFails, true));
         }
 
         [Fact]
@@ -100,7 +117,38 @@ namespace TrueforceForAll.Core.Tests
             // Measured on the wheel: 16 s of quiet did not save. Every attempt
             // starts with a select step, so two of them must fit inside that,
             // or an event color could be saved while the colors wait to go back.
-            Assert.True(EventPutBackRules.RetryMs(4, false) * 2 <= EventLookRules.SaveQuietLoMs);
+            Assert.True(EventPutBackRules.RetryMs(EventPutBackRules.MaxFails, false) * 2 <= EventLookRules.SaveQuietLoMs);
+        }
+    }
+
+    public class EventWriteRetryRulesTests
+    {
+        [Fact]
+        public void AFailedEventPictureIsTriedAgainWellInsideARedline()
+        {
+            // The one second poll this used to wait for rarely came before the
+            // redline was over. Two tries now fit inside a third of a second.
+            Assert.Equal(60, EventWriteRetryRules.RetryMs(1));
+            Assert.Equal(250, EventWriteRetryRules.RetryMs(2));
+            Assert.True(EventWriteRetryRules.RetryMs(1) + EventWriteRetryRules.RetryMs(2) < 350);
+        }
+
+        [Fact]
+        public void ThenItBacksOffToTheOldPace()
+        {
+            // Every failed attempt holds the level writes while it waits on the
+            // wheel, so a wheel that keeps failing is not asked ten times a second.
+            Assert.Equal(1000, EventWriteRetryRules.RetryMs(EventWriteRetryRules.MaxFails));
+            Assert.Equal(1000, EventWriteRetryRules.RetryMs(50));
+        }
+
+        [Fact]
+        public void FailuresOnlyCountAsARunWhileTheyAreCloseTogether()
+        {
+            // A count left standing when an event ended must not make a single
+            // miss minutes later wait a second. It is forgotten once the
+            // longest wait has passed with room to spare.
+            Assert.True(EventWriteRetryRules.ForgetAfterMs > EventWriteRetryRules.RetryMs(EventWriteRetryRules.MaxFails));
         }
     }
 }

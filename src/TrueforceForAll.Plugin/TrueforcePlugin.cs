@@ -550,6 +550,12 @@ namespace TrueforceForAll.Plugin
         private int _recoveryInProgress;
         private long _lastRecoveryAttemptTicks;
         private static readonly long RecoveryIntervalTicks = Stopwatch.Frequency * 3; // 3 s
+        // A wheel that is on the bus but will not open (TryBringUpDevice threw):
+        // how many such failures in a row before the watchdog slows down, and
+        // to what. Reset by a success and by the wheel leaving the bus.
+        private static readonly long RecoverySlowIntervalTicks = Stopwatch.Frequency * 15;
+        private const int BringUpSlowAfter = 3;
+        private int _bringUpFailStreak;
         // Throttle for the stream-fault reason line (LogStreamFaultReason).
         // A wheel on a dying port or hub re-attaches and re-faults on every
         // 3 s recovery cycle, and an Error carrying a full stack per cycle is
@@ -1235,8 +1241,14 @@ namespace TrueforceForAll.Plugin
                     return Loc.T("Plugin_MasterGain0Slide");
 
                 // 3. G HUB blocking wheel access. Ranks above "wheel not
-                //    detected" because G HUB is the actual cause.
-                if (_isGHubRunning)
+                //    detected" because G HUB is the likeliest cause of that.
+                //    Only while the wheel or the stream is actually not up:
+                //    the plugin attaches beside an open G HUB now, and naming
+                //    it here whenever its window was open hid every real
+                //    cause below (no telemetry, effects off, capture not
+                //    attached) behind advice to close a program that was not
+                //    in the way.
+                if (_isGHubRunning && !(WheelStatusOk && StreamStatusOk))
                     return GHubQuietDiagnosticMessage;
 
                 // 4. Wheel device state. WheelStatus is set by the discovery
@@ -5598,6 +5610,15 @@ namespace TrueforceForAll.Plugin
                 // a minute it had nothing to do with.
                 if (!WheelPcModeSwitch.AnyPresent()) return;
 
+                // Not while the G HUB window is open. G HUB makes this switch
+                // itself (opening it once is the standing advice for a wheel
+                // that will not take ours), and a second program opening the
+                // wheel to send the same command while G HUB is detecting and
+                // switching it helps nothing. The watchdog used to stand aside
+                // for G HUB altogether, which kept this out of its way; now
+                // that the watchdog runs beside it, this one write still does.
+                if (_isGHubRunning) return;
+
                 long now = Stopwatch.GetTimestamp();
                 if (_lastPcModeSwitchTicks != 0
                     && now - _lastPcModeSwitchTicks < Stopwatch.Frequency * 60)
@@ -5651,8 +5672,8 @@ namespace TrueforceForAll.Plugin
                     SimHub.Logging.Current.Warn(
                         "[TF4ALL] No supported wheel found. Make sure a supported wheel " +
                         "(G PRO / RS50 / G923) is plugged in. If it is, open G HUB once and let it " +
-                        "finish detecting the wheel, then close G HUB (it must stay closed while this " +
-                        "plugin runs) and restart SimHub. Retrying quietly; one line a minute from now on.");
+                        "finish detecting the wheel, then close G HUB and restart SimHub. " +
+                        "Retrying quietly; one line a minute from now on.");
                     _lastWheelMissLogTicks = nowTicks;
                     _wheelMissesSinceLog = 0;
                 }
@@ -5993,7 +6014,13 @@ namespace TrueforceForAll.Plugin
         private bool TryBringUpDevice()
         {
             WheelMatch match;
-            if (!DiscoverWheel(out match)) return false;
+            if (!DiscoverWheel(out match))
+            {
+                // No wheel at all is not a wheel that will not open: back to
+                // the short retry, so one plugged in is picked up at once.
+                System.Threading.Interlocked.Exchange(ref _bringUpFailStreak, 0);
+                return false;
+            }
 
             try
             {
@@ -6598,10 +6625,19 @@ namespace TrueforceForAll.Plugin
             {
                 _streamStatus = $"Init failed: {ex.Message}";
                 _streamIsRunning = false;
-                SimHub.Logging.Current.Error("[TF4ALL] Init failed", ex);
+                // In full once per run of failures, then a line every twentieth.
+                // The watchdog comes back for as long as the wheel will not open
+                // (another program holding its Trueforce interface, for one),
+                // and a stack trace every time buried the rest of the log.
+                int streak = System.Threading.Interlocked.Increment(ref _bringUpFailStreak);
+                if (streak == 1) SimHub.Logging.Current.Error("[TF4ALL] Init failed", ex);
+                else if (streak % 20 == 0)
+                    SimHub.Logging.Current.Info(
+                        $"[TF4ALL] Init is still failing after {streak} attempts: {ex.Message}");
                 CleanupDevice();
                 return false;
             }
+            System.Threading.Interlocked.Exchange(ref _bringUpFailStreak, 0);
             // Back after a faulted stream: the steering rotation starts over
             // now that the wheel, its reader and the capture exist again.
             if (_rangeFaultSeen) { _rangeFaultSeen = false; _rangeWheelLost = true; }
@@ -8815,6 +8851,9 @@ namespace TrueforceForAll.Plugin
             // Surfaced in the UI as a warning banner because the G HUB UI can
             // block our HID open call and is a common "wheel doesn't respond"
             // cause. Only lghub.exe counts here (not the background agent).
+            // Since 2026-12-10 it is information only: nothing stands aside
+            // for it any more except the self-test's active probe (see
+            // MaybeRecoverDevice and MaybeRediscoverWheel for why).
             {
                 long nowG = Stopwatch.GetTimestamp();
                 if (nowG - _lastGHubCheckTicks > GHubCheckIntervalTicks)
@@ -8844,10 +8883,14 @@ namespace TrueforceForAll.Plugin
                         _gHubLastLoggedState = running;
                         SimHub.Logging.Current.Info(
                             running
-                                ? "[TF4ALL] Logitech G HUB detected. It claims the wheel's HID interface and blocks Trueforce. Close G HUB and restart SimHub."
-                                : "[TF4ALL] Logitech G HUB no longer detected. Wheel access should be available again.");
+                                ? "[TF4ALL] Logitech G HUB detected (its window is open). The wheel usually works beside it and the plugin keeps looking for the wheel and reopening it as normal; if the wheel does not respond, closing G HUB is the first thing to try."
+                                : "[TF4ALL] Logitech G HUB no longer detected.");
                         SimHub.Logging.Current.Info(
                             "[TF4ALL] Logitech processes running: " + SnapshotLogitechProcesses());
+                        // G HUB closing is the likeliest reason a wheel that would
+                        // not open now will: back to the short retry at once, not
+                        // after what is left of a slow one.
+                        if (!running) System.Threading.Interlocked.Exchange(ref _bringUpFailStreak, 0);
                     }
                     _isGHubRunning = running;
                 }
@@ -18852,7 +18895,19 @@ namespace TrueforceForAll.Plugin
                                                    out slotFitToRead, out homeUnused);
             try
             {
-                return BorrowSlotCore(want, out message, displayLevel, slotName, permanent, rawColors, slotFitToRead);
+                var chB = _rpmLeds.Channel;
+                bool wasReady = chB.IsReady;
+                bool ok = BorrowSlotCore(want, out message, displayLevel, slotName, permanent, rawColors, slotFitToRead);
+                // The connection turned out to be dead: the wheel was switched
+                // off and on again with nothing driving the bar, so nothing had
+                // noticed, and the first read or write here was what found out.
+                // It is marked lost now. Open it again and go through once
+                // more, instead of failing a pick the user then has to repeat.
+                // Only for that case: a write the wheel merely did not confirm
+                // leaves the channel up and is not repeated here.
+                if (!ok && wasReady && !chB.IsReady && EnsureLedChannelOpen())
+                    ok = BorrowSlotCore(want, out message, displayLevel, slotName, permanent, rawColors, slotFitToRead);
+                return ok;
             }
             finally { if (noted) EventLightsEndSlotWrite(); }
         }
@@ -19086,7 +19141,13 @@ namespace TrueforceForAll.Plugin
                                                    out fitUnused, out back);
             try
             {
-                return RestoreSlotCore(ch, slot, out message, undoBlank);
+                bool ok = RestoreSlotCore(ch, slot, out message, undoBlank);
+                // The same as in BorrowSlot: a connection that was dead without
+                // anything having noticed is opened again and the restore gone
+                // through once more.
+                if (!ok && !ch.IsReady && EnsureLedChannelOpen())
+                    ok = RestoreSlotCore(ch, slot, out message, undoBlank);
+                return ok;
             }
             finally
             {
@@ -39150,7 +39211,15 @@ namespace TrueforceForAll.Plugin
                              && MasterMode != TrueforceMasterMode.Off;
             if (known && !psRecheck) return;
             if (System.Threading.Volatile.Read(ref _recoveryInProgress) != 0) return;
-            if (_isGHubRunning) return;   // it holds the HID; nothing to find until it closes
+            // Not skipped while the G HUB window is open, as it was until
+            // 2026-12-10. Looking for the wheel is a list of what is on the
+            // bus and opens nothing, so G HUB cannot be in its way, and the
+            // wheel is found and works beside G HUB in practice (owner). The
+            // skip left a wheel that was missed at startup (still booting,
+            // switched on late) undetected for as long as G HUB stayed open.
+            // The one thing a miss does open is a PlayStation-mode G923, to
+            // send it the PC-mode switch; that still stands aside for G HUB
+            // (MaybeSwitchG923PsToPcMode).
 
             long now = Stopwatch.GetTimestamp();
             if (now - _lastRecoveryAttemptTicks < RecoveryIntervalTicks) return;
@@ -39194,15 +39263,24 @@ namespace TrueforceForAll.Plugin
             bool needsRecovery = d == null || d.StreamFaulted;
             if (!needsRecovery) return;
 
-            // G HUB holds the wheel's HID exclusively; opening would just
-            // fail. Skip while it's running; the first tick after the user
-            // closes G HUB clears this gate and recovery proceeds, so the
-            // wheel comes back with no plugin reload.
-            if (_isGHubRunning) return;
-
+            // Not skipped while the G HUB window is open, as it was until
+            // 2026-12-10 on the belief that G HUB holds the wheel's HID
+            // exclusively and an open would just fail. In practice the wheel
+            // opens and works beside G HUB (owner: people run with it open),
+            // and the skip did real harm: every Normal start faults its own
+            // stream three seconds in (the startup re-attach), so with the
+            // G HUB window open that stream stayed dead until G HUB was closed,
+            // and a wheel lost for any other reason was never brought back.
+            //
+            // Where the wheel is there and really will not open (something
+            // does hold it), the attempts are spaced out after the first few
+            // instead: each costs an HID open and a first-chance exception in
+            // the log.
             long now = Stopwatch.GetTimestamp();
+            long every = System.Threading.Volatile.Read(ref _bringUpFailStreak) >= BringUpSlowAfter
+                ? RecoverySlowIntervalTicks : RecoveryIntervalTicks;
             if (_lastRecoveryAttemptTicks != 0
-                && now - _lastRecoveryAttemptTicks < RecoveryIntervalTicks)
+                && now - _lastRecoveryAttemptTicks < every)
                 return;
             _lastRecoveryAttemptTicks = now;
             // Atomically claim the single-flight slot; if the UI-thread probe
@@ -39236,7 +39314,10 @@ namespace TrueforceForAll.Plugin
                     // A miss because no wheel is plugged in is reported by
                     // DiscoverWheel's own quieted streak; repeating it here every
                     // 3 s was a third of the log spam. Any other failure still logs.
-                    if (ok || _wheelMissStreak <= 1)
+                    // Nor is a wheel that is there and will not open, after the
+                    // first time (TryBringUpDevice logs why, once per run).
+                    if (ok || (_wheelMissStreak <= 1
+                               && System.Threading.Volatile.Read(ref _bringUpFailStreak) <= 1))
                         SimHub.Logging.Current.Info(ok
                             ? "[TF4ALL] Wheel re-attached; stream resumed."
                             : "[TF4ALL] Wheel re-attach failed; will keep retrying.");

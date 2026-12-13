@@ -531,6 +531,14 @@ namespace TrueforceForAll.Core
             _hbThread = null;      // the old sender sees it is no longer THE sender and ends
             _armed = false;
             _sentLevel = -1;
+            // The wheel came back with nothing of ours lit. Left at the level
+            // it was driving when the wheel went, a slot write on the new
+            // connection (giving a lent slot back, at exit too) lit that many
+            // LEDs and left them lit, since nothing armed is there to send the
+            // 0 afterwards. The controller sends a real level once it drives
+            // the bar again.
+            _level = 0;
+            _levelUrgent = false;
             foreach (var s in new[] { _short, _long, _veryLong })
             {
                 if (s == null) continue;
@@ -657,6 +665,34 @@ namespace TrueforceForAll.Core
                 _effectAtOpen = openEffect;
                 if (openEffect > 0) _knownSelection = openEffect;
 
+                // The color slot and brightness pages too, here, while the
+                // connection is new and nothing is queued on it. They used to
+                // be looked up at first use, which after a reconnect was in the
+                // middle of a drive with the bar running: the lookup failed, and
+                // every pattern that needs a slot write was refused while the
+                // rev bar carried on (owner's G PRO, 2026-12-08; an RS50 tester,
+                // 2026-12-10). Only on a ten-step strip: nothing writes a slot on
+                // any other, and a wheel without the pages is not asked twice
+                // more at every open. A miss here leaves the lookup at first use
+                // as the fallback.
+                //
+                // Brightness only once the slot page has answered. A lookup's
+                // answer does not say which page it is for, so after one that
+                // went unanswered, a second sent straight behind it could take
+                // the first one's late answer for its own, and brightness would
+                // then be written to the color slots' page.
+                if (_stripLen == LedCount)
+                {
+                    _idxSlot = TryGetFeature(PageSlotConfig);
+                    if (_idxSlot != 0) _idxBrightness = TryGetFeature(PageBrightness);
+                }
+
+                // A brightness a masked write could not confirm back before the
+                // connection went (DARKWRITETEST only) is put back now the wheel
+                // answers again: the wheel keeps it, and the plugin writes
+                // brightness nowhere else.
+                if (_brightnessOwed >= 0) RestoreOwedBrightnessLocked();
+
                 // Wake a dark panel HERE, at attach, rather than on the first
                 // rev level. A wheel whose fn2 answers 0 is displaying nothing
                 // and refuses every fn6 level with HID++ error 5, so the fn3
@@ -719,6 +755,7 @@ namespace TrueforceForAll.Core
             _stripLen = LedCount;
             _wokeDarkPanel = false;
             _ready = false;
+            _writeTimeouts = 0;
             // Feature indices are per-connection. _idxRev is re-resolved on every
             // open, but these short-circuit on a cached non-zero value, so a
             // reconnect (or a different base) would otherwise send a persistent
@@ -755,12 +792,35 @@ namespace TrueforceForAll.Core
             req[0] = _cmdShortRepId; req[1] = DevWired; req[2] = RootIndex; req[3] = RootGetFn;
             req[4] = (byte)(pageId >> 8); req[5] = (byte)(pageId & 0xFF); req[6] = 0x00;
 
+            // Once one lookup has been answered, the collection replies land
+            // on is known, and nothing reads it between our exchanges: the
+            // level pair's answers (at least one pair a second while the bar
+            // runs), the screen's and the wheel's announcements pile up on it.
+            // Empty it first, so the answer to THIS request is not behind them.
+            // A lookup made after the bar had been running used to give up four
+            // stale frames in and report the color slots absent (owner's
+            // G PRO, 2026-12-08: "slot write: 0x807B not present" after the
+            // light connection had reopened by itself).
+            var known = _replyStream;
+            if (known != null) DrainReplies(known);
+
             try { _cmdShort.Write(PadShort(req)); }
             catch (Exception ex) { _log($"[RPM-LED] getFeature write failed: {ex.Message}"); return 0; }
 
-            // Replies land on the largest collection (the 64-byte VERY_LONG /
-            // col03 on the G923 Xbox); read it first when there is no dedicated
-            // SHORT collection so we don't burn read timeouts on the command one.
+            // The known reply collection, and only that one: every later
+            // reply is read from it, so an answer that is not there is not
+            // anywhere, and trying the others would only wait out their
+            // timeouts with the connection's lock held.
+            if (known != null)
+            {
+                byte idx = ReadFeatureReply(known, pageId);
+                return idx == 0xFF ? (byte)0 : idx;
+            }
+
+            // The first lookup of a connection. Replies land on the largest
+            // collection (the 64-byte VERY_LONG / col03 on the G923 Xbox); read
+            // it first when there is no dedicated SHORT collection so we don't
+            // burn read timeouts on the command one.
             var replyOrder = _short != null
                 ? new[] { _long, _veryLong, _short }
                 : new[] { _veryLong, _long };
@@ -773,11 +833,21 @@ namespace TrueforceForAll.Core
             return 0;
         }
 
+        /// <summary>The longest one collection is read for a lookup's answer.
+        /// Two read timeouts (250 ms each) end it sooner on a collection that
+        /// carries nothing.</summary>
+        private const int FeatureReplyDeadlineMs = 600;
+
         private byte ReadFeatureReply(HidStream s, ushort pageId)
         {
             if (s == null) return 0;
             bool timedOut = false;
-            for (int attempt = 0; attempt < 4; attempt++)
+            // A deadline, not a count of frames. Every open handle on the
+            // collection gets a copy of every input report, so frames that are
+            // not our answer used to use up the four tries this had, and a
+            // feature the wheel does have read as absent.
+            long deadline = NowMs() + FeatureReplyDeadlineMs;
+            while (NowMs() < deadline)
             {
                 byte[] resp = new byte[LenVeryLong];
                 int n;
@@ -810,6 +880,10 @@ namespace TrueforceForAll.Core
                     _replyStream = s;   // feature replies land here too
                     return idx;
                 }
+                // Our own request, answered with index 0: this wheel does not
+                // have the page. That is the answer; reading on would only wait
+                // out the timeouts (a second and a half per absent page).
+                if (idx == 0) return 0xFF;
             }
             return 0;
         }
@@ -964,14 +1038,53 @@ namespace TrueforceForAll.Core
         private bool TryQueryOn(byte featureIdx, byte fnByte, byte param0, byte[] respOut)
             => TryQueryOn(featureIdx, fnByte, param0, respOut, drain: true);
 
-        private bool TryQueryOn(byte featureIdx, byte fnByte, byte param0, byte[] respOut, bool drain)
+        /// <param name="maxTimeouts">How many reply windows (ReplyReadMs each)
+        /// to wait for the answer. Two is the rule; one for a step whose answer
+        /// is not needed and which runs while the redline flash waits on it.</param>
+        private bool TryQueryOn(byte featureIdx, byte fnByte, byte param0, byte[] respOut, bool drain,
+                                int maxTimeouts = 2)
         {
             var s = _replyStream;
             if (s == null || featureIdx == 0) return false;
             if (drain) DrainReplies(s);
             try { WriteShort(new byte[] { RepShort, DevWired, featureIdx, fnByte, param0, 0x00, 0x00 }); }
-            catch (Exception ex) { _log($"[RPM-LED] query write failed: {ex.Message}"); return false; }
-            return TryMatchReply(s, featureIdx, fnByte, respOut, maxTimeouts: 2);
+            catch (Exception ex)
+            {
+                _log($"[RPM-LED] query write failed: {ex.Message}");
+                NoteWriteFailureLocked(ex);
+                return false;
+            }
+            return TryMatchReply(s, featureIdx, fnByte, respOut, maxTimeouts);
+        }
+
+        /// <summary>Write timeouts in a row. See NoteWriteFailureLocked.</summary>
+        private int _writeTimeouts;
+        private const int WriteTimeoutsBeforeLost = 3;
+
+        /// <summary>A write to the wheel threw. Tells a wheel that has gone
+        /// (switched off, unplugged: the handle is dead and every write fails
+        /// at once) from one that was busy for a moment (a timeout), and gives
+        /// the connection up only for the first, so the controller opens a new
+        /// one. Three timeouts in a row count as gone too.
+        ///
+        /// Two things used to go wrong here. Only the level writer noticed a
+        /// dead handle, so with the bar not being driven (a menu, a pause) a
+        /// pattern pick failed against it time after time and nothing
+        /// reconnected. And the level writer gave the connection up for any
+        /// exception, one 250 ms timeout on a wheel that was still there
+        /// included, which tears down and reopens a working connection in the
+        /// middle of a drive.
+        ///
+        /// Not for the settings-only channel, which has its own rules for a
+        /// wheel that stops answering. True when the connection was given up.
+        /// Caller holds _io.</summary>
+        private bool NoteWriteFailureLocked(Exception ex)
+        {
+            if (_settingsOnly) return false;
+            if (ex is TimeoutException && ++_writeTimeouts < WriteTimeoutsBeforeLost) return false;
+            _writeTimeouts = 0;
+            _ready = false;
+            return true;
         }
 
         /// <summary>Number of custom LIGHTSYNC slots. Effects 5..9 ARE these
@@ -1023,7 +1136,11 @@ namespace TrueforceForAll.Core
         /// <param name="quiet">Skip the drain before the request, which costs a
         /// logged exception every time (see TryQuery). For callers that read
         /// often.</param>
-        public bool TryReadSlot(int slot, out WheelLedSlot config, bool quiet = false)
+        /// <param name="replyWindows">How many reply windows (ReplyReadMs each)
+        /// to wait for the answer. One for the read event lighting makes at the
+        /// start of a redline, where the flash waits behind it and a miss is
+        /// tried again in a moment anyway.</param>
+        public bool TryReadSlot(int slot, out WheelLedSlot config, bool quiet = false, int replyWindows = 2)
         {
             config = null;
             if (slot < 0 || slot >= CustomSlotCount) return false;
@@ -1037,7 +1154,8 @@ namespace TrueforceForAll.Core
 
                 var resp = new byte[LenVeryLong];
                 _lastReplyLength = 0;
-                if (!TryQueryOn(idx, (byte)(0x10 | SwId), (byte)slot, resp, drain: !quiet)) return false;
+                if (!TryQueryOn(idx, (byte)(0x10 | SwId), (byte)slot, resp, drain: !quiet,
+                                maxTimeouts: replyWindows < 1 ? 1 : replyWindows)) return false;
                 if (resp[4] != slot) { _log($"[RPM-LED] slot {slot} read: echo mismatch"); return false; }
 
                 // REFUSE a reply too short to hold all thirty color bytes.
@@ -1097,7 +1215,10 @@ namespace TrueforceForAll.Core
         /// logged exception; see TryQuery). For event lighting, which writes
         /// on every redline and would otherwise fill the log. Failures are
         /// always logged.</param>
-        public bool TryWriteSlot(WheelLedSlot config, int displayLevel = -1, bool quiet = false)
+        /// <param name="dark">How to write when the strip is meant to be dark
+        /// (the level asked for is 0). Null: <see cref="DarkWriteDefault"/>.</param>
+        public bool TryWriteSlot(WheelLedSlot config, int displayLevel = -1, bool quiet = false,
+                                 DarkSlotWrite? dark = null)
         {
             if (config == null || config.Rgb == null || config.Rgb.Length < LedCount * 3) return false;
             if (config.Slot >= CustomSlotCount) return false;
@@ -1128,10 +1249,32 @@ namespace TrueforceForAll.Core
                 if (idx == 0) { _log("[RPM-LED] slot write: 0x807B not present"); return false; }
 
                 var resp = new byte[LenVeryLong];
+                // The brightness to put back, when a write on a dark strip hid
+                // its floor step by taking the brightness to 0. -1 = not masked.
+                int maskedFrom = -1;
                 try
                 {
+                    // A quiet write is event lighting's, made while the redline
+                    // flash is running, and the level writes wait behind every
+                    // reply this waits for. So one reply window a step instead
+                    // of two: the select's and the refresh's answers are not
+                    // needed, and the upload's is checked by reading the slot
+                    // back when it does not come. A missed answer used to hold
+                    // the flash for 160 ms a step.
+                    int waits = quiet ? 1 : 2;
+
+                    // A strip meant to be dark (a redline flash in its dark state,
+                    // colors put back after an upshift) shows the floor step of
+                    // step 2 as one LED lit for as long as the write takes. How
+                    // that is handled is DarkSlotWrite's question.
+                    int wanted = displayLevel >= 0 ? displayLevel : _level;
+                    var darkMode = dark ?? DarkWriteDefault;
+                    bool darkStrip = wanted <= 0;
+                    if (darkStrip && darkMode == DarkSlotWrite.BrightnessMask)
+                        maskedFrom = MaskBrightnessLocked(waits, quiet);
+
                     // 1. Select this slot's effect (5 + slot) on the rev page.
-                    if (!TryQuery(Fn(3), (byte)(0x05 + config.Slot), resp, drain: !quiet))
+                    if (!TryQueryOn(_idxRev, Fn(3), (byte)(0x05 + config.Slot), resp, drain: !quiet, maxTimeouts: waits))
                     {
                         // A quiet write is event lighting's, several a second in
                         // a pit lane, and with a game's force feedback on the same
@@ -1146,8 +1289,11 @@ namespace TrueforceForAll.Core
                     // 2. Pre-config level. Never 0 during the sequence itself: a
                     // level of 0 switches the strip off before the colors land,
                     // so they never appear. The level is put BACK afterwards.
-                    int wanted = displayLevel >= 0 ? displayLevel : _level;
-                    int lvl = Math.Max(1, Math.Min(_stripLen, wanted));
+                    // (Except under DarkSlotWrite.LevelZero, which is the test of
+                    // whether that is still true when the strip lights again
+                    // straight after, the way the redline flash does.)
+                    int lvl = darkStrip && darkMode == DarkSlotWrite.LevelZero
+                        ? 0 : Math.Max(1, Math.Min(_stripLen, wanted));
                     SendFn6(lvl);
 
                     // 3. The color upload itself: [slot][direction][30 RGB, LED10 first].
@@ -1167,21 +1313,22 @@ namespace TrueforceForAll.Core
                     // pause, because the sequence was only ever proven on the
                     // wheel with it there.
                     if (quiet) Thread.Sleep(QuietGapMs); else DrainReplies(_replyStream);
-                    WriteVeryLong(pkt);
                     // Report failure rather than optimism. A caller that treats an
                     // unacknowledged write as success can mark a backup settled
                     // while the wheel still holds our colors, and the next borrow
-                    // then captures those as "the original".
-                    if (!TryMatchReply(_replyStream, idx, (byte)(0x20 | SwId), resp, maxTimeouts: 2))
-                    {
-                        _log("[RPM-LED] slot write: SET_CONFIG was not acknowledged");
-                        return false;
-                    }
+                    // then captures those as "the original". But no answer in
+                    // time is not the same as not written, so the slot is asked
+                    // what it holds before the write is called failed.
+                    bool landed = UploadSlotLocked(pkt, idx, waits, resp, quiet);
 
                     // 4. Commit + enable so the strip repaints with the new colors.
+                    // Whether or not the upload was confirmed: returning before
+                    // this left the strip on the old colors when the upload had
+                    // landed and only its answer was late, and left the floor
+                    // level of step 2 lit.
                     SendFn6(lvl);
                     if (quiet) Thread.Sleep(QuietGapMs);
-                    TryQuery(Fn(7), 0x00, resp, drain: !quiet);
+                    TryQueryOn(_idxRev, Fn(7), 0x00, resp, drain: !quiet, maxTimeouts: waits);
 
                     // Step 1 changed which effect the wheel is on, so record it.
                     // Leaving it stale made the settings picker keep naming the
@@ -1200,16 +1347,233 @@ namespace TrueforceForAll.Core
                     int settle = Math.Max(0, Math.Min(_stripLen, wanted));
                     if (settle != lvl) SendFn6(settle);
 
+                    if (!landed)
+                    {
+                        _log("[RPM-LED] slot write: SET_CONFIG was not acknowledged");
+                        return false;
+                    }
                     if (!quiet) _log($"[RPM-LED] slot {config.Slot + 1} written (direction {dir})");
                     return true;
                 }
                 catch (Exception ex)
                 {
                     _log($"[RPM-LED] slot write failed: {ex.Message}");
+                    NoteWriteFailureLocked(ex);
                     return false;
+                }
+                finally
+                {
+                    // Whatever happened above, the user's brightness goes back.
+                    if (maskedFrom >= 0) RestoreBrightnessLocked(maskedFrom);
                 }
             }
         }
+
+        /// <summary>How a slot write handles a strip that is meant to be dark.
+        /// The upload sequence lights at least one LED (step 2 of TryWriteSlot),
+        /// which on a dark strip shows as one LED ticking on for as long as the
+        /// write takes, inside the redline flash's dark state.</summary>
+        public enum DarkSlotWrite
+        {
+            /// <summary>One LED lit for the write, then the level put back. How
+            /// it has always been; proven on the wheel.</summary>
+            Floor = 0,
+            /// <summary>The whole write at level 0. No LED lights; whether the
+            /// new colors then show when the strip next lights is what the
+            /// bench test (DARKWRITETEST) is for. The note on step 2 says level
+            /// 0 kept uploads from showing, from a time the strip stayed dark
+            /// afterwards.</summary>
+            LevelZero = 1,
+            /// <summary>The floor step as usual, with the wheel's brightness
+            /// taken to 0 around the write and put back after. The brightness is
+            /// the user's own setting and the wheel keeps it, so this is for the
+            /// bench test only: a brightness that failed to go back would leave
+            /// the rev lights dark until set again.</summary>
+            BrightnessMask = 2,
+        }
+
+        /// <summary>What a slot write on a dark strip does when its caller does
+        /// not say. Floor or LevelZero only (the DARKWRITE dev code); the
+        /// brightness mask is never a default. Static, so a plugin re-init (a
+        /// game change) keeps the choice; a SimHub restart forgets it.</summary>
+        public static DarkSlotWrite DarkWriteDefault
+        {
+            get => (DarkSlotWrite)Volatile.Read(ref _darkWriteDefault);
+            set => Volatile.Write(ref _darkWriteDefault,
+                                  value == DarkSlotWrite.BrightnessMask ? (int)DarkSlotWrite.Floor : (int)value);
+        }
+        private static int _darkWriteDefault;
+
+        /// <summary>Take the wheel's brightness to 0 for a write, having read
+        /// what it was first. Returns the value to put back, or -1 when nothing
+        /// was changed: no brightness feature, it could not be read (never set
+        /// a value we could not put back), or it is 0 already. Caller holds _io
+        /// and puts the value back with RestoreBrightnessLocked whatever happens.</summary>
+        private int MaskBrightnessLocked(int waits, bool quiet)
+        {
+            if (_idxBrightness == 0) return -1;
+            var resp = new byte[LenVeryLong];
+            if (!TryQueryOn(_idxBrightness, (byte)(0x10 | SwId), 0x00, resp, drain: !quiet, maxTimeouts: waits))
+                return -1;
+            int current = (resp[4] << 8) | resp[5];
+            if (current <= 0) return -1;
+            // From here on the value is owed back, answered or not: an
+            // unanswered write may still have landed. Returned even when the
+            // write threw (a timeout can still have put it on the wire), so
+            // the caller's finally always puts it back.
+            _brightnessOwed = current;
+            Interlocked.Increment(ref _brightnessMasks);
+            try { WriteBrightnessRawLocked(0, waits); }
+            catch (Exception ex)
+            {
+                _log($"[RPM-LED] brightness write failed: {ex.Message}");
+                NoteWriteFailureLocked(ex);
+            }
+            return current;
+        }
+
+        /// <summary>Put the brightness back after MaskBrightnessLocked. Tried
+        /// three times, then read back; a value that still cannot be confirmed
+        /// stays owed (<see cref="BrightnessOwed"/>) and is logged, for
+        /// RestoreOwedBrightness. Caller holds _io.</summary>
+        private void RestoreBrightnessLocked(int value)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                try
+                {
+                    if (WriteBrightnessRawLocked(value, 2)) { _brightnessOwed = -1; return; }
+                }
+                catch (Exception ex) { _log($"[RPM-LED] brightness put-back failed: {ex.Message}"); }
+            }
+            try
+            {
+                var resp = new byte[LenVeryLong];
+                if (TryQueryOn(_idxBrightness, (byte)(0x10 | SwId), 0x00, resp, drain: true)
+                    && ((resp[4] << 8) | resp[5]) == value)
+                {
+                    _brightnessOwed = -1;
+                    return;
+                }
+            }
+            catch { }
+            _log($"[RPM-LED] the wheel's brightness could not be confirmed back at {value}; "
+                 + "it stays owed and is tried again");
+        }
+
+        /// <summary>One brightness write of a raw device value, with its answer
+        /// awaited. Caller holds _io.</summary>
+        private bool WriteBrightnessRawLocked(int value, int waits)
+        {
+            var pkt = new byte[LenLong];
+            pkt[0] = RepLong; pkt[1] = DevWired; pkt[2] = _idxBrightness; pkt[3] = (byte)(0x20 | SwId);
+            pkt[4] = (byte)((value >> 8) & 0xFF);
+            pkt[5] = (byte)(value & 0xFF);
+            WriteLong(pkt);
+            var resp = new byte[LenVeryLong];
+            return TryMatchReply(_replyStream, _idxBrightness, (byte)(0x20 | SwId), resp, maxTimeouts: waits);
+        }
+
+        /// <summary>A brightness taken to 0 for a write and not yet confirmed
+        /// back: the raw value owed, or -1.</summary>
+        public int BrightnessOwed => Volatile.Read(ref _brightnessOwed);
+        private int _brightnessOwed = -1;
+
+        /// <summary>Writes made with the brightness taken to 0 around them.</summary>
+        public long BrightnessMasks => Interlocked.Read(ref _brightnessMasks);
+        private long _brightnessMasks;
+
+        /// <summary>Put back a brightness still owed from a masked write. True
+        /// when nothing is owed afterwards.</summary>
+        public bool RestoreOwedBrightness()
+        {
+            lock (_io)
+            {
+                if (_brightnessOwed < 0) return true;
+                if (!IsReady) return false;
+                return RestoreOwedBrightnessLocked();
+            }
+        }
+
+        /// <summary>The same, for a caller that holds _io and has a working
+        /// connection: at open (a wheel that dropped and came back), and at
+        /// Dispose, before the streams close. Looks the brightness feature up
+        /// again if this connection has not yet.</summary>
+        private bool RestoreOwedBrightnessLocked()
+        {
+            int owed = _brightnessOwed;
+            if (owed < 0) return true;
+            try
+            {
+                if (_idxBrightness == 0) _idxBrightness = TryGetFeature(PageBrightness);
+                if (_idxBrightness == 0) return false;
+                RestoreBrightnessLocked(owed);
+            }
+            catch (Exception ex) { _log($"[RPM-LED] brightness put-back failed: {ex.Message}"); }
+            if (_brightnessOwed < 0) _log($"[RPM-LED] the wheel's brightness is back at {owed}");
+            return _brightnessOwed < 0;
+        }
+
+        /// <summary>Send a slot's colors and find out whether they landed.
+        ///
+        /// The wheel answers an upload within a few milliseconds, except when
+        /// it does not: on the owner's G PRO about one upload in a hundred drew
+        /// no answer inside the window (2026-12-08, with a game's force feedback
+        /// on the same connection). The write used to be called failed there,
+        /// and event lighting tried again a second later, which is the redline
+        /// color staying on the bar for a second after the redline (an RS50
+        /// tester, 2026-12-10). Now the slot is read back: holding what was
+        /// sent, the upload landed and only its answer went missing. Holding
+        /// anything else, it is sent once more, here and now. Caller holds _io
+        /// and has built <paramref name="pkt"/> as the SET_CONFIG frame.</summary>
+        private bool UploadSlotLocked(byte[] pkt, byte idx, int waits, byte[] resp, bool quiet)
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                WriteVeryLong(pkt);
+                if (TryMatchReply(_replyStream, idx, (byte)(0x20 | SwId), resp, maxTimeouts: waits))
+                    return true;
+                bool answered;
+                if (SlotHoldsLocked(pkt, idx, out answered))
+                {
+                    Interlocked.Increment(ref _uploadsReadBack);
+                    if (!quiet) _log("[RPM-LED] slot write: SET_CONFIG drew no answer in time; "
+                                     + "the slot was read back and holds the new colors");
+                    return true;
+                }
+                // A wheel that does not answer the read either is not answering
+                // at all just now. Sending again would only hold the connection
+                // (and the level writes behind it) longer; the caller tries
+                // again shortly.
+                if (!answered) return false;
+            }
+            return false;
+        }
+
+        /// <summary>Whether the slot named in a SET_CONFIG frame holds exactly
+        /// that frame's direction and colors. A GET_CONFIG answer carries them
+        /// in the same order the upload does. Drained first, so the answer
+        /// matched is to this question and not a late one to an earlier read
+        /// of the same slot. Caller holds _io.</summary>
+        /// <param name="answered">The wheel answered the read, whatever the
+        /// slot turned out to hold.</param>
+        private bool SlotHoldsLocked(byte[] pkt, byte idx, out bool answered)
+        {
+            var back = new byte[LenVeryLong];
+            _lastReplyLength = 0;
+            answered = TryQueryOn(idx, (byte)(0x10 | SwId), pkt[4], back, drain: true);
+            if (!answered) return false;
+            const int needed = 6 + LedCount * 3;
+            if (_lastReplyLength < needed) return false;
+            for (int i = 4; i < needed; i++)
+                if (back[i] != pkt[i]) return false;
+            return true;
+        }
+
+        /// <summary>How many uploads drew no answer in time and were confirmed
+        /// by reading the slot back. For the caller's session summary.</summary>
+        public long UploadsReadBack => Interlocked.Read(ref _uploadsReadBack);
+        private long _uploadsReadBack;
 
         private byte _idxBrightness;
 
@@ -1823,12 +2187,16 @@ namespace TrueforceForAll.Core
         private bool ApplyEffectSwitch(byte effect, int level, bool drain = true)
         {
             var resp = new byte[LenVeryLong];
-            bool taken = TryQuery(Fn(3), effect, resp, drain);
+            // Without the drain this is event lighting's (a switch over a
+            // sweep at every redline, the re-select), made while the flash
+            // runs: one reply window a step, as in a quiet slot write.
+            int waits = drain ? 2 : 1;
+            bool taken = TryQueryOn(_idxRev, Fn(3), effect, resp, drain, waits);
             if (!taken)
                 _log($"[RPM-LED] SET_EFFECT {effect} drew no reply; the switch may not take");
             SendFn6(level);             // commit at the level we actually want lit
             if (!drain) Thread.Sleep(QuietGapMs);
-            if (!TryQuery(Fn(7), 0x00, resp, drain))
+            if (!TryQueryOn(_idxRev, Fn(7), 0x00, resp, drain, waits))
                 _log("[RPM-LED] fn7 refresh drew no reply; the pattern may not repaint until re-arm");
             _lastWriteMs = NowMs();
             return taken;
@@ -1847,21 +2215,35 @@ namespace TrueforceForAll.Core
             // clear _hbStop before an old sender wakes from its sleep; without
             // this it would run on beside the new one.
             var me = Thread.CurrentThread;
+            int wait = tickMs;
             while (!_hbStop && ReferenceEquals(Volatile.Read(ref _hbThread), me))
             {
-                Thread.Sleep(tickMs);
+                // The tick, or sooner when SetLevel has an urgent level.
+                _hbWake.WaitOne(wait);
+                wait = tickMs;
                 if (_hbStop || !_ready) continue;
 
                 long now = NowMs();
                 bool changed   = _level != _sentLevel;
-                bool dueChange = changed && (now - _lastWriteMs) >= ChangeMinMs;
-                bool dueKeep   = !changed && (now - _lastWriteMs) >= KeepAliveMs;
-                if (!dueChange && !dueKeep) continue;
+                bool urgent    = changed && _levelUrgent;
+                long since     = now - _lastWriteMs;
+                bool dueChange = changed && since >= (urgent ? UrgentMinMs : ChangeMinMs);
+                bool dueKeep   = !changed && since >= KeepAliveMs;
+                if (!dueChange && !dueKeep)
+                {
+                    // An urgent level that came right behind another write goes
+                    // out as soon as it may, not a whole tick later.
+                    if (urgent) wait = (int)Math.Max(1, Math.Min(tickMs, UrgentMinMs - since));
+                    continue;
+                }
 
                 lock (_io)
                 {
                     if (!ReferenceEquals(_hbThread, me)) return;   // replaced while asleep
                     if (!_ready || !_armed) continue;
+                    // Cleared before the level is read, so an urgent level set
+                    // while this write is going out keeps its urgency.
+                    _levelUrgent = false;
                     int target = _level;
                     if (target == _sentLevel && (NowMs() - _lastWriteMs) < KeepAliveMs)
                         continue;
@@ -1872,8 +2254,13 @@ namespace TrueforceForAll.Core
                     }
                     catch (Exception ex)
                     {
-                        _log($"[RPM-LED] sender failed: {ex.Message}");
-                        _ready = false;   // force re-probe next OpenAndResolve()
+                        // A dead handle forces a re-probe at the next
+                        // OpenAndResolve(). A timeout alone does not: the wheel
+                        // is still there, and the level goes out on a later tick.
+                        if (NoteWriteFailureLocked(ex))
+                            _log($"[RPM-LED] sender failed: {ex.Message}");
+                        else
+                            _log($"[RPM-LED] level write timed out ({ex.Message}); keeping the connection");
                     }
                 }
             }
@@ -1884,7 +2271,15 @@ namespace TrueforceForAll.Core
         /// SenderLoop writes it at a fixed cadence so we never burst the
         /// shared HID++ pipe and starve FFB. Worst-case LED latency ~
         /// ChangeMinMs, the captured host's own cadence.</summary>
-        public void SetLevel(int level)
+        /// <param name="urgent">An edge of the redline flash: the sender is
+        /// woken for it and it does not wait out the pacing between changes
+        /// (only <see cref="UrgentMinMs"/>). The flash going dark is the first
+        /// thing a driver sees at the redline, and it used to trail the
+        /// redline frame by up to 60 ms when the bar had still been filling:
+        /// the 30 ms tick turned the 40 ms pacing into two ticks. A flash has
+        /// a handful of edges a second, each of which was going to be written
+        /// anyway, so this moves them earlier and adds none.</param>
+        public void SetLevel(int level, bool urgent = false)
         {
             if (!_ready) return;
             int max = _stripLen;
@@ -1898,13 +2293,37 @@ namespace TrueforceForAll.Core
                     catch (Exception ex)
                     {
                         _log($"[RPM-LED] arm failed: {ex.Message}");
+                        // Any failure, a timeout included: this runs on the
+                        // telemetry thread, and trying the arm again on the
+                        // next frame would hold that thread for a write timeout
+                        // each time. The reconnect opens a new connection off it.
+                        _writeTimeouts = 0;
                         _ready = false;
                         return;
                     }
                 }
             }
             _level = level;   // volatile; SenderLoop picks it up
+            // Only for a level that still has to go out: an urgent push of the
+            // level already on the wheel would leave the flag standing, and the
+            // next ordinary change would then skip the pacing too.
+            if (urgent && level != _sentLevel)
+            {
+                _levelUrgent = true;
+                _hbWake.Set();
+            }
         }
+
+        /// <summary>A level has been set that the sender has not written yet.
+        /// For event lighting, which lets the flash's own edge out before it
+        /// takes the channel for a color write.</summary>
+        public bool LevelPending => _ready && _armed && _level != _sentLevel;
+
+        // Wakes the sender ahead of its tick for an urgent level, and the
+        // shortest gap such a level keeps from the write before it.
+        private readonly AutoResetEvent _hbWake = new AutoResetEvent(false);
+        private volatile bool _levelUrgent;
+        private const int UrgentMinMs = 20;
 
         /// <summary>Map a 0..1 rev fill (or redline) to the wheel's level
         /// range. The wheel's onboard profile owns colors / direction; we
@@ -2026,6 +2445,7 @@ namespace TrueforceForAll.Core
             catch (Exception ex)
             {
                 _log($"[RPM-LED] selection read failed: {ex.Message}");
+                NoteWriteFailureLocked(ex);
                 answered = false;
             }
             if (!answered)
@@ -2090,6 +2510,16 @@ namespace TrueforceForAll.Core
                 catch (Exception ex)
                 {
                     _log($"[RPM-LED] pattern select failed: {ex.Message}");
+                    // A dead connection (the wheel was off and on again since
+                    // the last write): the pick is kept, staged, so the open
+                    // that follows applies it. It used to be dropped here, and
+                    // with nothing driving the bar no write ever noticed the
+                    // connection was dead, so every pick failed the same way.
+                    // Only a pick, though. A quiet select is event lighting's
+                    // own switch onto its lent slot; staged, the reopen would
+                    // move the wheel onto that slot and the user's sweep would
+                    // be lost. Event lighting puts itself right after a reopen.
+                    if (NoteWriteFailureLocked(ex) && !quiet) _pendingSelect = effect;
                     return false;
                 }
             }
@@ -2138,6 +2568,7 @@ namespace TrueforceForAll.Core
                 catch (Exception ex)
                 {
                     _log($"[RPM-LED] pattern re-select failed: {ex.Message}");
+                    NoteWriteFailureLocked(ex);
                     return false;
                 }
             }
@@ -2162,7 +2593,15 @@ namespace TrueforceForAll.Core
                     // left exactly where it is: a pick is as real as using
                     // the base's own menu, and nothing here reverts it.
                     try { if (_armed) SendPair(0); }
-                    catch (Exception ex) { _log($"[RPM-LED] TurnOff failed: {ex.Message}"); }
+                    catch (Exception ex)
+                    {
+                        _log($"[RPM-LED] TurnOff failed: {ex.Message}");
+                        // The wheel has gone: say so, so the controller looks
+                        // for it. This is usually the first write to find out
+                        // (the gate closing as the wheel goes off), and it used
+                        // to leave the channel reading ready on a dead handle.
+                        NoteWriteFailureLocked(ex);
+                    }
                 }
                 _level = 0;
                 _sentLevel = -1;
@@ -2211,14 +2650,19 @@ namespace TrueforceForAll.Core
         // id. Route it to the command stream: the G PRO uses its real 7-byte SHORT
         // collection (report 0x10); the G923 Xbox has none, so SHORT rides the
         // 20-byte LONG collection padded to 20B with report id 0x11.
+        // Each of these clears the count of write timeouts in a row once its
+        // write has gone out, so three timeouts far apart never add up to a
+        // connection given up (NoteWriteFailureLocked).
         private void WriteShort(byte[] r)
         {
             r[0] = _cmdShortRepId;
             _cmdShort.Write(PadShort(r));
+            _writeTimeouts = 0;
         }
         private void WriteLong(byte[] r)
         {
             if (_long != null) _long.Write(r); else _cmdShort.Write(r);
+            _writeTimeouts = 0;
         }
 
         // The 0x807B slot config needs 32 parameter bytes, which only the 64-byte
@@ -2230,6 +2674,7 @@ namespace TrueforceForAll.Core
             if (_veryLong != null) _veryLong.Write(r);
             else if (_long != null) _long.Write(r);
             else _cmdShort.Write(r);
+            _writeTimeouts = 0;
         }
 
         // Pad a SHORT (7-byte) payload up to the command stream's output length.
@@ -2247,6 +2692,9 @@ namespace TrueforceForAll.Core
             try { TurnOff(); } catch { }
             lock (_io)
             {
+                // Last chance for a brightness still owed (SimHub closing while
+                // DARKWRITETEST could not confirm it back).
+                if (_brightnessOwed >= 0 && _ready) RestoreOwedBrightnessLocked();
                 foreach (var s in new[] { _short, _long, _veryLong })
                 {
                     if (s == null) continue;
