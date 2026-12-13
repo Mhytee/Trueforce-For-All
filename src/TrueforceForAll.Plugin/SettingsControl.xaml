@@ -1324,17 +1324,17 @@
                          full-width banners and crushing the tabs below. Driven by
                          CoalesceCardIssues on the refresh tick. -->
                     <StackPanel x:Name="IssuesHost">
-                    <!-- Logitech G HUB warning banner. G HUB claims the wheel's
-                         HID interface; while it's running we can't talk to the
-                         wheel. Surfaced as a dedicated red banner (separate from
-                         the WheelQuietDiagnostic below) so the user sees it even
-                         when other issues coexist (e.g., master gain also at 0).
-                         Hidden when G HUB isn't detected. -->
+                    <!-- Logitech G HUB advisory banner. The wheel usually works
+                         with G HUB open, but G HUB can conflict with the plugin
+                         (its own rotation setting fights Max rotation angle, for
+                         one), so closing it is recommended. Amber, not red: it is
+                         a recommendation, so it ranks below the real problems in
+                         CoalesceCardIssues. Hidden when G HUB isn't detected. -->
                     <Border x:Name="GHubWarningBox" Visibility="Collapsed"
-                            Background="#D32F2F" CornerRadius="4" Padding="10,6" Margin="0,8,0,0">
+                            Background="#FF8F00" CornerRadius="4" Padding="10,6" Margin="0,8,0,0">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="⚠" FontSize="14" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock Foreground="White" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                            <TextBlock Text="⚠" FontSize="14" Foreground="#222" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Foreground="#222" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                                        Text="{loc:T Header_GHubWarningLogitechGHubIsRunning}"/>
                         </StackPanel>
                     </Border>

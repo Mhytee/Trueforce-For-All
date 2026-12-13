@@ -6,7 +6,7 @@ That points at [USBPcap](guide:usbpcap). It captures the game's force feedback o
 
 1. Run SimHub as administrator, using SimHub's own **Run as administrator** setting rather than right-clicking the exe, then restart SimHub.
 2. Restart the PC if USBPcap was just installed. Its capture driver attaches at boot.
-3. Quit G HUB from the system tray. It can intercept the wheel's force feedback.
+3. Quit G HUB from the system tray. It can conflict with the plugin.
 4. Check the game's own force feedback is on, and that the game has this wheel selected.
 5. Replug the wheel, or move it to a USB 2.0 port on the back of the motherboard rather than a hub or a front-panel port.
 
@@ -23,7 +23,7 @@ When telemetry stops reaching the plugin, the force feedback tab says so and off
 Then the plugin is not driving the wheel.
 
 1. Check the mode at the top of the panel is **Normal**, not Off or Lightsync only. The plugin drops to Lightsync only by itself when a game streams its own Trueforce beside it; a popup and the amber line under the status say so, and [Games with native Trueforce](guide:native-trueforce) has the cure.
-2. Quit G HUB completely from the system tray. It claims the wheel while it is open.
+2. Quit G HUB completely from the system tray. It can conflict with the plugin while it is open.
 3. Unplug the wheel and plug it back in.
 4. On a PlayStation G923, open G HUB once to put the wheel back into PC mode, then close it again. That wheel can drop out of PC mode after a restart or a replug.
 5. Restart SimHub, then check Diagnostics on the Settings tab says the wheel is detected.

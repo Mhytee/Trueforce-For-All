@@ -6,7 +6,7 @@ Isso aponta para o [USBPcap](guide:usbpcap). Ele captura o force feedback do jog
 
 1. Rode o SimHub como administrador, usando a própria opção **Run as administrator** do SimHub em vez de clicar com o botão direito no exe, e depois reinicie o SimHub.
 2. Reinicie o PC se o USBPcap acabou de ser instalado. O driver de captura dele é carregado na inicialização.
-3. Feche o G HUB pela bandeja do sistema. Ele pode interceptar o force feedback do volante.
+3. Feche o G HUB pela bandeja do sistema. Ele pode entrar em conflito com o plugin.
 4. Confira se o force feedback do próprio jogo está ligado e se o jogo está com este volante selecionado.
 5. Reconecte o volante, ou passe-o para uma porta USB 2.0 na traseira da placa-mãe em vez de um hub ou de uma porta do painel frontal.
 
@@ -23,7 +23,7 @@ Quando a telemetria para de chegar ao plugin, a aba FFB avisa e oferece um botã
 Então o plugin não está controlando o volante.
 
 1. Confira se o modo no topo do painel está em **Normal**, e não em Desligado ou Só Lightsync. O plugin cai sozinho para Só Lightsync quando um jogo transmite o próprio Trueforce ao lado dele; um pop-up e a linha âmbar abaixo do status avisam, e [Jogos com Trueforce nativo](guide:native-trueforce) traz a solução.
-2. Feche o G HUB por completo pela bandeja do sistema. Enquanto está aberto, ele toma o volante para si.
+2. Feche o G HUB por completo pela bandeja do sistema. Enquanto está aberto, ele pode entrar em conflito com o plugin.
 3. Desconecte o volante e conecte de novo.
 4. Num G923 de PlayStation, abra o G HUB uma vez para devolver o volante ao modo PC e depois feche-o de novo. Esse volante pode sair do modo PC depois de reiniciar ou reconectar.
 5. Reinicie o SimHub e depois confira se o diagnóstico na aba Configurações diz que o volante foi detectado.

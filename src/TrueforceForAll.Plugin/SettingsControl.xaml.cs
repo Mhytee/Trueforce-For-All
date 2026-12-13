@@ -3162,24 +3162,25 @@ namespace TrueforceForAll.Plugin
 
         // Decide which card-issue banners want to show this tick (G HUB / admin
         // / wheel-quiet / FFB-tap / unverified), set their text, then hand the
-        // ordered list to CoalesceCardIssues. Severity order: the two FFB
-        // blockers (admin, G HUB) first, then the FFB-tap divergence, then the
-        // soft "why is my wheel quiet" diagnostic, then the informational
-        // unverified-wheel notice. Called from the meter tick and from the
+        // ordered list to CoalesceCardIssues. Severity order: the admin
+        // blocker first, then the capture problems, then the soft "why is my
+        // wheel quiet" diagnostic, then the G HUB recommendation, then the
+        // informational notices. Called from the meter tick and from the
         // "+N more" toggle so a click re-renders immediately.
         private void RefreshCardIssues()
         {
             string diag = _plugin?.WheelQuietDiagnostic;
             bool wantQuiet = !string.IsNullOrEmpty(diag);
 
-            // When G HUB is running the quiet diagnostic's top cause IS "G HUB is
-            // running", which the dedicated red G HUB banner (also in this group)
-            // already states, so the card showed the same problem as two warnings.
-            // Drop the diagnostic copy in exactly that case; a different, higher-
-            // ranked quiet cause (plugin disabled, master gain 0) is not the G HUB
-            // string and still shows alongside the banner.
-            if (wantQuiet && string.Equals(diag, TrueforcePlugin.GHubQuietDiagnosticMessage, StringComparison.Ordinal))
-                wantQuiet = false;
+            // When the wheel or stream is down with G HUB running, the quiet
+            // diagnostic's top cause IS G HUB ("may be conflicting... close G HUB,
+            // then restart SimHub"), which says more than the amber G HUB
+            // recommendation banner (also in this group), so the card would show
+            // the same cause twice. Keep the diagnostic and drop the banner in
+            // exactly that case; a different, higher-ranked quiet cause (plugin
+            // disabled, master gain 0) is not the G HUB string and still shows
+            // alongside the banner.
+            bool quietIsGHub = wantQuiet && string.Equals(diag, TrueforcePlugin.GHubQuietDiagnosticMessage, StringComparison.Ordinal);
 
             // Compared against what we last rendered, not the TextBlock's Text:
             // the MAIRA case renders inlines with a link, whose Text would never
@@ -3216,7 +3217,7 @@ namespace TrueforceForAll.Plugin
                 }
             }
 
-            bool wantGHub  = _plugin?.IsLogitechGHubRunning ?? false;
+            bool wantGHub  = (_plugin?.IsLogitechGHubRunning ?? false) && !quietIsGHub;
             bool wantAdmin = _plugin != null && !_plugin.IsRunningElevated;
             bool wantFfb   = _plugin?.ShouldShowFfbTapPickerBanner ?? false;
 
@@ -3248,13 +3249,16 @@ namespace TrueforceForAll.Plugin
             }
 
             // Order is priority: the strip shows the first wanted one and
-            // folds the rest behind "+N more". Admin and G HUB come first
-            // because they block everything; a missing USBPcap outranks the
-            // tap picker, since with no capture driver there is nothing for
-            // the picker to pick from.
+            // folds the rest behind "+N more". Admin comes first because it
+            // blocks everything; a missing USBPcap outranks the tap picker,
+            // since with no capture driver there is nothing for the picker to
+            // pick from. G HUB open is a recommendation, not a fault (the wheel
+            // usually works beside it), so it waits behind the real problems;
+            // when the wheel is down with G HUB open, the quiet diagnostic
+            // names G HUB instead (see quietIsGHub above).
             CoalesceCardIssues(
-                new UIElement[] { AdminWarningBox, GHubWarningBox, UsbPcapMissingBanner, FfbTapPickerBanner, WheelQuietDiagnosticBox, UnverifiedWheelBanner, DefaultDroppedBanner },
-                new bool[]      { wantAdmin,       wantGHub,       wantUsbPcapMissing,   wantFfb,            wantQuiet,                wantUnverified,        wantDropped });
+                new UIElement[] { AdminWarningBox, UsbPcapMissingBanner, FfbTapPickerBanner, WheelQuietDiagnosticBox, GHubWarningBox, UnverifiedWheelBanner, DefaultDroppedBanner },
+                new bool[]      { wantAdmin,       wantUsbPcapMissing,   wantFfb,            wantQuiet,                wantGHub,       wantUnverified,        wantDropped });
         }
 
         // The diagnostic string last rendered into the amber box (see above).

@@ -6,7 +6,7 @@ Das deutet auf [USBPcap](guide:usbpcap) hin. Es nimmt das Force Feedback des Spi
 
 1. Starte SimHub als Administrator, und zwar über die eigene Einstellung **Run as administrator** von SimHub statt per Rechtsklick auf die exe, und starte SimHub dann neu.
 2. Starte den PC neu, wenn USBPcap gerade erst installiert wurde. Sein Aufnahmetreiber wird beim Hochfahren eingebunden.
-3. Beende G HUB über den Infobereich der Taskleiste. Es kann das Force Feedback des Lenkrads abfangen.
+3. Beende G HUB über den Infobereich der Taskleiste. Es kann mit dem Plugin in Konflikt geraten.
 4. Prüfe, ob das eigene Force Feedback des Spiels an ist und ob im Spiel dieses Lenkrad ausgewählt ist.
 5. Stecke das Lenkrad neu ein oder schließe es an einen USB-2.0-Anschluss hinten am Mainboard an, statt an einen Hub oder einen Anschluss an der Gehäusefront.
 
@@ -23,7 +23,7 @@ Wenn die Telemetrie nicht mehr beim Plugin ankommt, sagt der Tab FFB das und bie
 Dann steuert das Plugin das Lenkrad nicht.
 
 1. Prüfe, ob der Modus oben im Fenster auf **Normal** steht und nicht auf Aus oder Nur Lightsync. Das Plugin wechselt von selbst zu Nur Lightsync, wenn ein Spiel neben ihm sein eigenes Trueforce streamt; ein Pop-up und die bernsteinfarbene Zeile unter dem Status sagen das, und [Spiele mit eigenem Trueforce](guide:native-trueforce) zeigt die Abhilfe.
-2. Beende G HUB vollständig über den Infobereich der Taskleiste. Solange es offen ist, beansprucht es das Lenkrad.
+2. Beende G HUB vollständig über den Infobereich der Taskleiste. Solange es offen ist, kann es mit dem Plugin in Konflikt geraten.
 3. Zieh das Lenkrad ab und steck es wieder ein.
 4. Bei einem PlayStation-G923 öffne G HUB einmal, um das Lenkrad zurück in den PC-Modus zu bringen, und schließe es dann wieder. Dieses Lenkrad kann nach einem Neustart oder Neueinstecken aus dem PC-Modus fallen.
 5. Starte SimHub neu und prüfe dann, ob die Diagnose im Tab Einstellungen das Lenkrad als erkannt meldet.

@@ -6,7 +6,7 @@ Bu durum [USBPcap](guide:usbpcap) kaynaklı bir soruna işaret eder. USBPcap, oy
 
 1. SimHub'ı yönetici olarak çalıştırın: exe dosyasına sağ tıklamak yerine SimHub'ın kendi **Run as administrator** ayarını kullanın, ardından SimHub'ı yeniden başlatın.
 2. USBPcap yeni kurulduysa bilgisayarı yeniden başlatın. Yakalama sürücüsü açılışta bağlanır.
-3. G HUB'ı sistem tepsisinden kapatın. G HUB, direksiyonun kuvvet geri bildirimine araya girerek el koyabilir.
+3. G HUB'ı sistem tepsisinden kapatın. G HUB, eklentiyle çakışabilir.
 4. Oyunun kendi kuvvet geri bildiriminin açık olduğunu ve oyunda bu direksiyonun seçili olduğunu kontrol edin.
 5. Direksiyonu çıkarıp yeniden takın ya da bir hub veya ön panel bağlantı noktası yerine anakartın arkasındaki bir USB 2.0 bağlantı noktasına takın.
 
@@ -23,7 +23,7 @@ Telemetri eklentiye ulaşmayı bıraktığında FFB sekmesi bunu bildirir ve bir
 Bu, eklentinin direksiyonu sürmediği anlamına gelir.
 
 1. Panelin üstündeki modun Kapalı veya Yalnızca Lightsync değil, **Normal** olduğunu kontrol edin. Bir oyun kendi Trueforce akışını eklentiyle yan yana gönderdiğinde eklenti kendiliğinden Yalnızca Lightsync moduna geçer; bunu bir açılır pencere ve durum bilgisinin altındaki kehribar renkli satır bildirir, çözümü de [Yerleşik Trueforce destekli oyunlar](guide:native-trueforce) rehberinde bulabilirsiniz.
-2. G HUB'ı sistem tepsisinden tamamen kapatın. Açık kaldığı sürece direksiyonu devralır.
+2. G HUB'ı sistem tepsisinden tamamen kapatın. Açık kaldığı sürece eklentiyle çakışabilir.
 3. Direksiyonun kablosunu çıkarıp yeniden takın.
 4. PlayStation G923'te direksiyonu yeniden PC moduna almak için G HUB'ı bir kez açın, sonra tekrar kapatın. Bu direksiyon, yeniden başlatma veya çıkarıp takma sonrasında PC modundan çıkabilir.
 5. SimHub'ı yeniden başlatın, ardından Ayarlar sekmesindeki Tanılama bölümünün direksiyonun algılandığını gösterdiğini kontrol edin.

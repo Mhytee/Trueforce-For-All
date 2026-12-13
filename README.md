@@ -452,8 +452,8 @@ confirmed it on hardware.
 ## Known limitations
 
 > [!IMPORTANT]
-> **Logitech G HUB must stay closed** when the plugin is in use. Running it
-> alongside can cause issues.
+> **Closing Logitech G HUB is recommended** while the plugin is in use. Running it
+> alongside can cause conflicts.
 
 - **The Trueforce level dial on the wheel doesn't apply** while the
   plugin is driving Trueforce: the wheel's own intensity scaling stops
