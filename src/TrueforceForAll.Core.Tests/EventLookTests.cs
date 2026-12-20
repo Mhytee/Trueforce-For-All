@@ -495,6 +495,30 @@ namespace TrueforceForAll.Core.Tests
         }
 
         [Fact]
+        public void AShiftEndsTheRedlineColorButALimiterCutDoesNot()
+        {
+            // A cut dips the revs a few percent; an upshift drops them a fifth
+            // or more. Only the second is the redline over for certain.
+            Assert.False(EventLookRules.RevsLeftRedline(7370, 7600));
+            Assert.True(EventLookRules.RevsLeftRedline(5600, 7600));
+            // Unknown revs on either frame: no opinion, the release decides.
+            Assert.False(EventLookRules.RevsLeftRedline(double.NaN, 7600));
+            Assert.False(EventLookRules.RevsLeftRedline(5600, double.NaN));
+        }
+
+        [Fact]
+        public void AZeroReleaseEndsTheColorOnTheFrameTheRevsDrop()
+        {
+            // What the redline color gets on a shift: it used to wait out the
+            // release and show on the one or two LEDs lit after the upshift
+            // (owner, 2026-12-20).
+            var h = new HoldState();
+            h.Step(true, 1000, 30, 100, true);
+            h.Step(true, 1030, 30, 100, true); Assert.True(h.Active);
+            h.Step(false, 1040, 30, 0, true); Assert.False(h.Active);
+        }
+
+        [Fact]
         public void ATouchThatIsNotFollowedUpIsForgotten()
         {
             // One frame at the redline, then nothing for longer than the

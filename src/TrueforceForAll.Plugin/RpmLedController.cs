@@ -395,17 +395,13 @@ namespace TrueforceForAll.Plugin
         /// source gives none.</summary>
         private double _lastRedlineRpm = double.NaN;
 
-        /// <summary>How far the revs may fall below the last redline frame's and
-        /// still read as a limiter cut rather than leaving the redline. A cut
-        /// dips a few percent; an upshift drops a fifth or more, so the flash
-        /// still ends within a frame or two of the shift.</summary>
-        internal const double LimiterCutMinRatio = 0.92;
-
         /// <summary>The revs are still within a limiter cut's dip of the last
-        /// redline frame.</summary>
+        /// redline frame (<see cref="EventLookRules.LimiterCutMinRatio"/>, the
+        /// figure the redline color uses too). An upshift drops them further,
+        /// so the flash still ends within a frame or two of the shift.</summary>
         private bool IsLimiterDip(double rpms)
             => !double.IsNaN(rpms) && !double.IsNaN(_lastRedlineRpm) && _lastRedlineRpm > 0
-               && rpms >= _lastRedlineRpm * LimiterCutMinRatio;
+               && rpms >= _lastRedlineRpm * EventLookRules.LimiterCutMinRatio;
 
         /// <summary>The level ComputeLevel last returned is the flash's (at the
         /// redline, or across a limiter cut), not the rev ramp's.</summary>

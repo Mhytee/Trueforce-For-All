@@ -143,6 +143,8 @@ namespace TrueforceForAll.Plugin
         private bool _evBlinkOverridden;
         private long _evRedlineOnSince, _evRedlineOffSince, _evRedlineActiveSince;
         private bool _evRedlineActive;
+        /// <summary>The revs on the last frame at the redline; NaN when unknown.</summary>
+        private double _evRedlineRpm = double.NaN;
         private long _evPitOnSince, _evPitOffSince, _evPitActiveSince;
         private bool _evPitActive;
         private readonly PitParkHold _evPitPark = new PitParkHold();
@@ -365,7 +367,14 @@ namespace TrueforceForAll.Plugin
                    ref _evPitOnSince, ref _evPitOffSince, ref _evPitActive, ref _evPitActiveSince);
 
             int dwell = EventLookRules.RedlineDwellMs(leds.RedlineBlinks, leds.RedlineBlinkHalfMs);
-            EvHold(redline, now, dwell, EventLookRules.RedlineReleaseMs,
+            // The release rides out a limiter cut, a dip of a few percent. A
+            // shift drops the revs further: the color ends on that frame, or it
+            // showed on the one or two LEDs lit after the upshift (owner,
+            // 2026-12-20). The flash reads a cut by the same rule.
+            if (redline) _evRedlineRpm = frame.Rpms;
+            int redlineRelease = !redline && EventLookRules.RevsLeftRedline(frame.Rpms, _evRedlineRpm)
+                ? 0 : EventLookRules.RedlineReleaseMs;
+            EvHold(redline, now, dwell, redlineRelease,
                    ref _evRedlineOnSince, ref _evRedlineOffSince, ref _evRedlineActive, ref _evRedlineActiveSince,
                    bridgeGaps: true);
 
@@ -446,7 +455,7 @@ namespace TrueforceForAll.Plugin
         {
             if (!_evEngaged) return;
             _evEngaged = false;
-            _evRedlineOnSince = _evRedlineOffSince = 0; _evRedlineActive = false;
+            _evRedlineOnSince = _evRedlineOffSince = 0; _evRedlineActive = false; _evRedlineRpm = double.NaN;
             _evPitOnSince = _evPitOffSince = 0; _evPitActive = false; _evPitPark.Reset();
             _evFlagUp = EventFlag.None; _evFlagSeen = EventFlag.None;
             _evRedlineLook = null; _evPitLook = null;

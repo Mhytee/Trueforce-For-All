@@ -1202,9 +1202,11 @@ namespace TrueforceForAll.Plugin
         /// right color.
         ///
         /// What it cannot do is show the color AT the redline on a visit
-        /// shorter than one blink: the flash is dark for that long. On such a
-        /// visit the color shows on the bar as it relights afterwards, for the
-        /// release time, as a confirmation the redline was reached.
+        /// shorter than one blink: the flash is dark for that long. It used to
+        /// show on the bar as it relit afterwards, for the release time, as a
+        /// confirmation; after an upshift that read as the first LED or two
+        /// flashing the redline color (owner, 2026-12-20), so a shift now ends
+        /// it at once (<see cref="RevsLeftRedline"/>).
         ///
         /// A steady look has no flash to wait for, and its color is the whole
         /// signal: it is written at once.</summary>
@@ -1251,6 +1253,23 @@ namespace TrueforceForAll.Plugin
         /// back. Rides out the limiter's bounce, which drops the flag for a few
         /// frames at a time and would otherwise cost two writes per bounce.</summary>
         public const int RedlineReleaseMs = 100;
+
+        /// <summary>How far the revs may fall below the last redline frame's and
+        /// still read as a limiter cut rather than leaving the redline. A cut
+        /// dips a few percent; an upshift drops a fifth or more. One figure for
+        /// the flash (RpmLedController) and the redline color, so both read a
+        /// cut and a shift the same way.</summary>
+        public const double LimiterCutMinRatio = 0.92;
+
+        /// <summary>The redline is over for certain: with the revs known on
+        /// both frames, they have fallen past a limiter cut's dip. Ends the
+        /// redline color at once instead of after <see cref="RedlineReleaseMs"/>,
+        /// which showed it on the one or two LEDs lit after an upshift (owner,
+        /// 2026-12-20). False when either is unknown, so a source with no revs
+        /// keeps the release.</summary>
+        public static bool RevsLeftRedline(double rpm, double redlineRpm)
+            => !double.IsNaN(rpm) && !double.IsNaN(redlineRpm) && redlineRpm > 0
+               && rpm < redlineRpm * LimiterCutMinRatio;
 
         /// <summary>The same for the pit limiter at both ends: a flicker of the
         /// flag is not a pit stop.</summary>
