@@ -48,6 +48,9 @@ namespace TrueforceForAll.Core
             // Added inside v2: every reader is header-driven, so captures
             // from before them read these as null, which is what they were.
             "impl_working,impl_moving,impl_speed,impl_event,impl_phase,impl_phase_speed,impl_manual," +
+            // The truck games' engine brake switch (EngineBrakeEffect), added
+            // inside v2 the same way.
+            "engine_brake," +
             "game_ffb";
 
         // Safety cap so a forgotten-on capture can't fill the disk. Rows are
@@ -180,6 +183,7 @@ namespace TrueforceForAll.Core
             IntN(sb, f.ImplementPhase);        sb.Append(',');
             FloatN(sb, f.ImplementPhaseSpeed); sb.Append(',');
             BoolN(sb, f.ImplementManual);      sb.Append(',');
+            BoolN(sb, f.EngineBrakeActive);    sb.Append(',');
 
             sb.Append(gameFfb.HasValue ? gameFfb.Value.ToString(CultureInfo.InvariantCulture) : "");
             return sb.ToString();

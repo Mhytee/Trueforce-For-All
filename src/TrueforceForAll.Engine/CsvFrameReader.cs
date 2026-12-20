@@ -136,6 +136,7 @@ namespace TrueforceForAll.Core
                 ImplementPhase        = IN("impl_phase"),
                 ImplementPhaseSpeed   = FN("impl_phase_speed"),
                 ImplementManual       = BN("impl_manual"),
+                EngineBrakeActive     = BN("engine_brake"),
                 HasTireQuads          = hasQuads,
                 TireSlipRatio         = Q("slip_ratio"),
                 TireSlipAngleRad      = Q("slip_angle"),

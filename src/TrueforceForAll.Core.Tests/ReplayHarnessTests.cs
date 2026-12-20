@@ -103,6 +103,37 @@ namespace TrueforceForAll.Core.Tests
         }
 
         [Fact]
+        public void Capture_RoundTrips_TheEngineBrakeSwitch_AndASourceWithoutOneReadsNull()
+        {
+            // The Engine brake Test clip is cut from a capture, and the effect
+            // only speaks with the switch on, so a capture without it is useless.
+            string path = Path.Combine(Path.GetTempPath(), "tfcap_eb_" + Guid.NewGuid().ToString("N") + ".csv");
+            try
+            {
+                var on = DrivingFrame(speedKmh: 70, gear: "8"); on.EngineBrakeActive = true;
+                var off = DrivingFrame(speedKmh: 70, gear: "8"); off.EngineBrakeActive = false;
+                var none = DrivingFrame();   // a source with no engine brake
+
+                using (var log = new GoldenCaptureLog(path, "synthetic", "test"))
+                {
+                    log.LogRow(in on, true, null);
+                    log.LogRow(in off, true, null);
+                    log.LogRow(in none, true, null);
+                }
+
+                Assert.Contains("engine_brake", GoldenCaptureLog.Header.Split(','));
+                var cap = CsvFrameReader.ReadFile(path);
+                Assert.True(cap.Rows[0].Frame.EngineBrakeActive);
+                Assert.False(cap.Rows[1].Frame.EngineBrakeActive);
+                Assert.Null(cap.Rows[2].Frame.EngineBrakeActive);
+            }
+            finally
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
+
+        [Fact]
         public void Capture_RoundTrips_ImplementFields_AndOlderCapturesReadThemAsNull()
         {
             string path = Path.Combine(Path.GetTempPath(), "tfcap_impl_" + Guid.NewGuid().ToString("N") + ".csv");
