@@ -45,8 +45,9 @@ The clips
 
 Eight are cut from the two Forza Motorsport parity fixtures in
 src/TrueforceForAll.Core.Tests/Fixtures, with the same base columns
-(speed_kmh,rpm,max_rpm,throttle,gear) plus the ones listed. Four more are
-written by hand (Hand-written clips, below).
+(speed_kmh,rpm,max_rpm,throttle,gear) plus the ones listed. One is cut from
+an owner capture (Cut from owner captures, below), and four more are written
+by hand (Hand-written clips, below).
 
   EnginePulseEffect   fm8-limit-wall  3.3-7.6     (base only)
       Full-throttle pull through 3rd and 4th: revs climb, drop on the shift,
@@ -85,6 +86,18 @@ each shift passes through as 10. Every clip above was cut with
   --gears N=1,1=2,2=3,3=4,4=5,10=hold
 which relabels it to what the source emits today. A new recording needs no
 --gears.
+
+Cut from owner captures
+-----------------------
+
+  EngineBrakeEffect   ffb_capture_20261220_135941 (American Truck
+                      Simulator)  547.55-550.82
+                      + engine_brake (base columns, no --gears)
+      Engine brake on and throttle released in 16th gear, slowing from 74
+      to 64 km/h as the revs fall from 1254 to 1075. Starts 70 ms before
+      the switch comes on; ends just before the throttle came back at
+      550.83. The capture gained its engine_brake column 2026-12-20
+      (b115a97) for this clip.
 
 Hand-written clips
 ------------------
