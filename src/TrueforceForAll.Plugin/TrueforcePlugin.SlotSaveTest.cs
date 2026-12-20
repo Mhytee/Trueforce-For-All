@@ -2095,12 +2095,12 @@ namespace TrueforceForAll.Plugin
             {
                 new DarkRound
                 {
-                    Mode = WheelLedChannel.DarkSlotWrite.Floor, Label = "Round 1 of 3, as it is now",
+                    Mode = WheelLedChannel.DarkSlotWrite.Floor, Label = "Round 1 of 3, the old way (one LED lit for the write)",
                     Watch = "Watch for one LED ticking on just after the bar goes dark.",
                 },
                 new DarkRound
                 {
-                    Mode = WheelLedChannel.DarkSlotWrite.LevelZero, Label = "Round 2 of 3, written at level 0",
+                    Mode = WheelLedChannel.DarkSlotWrite.LevelZero, Label = "Round 2 of 3, written at level 0 (as it is now)",
                     Watch = "Watch whether each flash comes up in the NEW color, and for any LED in the dark.",
                 },
                 new DarkRound
@@ -2255,10 +2255,11 @@ namespace TrueforceForAll.Plugin
             finished?.Invoke(sb.ToString(), summary, true);
         }
 
-        /// <summary>DEV (DARKWRITE): how event lighting and every other slot
-        /// write handle a strip meant to be dark, for the rest of this SimHub
-        /// run: one LED lit for the write (as shipped), or the write at level 0.
-        /// Returns the mode now in force.</summary>
+        /// <summary>DEV (DARKWRITE): how event lighting's slot writes handle a
+        /// strip meant to be dark, for the rest of this SimHub run: the write at
+        /// level 0 (the default), or one LED lit for the write (the old way,
+        /// which every other slot write still uses). Returns the mode now in
+        /// force.</summary>
         public WheelLedChannel.DarkSlotWrite ToggleDarkWrite()
         {
             var next = WheelLedChannel.DarkWriteDefault == WheelLedChannel.DarkSlotWrite.LevelZero

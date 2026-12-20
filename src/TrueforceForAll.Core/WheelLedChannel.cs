@@ -1216,7 +1216,9 @@ namespace TrueforceForAll.Core
         /// on every redline and would otherwise fill the log. Failures are
         /// always logged.</param>
         /// <param name="dark">How to write when the strip is meant to be dark
-        /// (the level asked for is 0). Null: <see cref="DarkWriteDefault"/>.</param>
+        /// (the level asked for is 0). Null: <see cref="DarkWriteDefault"/> for a
+        /// quiet write (event lighting's), <see cref="DarkSlotWrite.Floor"/> for
+        /// any other.</param>
         public bool TryWriteSlot(WheelLedSlot config, int displayLevel = -1, bool quiet = false,
                                  DarkSlotWrite? dark = null)
         {
@@ -1268,7 +1270,11 @@ namespace TrueforceForAll.Core
                     // step 2 as one LED lit for as long as the write takes. How
                     // that is handled is DarkSlotWrite's question.
                     int wanted = displayLevel >= 0 ? displayLevel : _level;
-                    var darkMode = dark ?? DarkWriteDefault;
+                    // Level 0 is proven only for event lighting's quiet writes,
+                    // where the strip lights again within a blink; a pick, car
+                    // colors or the exit restore can leave it dark, the case the
+                    // step 2 note was written about, so they keep the floor.
+                    var darkMode = dark ?? (quiet ? DarkWriteDefault : DarkSlotWrite.Floor);
                     bool darkStrip = wanted <= 0;
                     if (darkStrip && darkMode == DarkSlotWrite.BrightnessMask)
                         maskedFrom = MaskBrightnessLocked(waits, quiet);
@@ -1289,9 +1295,10 @@ namespace TrueforceForAll.Core
                     // 2. Pre-config level. Never 0 during the sequence itself: a
                     // level of 0 switches the strip off before the colors land,
                     // so they never appear. The level is put BACK afterwards.
-                    // (Except under DarkSlotWrite.LevelZero, which is the test of
-                    // whether that is still true when the strip lights again
-                    // straight after, the way the redline flash does.)
+                    // (Except under DarkSlotWrite.LevelZero: when the strip
+                    // lights again straight after, the way the redline flash
+                    // does, the colors do show. DARKWRITETEST on the owner's
+                    // G PRO, 2026-12-20.)
                     int lvl = darkStrip && darkMode == DarkSlotWrite.LevelZero
                         ? 0 : Math.Max(1, Math.Min(_stripLen, wanted));
                     SendFn6(lvl);
@@ -1376,13 +1383,16 @@ namespace TrueforceForAll.Core
         public enum DarkSlotWrite
         {
             /// <summary>One LED lit for the write, then the level put back. How
-            /// it has always been; proven on the wheel.</summary>
+            /// it has always been; proven on the wheel. Every write but event
+            /// lighting's.</summary>
             Floor = 0,
-            /// <summary>The whole write at level 0. No LED lights; whether the
-            /// new colors then show when the strip next lights is what the
-            /// bench test (DARKWRITETEST) is for. The note on step 2 says level
-            /// 0 kept uploads from showing, from a time the strip stayed dark
-            /// afterwards.</summary>
+            /// <summary>The whole write at level 0. No LED lights, and the new
+            /// colors show when the strip next lights: DARKWRITETEST on the
+            /// owner's G PRO, 2026-12-20, 6 writes each confirmed and read back
+            /// right, no tick, each flash in the new color, same 12 ms as
+            /// Floor. Event lighting's default. The note on step 2 says level 0
+            /// kept uploads from showing, from a time the strip stayed dark
+            /// afterwards, so the other writes keep Floor.</summary>
             LevelZero = 1,
             /// <summary>The floor step as usual, with the wheel's brightness
             /// taken to 0 around the write and put back after. The brightness is
@@ -1392,17 +1402,18 @@ namespace TrueforceForAll.Core
             BrightnessMask = 2,
         }
 
-        /// <summary>What a slot write on a dark strip does when its caller does
-        /// not say. Floor or LevelZero only (the DARKWRITE dev code); the
-        /// brightness mask is never a default. Static, so a plugin re-init (a
-        /// game change) keeps the choice; a SimHub restart forgets it.</summary>
+        /// <summary>What a quiet slot write (event lighting's) on a dark strip
+        /// does when its caller does not say: LevelZero, or Floor for the rest
+        /// of the run through the DARKWRITE dev code. The brightness mask is
+        /// never a default. Static, so a plugin re-init (a game change) keeps
+        /// the choice; a SimHub restart goes back to LevelZero.</summary>
         public static DarkSlotWrite DarkWriteDefault
         {
             get => (DarkSlotWrite)Volatile.Read(ref _darkWriteDefault);
             set => Volatile.Write(ref _darkWriteDefault,
                                   value == DarkSlotWrite.BrightnessMask ? (int)DarkSlotWrite.Floor : (int)value);
         }
-        private static int _darkWriteDefault;
+        private static int _darkWriteDefault = (int)DarkSlotWrite.LevelZero;
 
         /// <summary>Take the wheel's brightness to 0 for a write, having read
         /// what it was first. Returns the value to put back, or -1 when nothing
