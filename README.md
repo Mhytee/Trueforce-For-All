@@ -70,7 +70,12 @@ Synthesized from live game data and played over the Trueforce protocol.
 - **Curb thump**: the whack as a wheel first meets a curb, separate from the
   rumble that follows while you ride it.
 - **Implement thud**: the hydraulic hum as an implement or loader arm
-  moves, and the thump as it lands. (Farming Simulator.)
+  moves, and the thump as it lands. In the truck games, a thump as a trailer
+  hooks up or unhooks, or a lift axle goes up or down. (Farming Simulator,
+  Euro Truck Simulator 2 and American Truck Simulator.)
+- **Engine brake**: the hard, rattling bark of a truck's engine brake as it
+  slows you, while it is on and your foot is off the throttle. (Euro Truck
+  Simulator 2 and American Truck Simulator.)
 - **Traction loss**: tire screech when grip breaks, sharpest where the game
   reports per-wheel slip.
 - **Axle slip**: understeer and oversteer as two feelings rather than one
@@ -118,6 +123,12 @@ other games don't. The plugin attenuates spikes only, so curbs land as
 confident pushes instead of yanks while sustained cornering load and
 weight transfer pass through untouched. Useful on its own, even with all
 our other effects turned off.
+
+## Max rotation angle
+
+Set how far your wheel turns from the top of the **FFB** tab. Each game
+keeps its own angle, and a car can have its own. When the game has a
+rotation setting of its own, the plugin reminds you to match it.
 
 ## Per-game enhancements
 
@@ -245,6 +256,21 @@ Setup instructions show in the plugin when it first sees the game, or
 
 </details>
 
+<details>
+<summary><b>Euro Truck Simulator 2 and American Truck Simulator</b></summary>
+
+- **Engine brake**, a new effect for the bark as the engine brake slows you.
+- **Implement thud for trailers and lift axles.**
+- **Engine data for every truck**, with its real cylinder count and layout,
+  so a Scania V8 pulses like a V8.
+- **A built-in Truck Simulator preset** with a stronger engine and both new
+  effects.
+
+The data comes through SimHub's own feed, so the note below about a SimHub
+license applies.
+
+</details>
+
 Every other SimHub-supported game runs through SimHub's universal telemetry
 feed instead. The plugin works there without a SimHub license, but
 unlicensed that feed is capped at 10 Hz, which makes the effects feel coarse.
@@ -260,12 +286,18 @@ strip has a fixed layout, so the tab stays hidden there.
   car's own colors and fill direction as you get in, lighting where the real
   car lights. The data comes from [Lovely Sim Racing][lovely]
   (CC BY-NC-SA 4.0); a car they have not covered keeps the pattern you chose.
+- **Redline, pit limiter and flag colors.** The strip can change color at
+  the redline and on the pit limiter, and show a yellow, white, meatball or
+  checkered flag for three seconds when it comes out, in games that report
+  flags through SimHub, such as iRacing. The redline can flash in the car's
+  own color, or in a look you pick or make. The TF4ALL Dash shows the same
+  colors.
 - **Save as many patterns as you want.** The wheel stores five; the plugin's
   library has no limit, and a bound button walks it without taking your hands
   off the wheel.
 - **A pattern maker.** Color the ten LEDs one at a time, with the wheel
-  showing the whole pattern as you work. Thirteen hand-made patterns come
-  built in, yours to copy and edit.
+  showing the whole pattern as you work, and undo as you go. Thirteen
+  hand-made patterns come built in, yours to copy and edit.
 - **Color trim, pre-tuned.** The three colors inside an LED are not equally
   bright, so an even mix of red and green can reach the rim looking lime.
   Three sliders correct the balance, shipped already set from measurements
@@ -276,6 +308,8 @@ strip has a fixed layout, so the tab stays hidden there.
   run a slow sweep up and back, or meter your computer's audio so the lights
   move with whatever you are listening to. Your revs take the lights back the
   moment a game reports them. Off by default.
+- **Choose where the lights start.** A slider sets how far up the revs the
+  first LED comes on, and a game can have its own.
 - **The TF4ALL Dash's rev strip can match the wheel's**, colors, fill
   direction and switch-on points included.
 
@@ -591,7 +625,9 @@ allow this and how.
 <details>
 <summary><b>Is it in my language?</b></summary>
 
-TF4ALL ships in several languages; pick yours in Settings. You can
+TF4ALL ships in ten languages: English, German, Spanish, Portuguese,
+Russian, Chinese, Japanese, Korean, Polish and Turkish, and every guide is
+translated too. Pick yours in Settings. You can
 translate any language from inside the plugin, and your corrections reach
 everyone else using it. See
 [Languages and translating](https://mhytee.github.io/Trueforce-For-All/languages.html).
