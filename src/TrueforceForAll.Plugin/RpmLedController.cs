@@ -310,6 +310,7 @@ namespace TrueforceForAll.Plugin
                 // "when one is off, the other is on").
                 if (_redlineStartMs == 0) _redlineStartMs = nowMs;
                 _lastRedlineFrameMs = nowMs;
+                _lastRedlineRpm = rpms;
                 return FlashLevel(nowMs, steps);
             }
             else
@@ -321,11 +322,18 @@ namespace TrueforceForAll.Plugin
                 // meant a car held on its limiter never reached a lit state,
                 // and with the flash edges written at once (they used to wait
                 // out the pacing) each cut became a full-bar blink at the cut
-                // rate, up to 50 level writes a second. So while the bar still
-                // reads full, a gap shorter than the event color's own release
-                // keeps the flash running in its phase; both ends treat a
-                // bounce the same way. A real exit (an upshift, a lift) takes
-                // the bar below full and releases on that frame.
+                // rate, up to 50 level writes a second. So while the revs stay
+                // near the redline, a gap shorter than the event color's own
+                // release keeps the flash running in its phase; both ends
+                // treat a bounce the same way. A real exit (an upshift, a lift)
+                // drops the revs further and releases once they do.
+                //
+                // Near the redline in REVS, not "the bar still reads full": with
+                // a narrow shift band one LED can be under 100 rpm, so a cut
+                // dropped the bar a step and the flash restarted at the cut
+                // rate anyway (owner, AC Supra, 2026-12-20: fast when bouncing
+                // off the limiter, the normal flash just below it). The full
+                // bar still counts for a source with no rpm.
                 long gapStart = _redlineStartMs;
                 _redlineStartMs = 0;
                 _inFlash = false;
@@ -367,8 +375,9 @@ namespace TrueforceForAll.Plugin
                     _hystLevel = lvl;
                 }
 
-                if (gapStart != 0 && lvl >= steps && RedlineBlinks
-                    && nowMs - _lastRedlineFrameMs < EventLookRules.RedlineReleaseMs)
+                if (gapStart != 0 && RedlineBlinks
+                    && nowMs - _lastRedlineFrameMs < EventLookRules.RedlineReleaseMs
+                    && (lvl >= steps || IsLimiterDip(rpms)))
                 {
                     _redlineStartMs = gapStart;     // the cut: same burst, same phase
                     _inFlash = true;
@@ -381,6 +390,22 @@ namespace TrueforceForAll.Plugin
         /// <summary>When the last frame at the redline came in, for telling a
         /// limiter cut from leaving the redline.</summary>
         private long _lastRedlineFrameMs;
+
+        /// <summary>The revs on the last frame at the redline. NaN when the
+        /// source gives none.</summary>
+        private double _lastRedlineRpm = double.NaN;
+
+        /// <summary>How far the revs may fall below the last redline frame's and
+        /// still read as a limiter cut rather than leaving the redline. A cut
+        /// dips a few percent; an upshift drops a fifth or more, so the flash
+        /// still ends within a frame or two of the shift.</summary>
+        internal const double LimiterCutMinRatio = 0.92;
+
+        /// <summary>The revs are still within a limiter cut's dip of the last
+        /// redline frame.</summary>
+        private bool IsLimiterDip(double rpms)
+            => !double.IsNaN(rpms) && !double.IsNaN(_lastRedlineRpm) && _lastRedlineRpm > 0
+               && rpms >= _lastRedlineRpm * LimiterCutMinRatio;
 
         /// <summary>The level ComputeLevel last returned is the flash's (at the
         /// redline, or across a limiter cut), not the rev ramp's.</summary>

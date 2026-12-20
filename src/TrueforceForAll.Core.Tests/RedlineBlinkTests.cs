@@ -50,6 +50,36 @@ namespace TrueforceForAll.Core.Tests
         }
 
         [Fact]
+        public void ALimiterCutThatDropsTheBarAStepKeepsTheFlashRunning()
+        {
+            var c = Make();
+
+            // On the limiter: dark first, as every burst opens.
+            c.OnFrame(1.0, 7600, 8000, redline: true, gateOpen: true);
+            Assert.Equal(0, c.LastLevel);
+
+            // A cut: the redline flag drops for a frame and the revs dip 3%,
+            // which on a narrow shift band takes the bar below full (9 of 10).
+            // The flash rides it out instead of showing the ramp's 9 LEDs and
+            // starting over when the flag comes back, which flickered the bar
+            // at the cut rate (owner, AC Supra, 2026-12-20).
+            c.OnFrame(0.9, 7370, 8000, redline: false, gateOpen: true);
+            Assert.Equal(0, c.LastLevel);
+        }
+
+        [Fact]
+        public void AnUpshiftStillEndsTheFlashOnTheFrameTheRevsDrop()
+        {
+            var c = Make();
+            c.OnFrame(1.0, 7600, 8000, redline: true, gateOpen: true);
+
+            // An upshift drops the revs by a fifth or more: not a limiter cut,
+            // so the bar goes straight to the ramp's level.
+            c.OnFrame(0.3, 5600, 8000, redline: false, gateOpen: true);
+            Assert.Equal(3, c.LastLevel);
+        }
+
+        [Fact]
         public void BlinkingIsTheDefaultSoAnUncoveredCarIsUnchanged()
         {
             Assert.True(Make().RedlineBlinks);
