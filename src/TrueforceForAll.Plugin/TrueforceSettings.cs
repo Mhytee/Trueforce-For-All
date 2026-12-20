@@ -3472,7 +3472,9 @@ namespace TrueforceForAll.Plugin
     public sealed class EngineBrakeSettings
     {
         public bool  Enabled  { get; set; } = true;
-        public float Gain     { get; set; } = 1.0f;
+        // 0.45 (owner, 2026-12-20): 1.0 felt "pretty harsh at high speed" in
+        // American Truck Simulator; the owner settled on 0.43 by feel.
+        public float Gain     { get; set; } = 0.45f;
         // Tone inside each crack (Hz) and how much of it is air-blast noise.
         public float BarkFreq { get; set; } = 90.0f;
         public float Rasp     { get; set; } = 0.35f;

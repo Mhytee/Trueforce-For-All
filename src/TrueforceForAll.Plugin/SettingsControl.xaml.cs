@@ -801,7 +801,7 @@ namespace TrueforceForAll.Plugin
                     EngineBrakeCheck.IsChecked = engBrake?.Enabled ?? true;
                 if (EngineBrakeGainSlider != null)
                 {
-                    EngineBrakeGainSlider.Value = engBrake?.Gain ?? 1.0f;
+                    EngineBrakeGainSlider.Value = engBrake?.Gain ?? 0.45f;
                     if (EngineBrakeGainText != null)
                         EngineBrakeGainText.Text = EngineBrakeGainSlider.Value.ToString("F2");
                 }

@@ -156,7 +156,7 @@
   },
   "EngineBrake": {
     "Enabled": true,
-    "Gain": 1.0,
+    "Gain": 0.45,
     "BarkFreq": 90.0,
     "Rasp": 0.35
   }
