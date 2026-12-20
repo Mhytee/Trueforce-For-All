@@ -295,9 +295,8 @@ strip has a fixed layout, so the tab stays hidden there.
 - **Save as many patterns as you want.** The wheel stores five; the plugin's
   library has no limit, and a bound button walks it without taking your hands
   off the wheel.
-- **A pattern maker.** Color the ten LEDs one at a time, with the wheel
-  showing the whole pattern as you work, and undo as you go. Thirteen
-  hand-made patterns come built in, yours to copy and edit.
+- **Make your own patterns**, shown live on the wheel as you design them.
+  Thirteen hand-made patterns come built in, yours to copy and edit.
 - **Color trim, pre-tuned.** The three colors inside an LED are not equally
   bright, so an even mix of red and green can reach the rim looking lime.
   Three sliders correct the balance, shipped already set from measurements
