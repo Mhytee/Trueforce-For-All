@@ -3248,6 +3248,32 @@ namespace TrueforceForAll.Plugin
         /// forward path; the plugin's own pause detection always sees the
         /// game's real session state.</summary>
         public bool   ForwardGapBridge { get; set; } = true;
+
+        /// <summary>Ports of the plugin's own for one SimHub Forza profile,
+        /// keyed by SimHub's game code ("FH5"). Written by the Fix it button
+        /// on the "reading Forza secondhand from SimHub" banner: the plugin
+        /// takes over the port the game was already sending to SimHub on, and
+        /// SimHub moves to a free one that every packet is passed on to. A
+        /// profile with no entry uses Port and the forward fields above.
+        /// Per profile because SimHub keeps a port per game, and one shared
+        /// port could only ever match one of them.
+        ///
+        /// Machine-local (BackupProjection): it mirrors this machine's SimHub
+        /// settings. Defaults EMPTY: SimHub's settings loader populates onto
+        /// the initializer (see DashTabOrder).</summary>
+        public Dictionary<string, ForzaGamePorts> GamePorts { get; set; } = new Dictionary<string, ForzaGamePorts>();
+    }
+
+    /// <summary>One Forza profile's own ports (ForzaSettings.GamePorts).</summary>
+    public sealed class ForzaGamePorts
+    {
+        /// <summary>The port the game sends to and the plugin listens on (it
+        /// was SimHub's port for this game before the fix).</summary>
+        public int Port { get; set; }
+
+        /// <summary>The port SimHub listens on for this game since the fix.
+        /// Every packet is passed on to it on 127.0.0.1.</summary>
+        public int SimHubPort { get; set; }
     }
 
     public sealed class PerformanceSettings

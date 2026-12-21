@@ -94,6 +94,9 @@ namespace TrueforceForAll.Core
         // "telemetry" on car change without waiting for the first frame.
         public override bool   ProvidesNumCylinders => true;
 
+        /// <summary>The port this listener is bound to.</summary>
+        public int Port => _port;
+
         // Sled offsets (relative to packet start).
         private const int OFF_IS_RACE_ON         = 0;
         private const int OFF_ENGINE_MAX_RPM     = 8;
@@ -324,6 +327,9 @@ namespace TrueforceForAll.Core
             _gearOneIsFirst = false;
             _gearOneFirstFrames = 0;
             _gearNeutralLowFrames = 0;
+            // Same for which sender is read.
+            _senderLock.Reset();
+            _loggedSecondSender = false;
 
             try
             {
@@ -442,6 +448,10 @@ namespace TrueforceForAll.Core
                 : "Forza UDP forward disabled (receive socket kept, no telemetry blip).");
         }
 
+        // One sender at a time (ForzaSenderLock.cs). Receive thread only.
+        private readonly ForzaSenderLock _senderLock = new ForzaSenderLock();
+        private bool _loggedSecondSender;
+
         private void ReceiveLoop()
         {
             var remoteEp = new IPEndPoint(IPAddress.Any, 0);
@@ -451,9 +461,9 @@ namespace TrueforceForAll.Core
             while (!_stopping)
             {
                 int len;
+                EndPoint ep = remoteEp;
                 try
                 {
-                    EndPoint ep = remoteEp;
                     len = _udp.Client.ReceiveFrom(scratch, 0, scratch.Length, SocketFlags.None, ref ep);
                 }
                 catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut)
@@ -470,6 +480,24 @@ namespace TrueforceForAll.Core
                 }
 
                 if (len < MinSledLength) continue;
+
+                // A second program sending to this port is turned away here,
+                // before the forward and the parse, so neither SimHub nor the
+                // effects ever see two streams interleaved.
+                string sender = ep?.ToString() ?? "";
+                if (!_senderLock.Accept(sender, false, System.Diagnostics.Stopwatch.GetTimestamp(),
+                        System.Diagnostics.Stopwatch.Frequency, out string switchedFrom, out bool ignored))
+                {
+                    if (ignored && !_loggedSecondSender)
+                    {
+                        _loggedSecondSender = true;
+                        Log($"Two programs send telemetry to port {_port}: reading {_senderLock.Sender}, ignoring {sender}. "
+                            + "Point one of them at another port.");
+                    }
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(switchedFrom))
+                    Log($"Forza packets: now reading {sender} instead of {switchedFrom}.");
 
                 // Forward FIRST so a parse error in our pipeline can't strand
                 // SimHub without telemetry. Forward is fire-and-forget UDP

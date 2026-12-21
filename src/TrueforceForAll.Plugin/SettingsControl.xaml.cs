@@ -2700,6 +2700,7 @@ namespace TrueforceForAll.Plugin
 
                 if (ForzaStatusText != null)
                 {
+                    UpdateForzaGamePortsLine();
                     // Use the keep-alive Forza listener, not the active source:
                     // while on the SimHub fallback the active source is SimHub
                     // even though the Forza listener is still bound, and the
@@ -2729,7 +2730,7 @@ namespace TrueforceForAll.Plugin
                     {
                         ForzaStatusText.Text = Loc.F("Settings_ForzaStatusListening_Fmt",
                             _plugin.Settings?.Forza?.BindAddress ?? "0.0.0.0",
-                            _plugin.Settings?.Forza?.Port ?? 0);
+                            _plugin.EffectiveForzaPort);   // this game's own port when it has one
                         // Stamp when the zero-packet stretch began so we can
                         // auto-open the troubleshooter once it's sustained.
                         long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2807,8 +2808,11 @@ namespace TrueforceForAll.Plugin
                         }
                         else
                         {
+                            // Where packets really go: this game's own ports, or
+                            // SimHub's port when the forward port is left empty.
+                            var eff = _plugin.EffectiveForzaForward;
                             ForzaForwardStatusText.Text = Loc.F("Settings_ForzaForwardStatusRelayed_Fmt",
-                                fzSrc.PacketsForwarded.ToString("N0"), fwd.ForwardHost, fwd.ForwardPort);
+                                fzSrc.PacketsForwarded.ToString("N0"), eff.Key, eff.Value);
                         }
                     }
 
@@ -9287,6 +9291,43 @@ namespace TrueforceForAll.Plugin
         {
             if (ForzaFallbackBanner == null) return;
             ForzaFallbackBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (ForzaFallbackBannerFixButton != null)
+                ForzaFallbackBannerFixButton.Visibility = show && _plugin != null && _plugin.CanOfferForzaPortFix
+                    ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // One click instead of re-pointing the game: the plugin takes the port
+        // the game already sends to, SimHub moves to a free one, and every packet
+        // is passed on to it (TrueforcePlugin.ForzaPorts.cs). No questions: the
+        // player wants it working, not a lesson in ports. SimHub reloads the game
+        // to apply it, which restarts this panel too. When it cannot be done the
+        // player gets one plain message, and the reason goes to the log.
+        private void ForzaFallbackBannerFix_Click(object sender, RoutedEventArgs e)
+        {
+            if (_plugin == null) return;
+            var plan = _plugin.PlanForzaPortFix(out var problem, out int loopPort);
+            if (plan == null && problem == TrueforcePlugin.ForzaPortFixProblem.NotApplicable)
+                return;   // the state passed while the button showed; the banner follows
+            if (plan == null)
+                SimHub.Logging.Current.Warn("[TF4ALL] Fix it could not run: " + problem
+                    + (problem == TrueforcePlugin.ForzaPortFixProblem.Loop
+                        ? " (SimHub already passes this game's telemetry on to port " + loopPort + ")." : "."));
+            if (plan == null || !_plugin.ApplyForzaPortFix(plan))
+                TrueforceDialog.Show(Window.GetWindow(this), Loc.T("Plugin_ForzaPortChangeFailedTitle"),
+                    Loc.T("Plugin_ForzaPortChangeFailed"), DialogKind.Warning);
+        }
+
+        // The Forza section's line for a game with its own ports.
+        private void UpdateForzaGamePortsLine()
+        {
+            if (ForzaGamePortsPanel == null || _plugin == null) return;
+            if (!_plugin.TryGetActiveForzaGamePorts(out string game, out int port, out int simHubPort))
+            {
+                ForzaGamePortsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            ForzaGamePortsText.Text = Loc.F("Settings_ForzaGamePorts_Fmt", game);
+            ForzaGamePortsPanel.Visibility = Visibility.Visible;
         }
 
         // The user is already receiving telemetry (via SimHub), so jump straight to

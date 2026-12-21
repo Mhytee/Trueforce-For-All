@@ -869,11 +869,22 @@
                     <TextBlock Grid.Column="1" x:Name="ForzaFallbackBannerText" Foreground="White"
                                FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                                Text="{loc:T Header_ForzaFallbackBanner}"/>
-                    <Button Grid.Column="2" x:Name="ForzaFallbackBannerButton" Content="{loc:T Header_ForzaFallbackBannerSetUp}"
-                            Style="{StaticResource InfoBannerButton}"
-                            MinWidth="90" Height="28" Margin="10,0,0,0"
-                            Click="ForzaFallbackBannerButton_Click"
-                            ToolTip="{loc:T Header_ForzaFallbackBannerSetUp_Tip}"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- One-click repair (TrueforcePlugin.ForzaPorts.cs): take
+                             over the port the game already sends to, move SimHub
+                             to a free one and pass every packet on to it. Shown
+                             only while CanOfferForzaPortFix. -->
+                        <Button x:Name="ForzaFallbackBannerFixButton" Content="{loc:T Header_ForzaFallbackBannerFix}"
+                                Style="{StaticResource InfoBannerButton}"
+                                MinWidth="90" Height="28" Margin="10,0,0,0" Visibility="Collapsed"
+                                Click="ForzaFallbackBannerFix_Click"
+                                ToolTip="{loc:T Header_ForzaFallbackBannerFix_Tip}"/>
+                        <Button x:Name="ForzaFallbackBannerButton" Content="{loc:T Header_ForzaFallbackBannerSetUp}"
+                                Style="{StaticResource InfoBannerButton}"
+                                MinWidth="90" Height="28" Margin="10,0,0,0"
+                                Click="ForzaFallbackBannerButton_Click"
+                                ToolTip="{loc:T Header_ForzaFallbackBannerSetUp_Tip}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
@@ -5635,6 +5646,12 @@
                 <TextBlock Grid.Column="0" Text="{loc:T Settings_ForzaSectionStatus}" Style="{StaticResource LabelText}"/>
                 <TextBlock Grid.Column="1" x:Name="ForzaStatusText" Text="{loc:T Settings_ForzaStatus}" FontSize="11" Opacity="0.85"/>
             </Grid>
+            <!-- This game's own ports, set by the Fix it button on the
+                 "reading Forza secondhand" banner (ForzaSettings.GamePorts).
+                 Filled by UpdateForzaGamePortsLine. -->
+            <StackPanel x:Name="ForzaGamePortsPanel" Margin="140,0,0,8" Visibility="Collapsed">
+                <TextBlock x:Name="ForzaGamePortsText" FontSize="11" Opacity="0.85" TextWrapping="Wrap"/>
+            </StackPanel>
             <!-- Auto-discovered alternate port banner. Shown when the
                  plugin scanned candidate ports and found Forza packets on
                  one we're not bound to. One-click switch + dismiss. -->

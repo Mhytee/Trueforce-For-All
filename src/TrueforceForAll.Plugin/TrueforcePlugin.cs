@@ -21444,27 +21444,41 @@ namespace TrueforceForAll.Plugin
                 // _forzaUdp): even if it never receives a packet we hold it so
                 // EvaluateForzaTelemetryFallback can upgrade back to it the
                 // instant Forza's Data Out is pointed at our port.
+                //
+                // Ports are per game since the Forza port fix (GamePorts), so a
+                // kept listener built for another game's ports is rebuilt. In
+                // practice SimHub restarts every plugin on a game switch, so this
+                // only catches a switch that reaches here without one.
+                var fzCfg = EffectiveForzaSettings(game);
+                if (_forzaUdp != null
+                    && !string.Equals(_forzaUdpConfigKey, ForzaConfigKeyFor(game), StringComparison.Ordinal))
+                {
+                    _forzaUdp.OnFrame = null;
+                    try { _forzaUdp.Dispose(); } catch { }
+                    _forzaUdp = null;
+                    _forzaOnSimHubFallback = false;
+                }
                 if (_forzaUdp == null)
                 {
                     try
                     {
-                        var bindIp = ParseIpOrAny(Settings.Forza.BindAddress);
-                        var forwardTo = BuildForzaForwardEndpoint(Settings.Forza);
-                        var fz = new ForzaUdpTelemetrySource(Settings.Forza.Port, bindIp, forwardTo)
+                        var bindIp = ParseIpOrAny(fzCfg.BindAddress);
+                        var forwardTo = BuildForzaForwardEndpoint(fzCfg);
+                        var fz = new ForzaUdpTelemetrySource(fzCfg.Port, bindIp, forwardTo)
                         {
                             Logger = msg => SimHub.Logging.Current.Info($"[TF4ALL] {msg}"),
                         };
                         fz.GapBridge.Enabled = Settings.Forza.ForwardGapBridge;
                         fz.Start();
                         _forzaUdp = fz;
-                        _forzaUdpConfigKey = CurrentForzaConfigKey();
+                        _forzaUdpConfigKey = ForzaConfigKeyFor(game);
                     }
                     catch (Exception ex)
                     {
                         if (!silent)
                         {
                             SimHub.Logging.Current.Warn(
-                                $"[TF4ALL] Forza UDP source unavailable on port {Settings.Forza.Port} " +
+                                $"[TF4ALL] Forza UDP source unavailable on port {fzCfg.Port} " +
                                 $"({ex.GetType().Name}): {ex.Message}; falling back to SimHub. " +
                                 "If another listener (SimHub itself, Sim Racing Studio) holds the port, change Trueforce's port to a free one and re-point Forza's Data Out to it.");
                         }
@@ -21778,7 +21792,7 @@ namespace TrueforceForAll.Plugin
             {
                 received    = fz.PacketsReceived;
                 candidates  = ForzaUdpTelemetrySource.DiscoveryCandidatePorts;
-                currentPort = Settings?.Forza?.Port ?? 0;
+                currentPort = EffectiveForzaPort;
                 validator   = ForzaUdpTelemetrySource.IsValidPacketCandidate;
                 kind        = "forza";
             }
@@ -21964,7 +21978,7 @@ namespace TrueforceForAll.Plugin
                     try
                     {
                         _forzaUdp.GapBridge.Enabled = Settings.Forza.ForwardGapBridge;
-                        _forzaUdp.UpdateForward(BuildForzaForwardEndpoint(Settings.Forza));
+                        _forzaUdp.UpdateForward(BuildForzaForwardEndpoint(EffectiveForzaSettings(_activeGame)));
                         _forzaUdpConfigKey = currentKey;
                         return;
                     }
@@ -22002,9 +22016,12 @@ namespace TrueforceForAll.Plugin
         // from (port, bind, forward endpoint, gap bridge). Matches the live
         // listener's stamp (_forzaUdpConfigKey) when a rebuild would produce
         // an identical source.
-        private string CurrentForzaConfigKey()
+        private string CurrentForzaConfigKey() => ForzaConfigKeyFor(_activeGame);
+
+        // The same for the ports that apply to a given game (EffectiveForzaSettings).
+        private string ForzaConfigKeyFor(string game)
         {
-            var f = Settings?.Forza;
+            var f = EffectiveForzaSettings(game);
             if (f == null) return "";
             try
             {

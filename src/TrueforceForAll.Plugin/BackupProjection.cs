@@ -404,10 +404,12 @@ namespace TrueforceForAll.Plugin
         // actually breaks capture (ParseIpOrAny only falls back to Any for an UNPARSEABLE
         // string, so a valid-but-foreign NIC address parses, the bind throws, and Forza
         // telemetry dies silently); the forward target is listed with it because it is the
-        // same kind of fact, an address on one network.
+        // same kind of fact, an address on one network. GamePorts mirrors the ports in
+        // THIS machine's SimHub settings (the Fix it button moved SimHub there), so it
+        // means nothing on a machine whose SimHub was never moved.
         public static readonly string[] ForzaMachineLocalFields =
         {
-            "BindAddress", "ForwardEnabled", "ForwardHost", "ForwardPort",
+            "BindAddress", "ForwardEnabled", "ForwardHost", "ForwardPort", "GamePorts",
         };
 
         // Arcade is the second PARTIAL field, and for the same reason as Forza. Which arcade dumps
