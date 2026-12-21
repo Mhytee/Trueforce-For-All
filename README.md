@@ -410,8 +410,8 @@ plugin and the achievements you earn grant matching roles there.
    [USBPcap](https://github.com/desowin/usbpcap) if you don't
    already have it. No SimHub yet? It points you at the download and waits,
    so you can install SimHub and press Retry.
-4. Close Logitech G HUB, and keep it closed while you play: running it
-   alongside can cause issues.
+4. Closing Logitech G HUB while you play is recommended, since it can
+   conflict with the plugin.
 5. Turn on **Run as administrator** in SimHub's settings. Reading the
    wheel's USB traffic needs it. Without it the force feedback pass-through
    never starts.
@@ -583,8 +583,8 @@ need no capture at all.
 <details>
 <summary><b>Do I need Logitech G HUB?</b></summary>
 
-No, and it has to stay closed while you play: running it alongside can
-cause issues.
+No. Closing it while you play is recommended, since it can conflict with
+the plugin.
 
 </details>
 
