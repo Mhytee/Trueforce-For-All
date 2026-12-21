@@ -837,12 +837,30 @@
                                VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBlock Grid.Column="1" x:Name="UdpSetupBannerText" Foreground="#222"
                                FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Text=""/>
-                    <Button Grid.Column="2" x:Name="UdpSetupBannerButton" Content="{loc:T Header_UdpSetupBannerSetUp}"
-                            MinWidth="90" Height="28" Margin="10,0,0,0"
-                            Click="UdpSetupBannerButton_Click"
-                            Background="#222" Foreground="#FFC107"
-                            BorderBrush="#222" BorderThickness="1" Cursor="Hand"
-                            ToolTip="{loc:T Header_UdpSetupBannerSetUp_Tip}"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- One click when the fix is known (UpdateUdpSetupBanner):
+                             Fix it when the port scan found the game's telemetry
+                             on another port, Allow when Windows blocks a Store
+                             copy of Forza from sending to this PC. -->
+                        <Button x:Name="UdpSetupBannerFixButton" Content="{loc:T Header_ForzaFallbackBannerFix}"
+                                MinWidth="90" Height="28" Margin="10,0,0,0" Visibility="Collapsed"
+                                Click="UdpSetupBannerFix_Click"
+                                Background="#222" Foreground="#FFC107"
+                                BorderBrush="#222" BorderThickness="1" Cursor="Hand"
+                                ToolTip="{loc:T Header_ForzaFallbackBannerFix_Tip}"/>
+                        <Button x:Name="UdpSetupBannerAllowButton" Content="{loc:T Header_UdpSetupBannerAllow}"
+                                MinWidth="90" Height="28" Margin="10,0,0,0" Visibility="Collapsed"
+                                Click="UdpSetupBannerAllow_Click"
+                                Background="#222" Foreground="#FFC107"
+                                BorderBrush="#222" BorderThickness="1" Cursor="Hand"
+                                ToolTip="{loc:T Header_UdpSetupBannerAllow_Tip}"/>
+                        <Button x:Name="UdpSetupBannerButton" Content="{loc:T Header_UdpSetupBannerSetUp}"
+                                MinWidth="90" Height="28" Margin="10,0,0,0"
+                                Click="UdpSetupBannerButton_Click"
+                                Background="#222" Foreground="#FFC107"
+                                BorderBrush="#222" BorderThickness="1" Cursor="Hand"
+                                ToolTip="{loc:T Header_UdpSetupBannerSetUp_Tip}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 

@@ -21871,8 +21871,14 @@ namespace TrueforceForAll.Plugin
             var src = _telemetrySource;
             if (src is ForzaUdpTelemetrySource && Settings.Forza != null)
             {
-                Settings.Forza.Port = port;
-                ApplyForzaSettings();
+                // The found port becomes this game's own, with a forward to
+                // SimHub's own port (TrueforcePlugin.ForzaPorts.cs). Only a game
+                // with no Forza profile to keep it under changes the shared port.
+                if (!AdoptForzaPortForActiveGame(port))
+                {
+                    Settings.Forza.Port = port;
+                    ApplyForzaSettings();
+                }
             }
             else return false;
 

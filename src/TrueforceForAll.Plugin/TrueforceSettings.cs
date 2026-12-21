@@ -3272,7 +3272,9 @@ namespace TrueforceForAll.Plugin
         public int Port { get; set; }
 
         /// <summary>The port SimHub listens on for this game since the fix.
-        /// Every packet is passed on to it on 127.0.0.1.</summary>
+        /// Every packet is passed on to it on 127.0.0.1. 0: SimHub's own port
+        /// for the game, read from SimHub's settings (the fix found the game
+        /// sending somewhere else and left SimHub as it was).</summary>
         public int SimHubPort { get; set; }
     }
 

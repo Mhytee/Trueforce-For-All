@@ -1074,12 +1074,24 @@ namespace TrueforceForAll.Core
             return len == 232 || len == Fm7DashLength || len == HorizonDashLength || len == Fm8DashLength;
         }
 
-        /// <summary>Default candidate ports the discovery flow tries when
-        /// the user's configured port shows zero packets after startup.
-        /// Forza default 5300 plus the SimHub Forza default (4123) and a
-        /// few common alternates.</summary>
+        /// <summary>Candidate ports the discovery flow tries when the user's
+        /// configured port shows zero packets after startup. Forza itself has
+        /// no default port: the player types whatever their tool's guide says,
+        /// so these are the ports those guides give (2026-12-20):
+        ///   8000         SimHub's default for every Forza title (its game
+        ///                registry; 8001 is its default forward)
+        ///   5300-5302    the common app convention, and this plugin's default
+        ///   20044/20055/20066  MOZA's guides for Horizon 4/5/6
+        ///   9876         Simucube (Horizon 6)
+        ///   29000        a SimHub setup in its issue tracker
+        ///   5607         ONYX Drive HUD
+        ///   9994, 10001, 4122, 4123  other Horizon guides
+        ///   6767         the example of a Horizon 6 telemetry library
+        ///   9999         a common alternate, and a wheel mod's default export
+        /// The scan shares each port while it listens, so it never keeps the
+        /// tool a port belongs to from starting.</summary>
         public static readonly int[] DiscoveryCandidatePorts =
-            { 5300, 5301, 5302, 4123, 9999 };
+            { 5300, 8000, 5301, 5302, 20044, 20055, 20066, 9876, 29000, 5607, 9994, 10001, 4122, 4123, 6767, 9999 };
 
         // Forza Data Out is little-endian. Windows hosts are little-endian
         // too so BitConverter is direct; we don't bother with byte-swap

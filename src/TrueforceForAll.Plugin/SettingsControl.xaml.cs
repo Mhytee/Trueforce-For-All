@@ -2791,7 +2791,7 @@ namespace TrueforceForAll.Plugin
                     // nothing has arrived past the sustain window. The STALL
                     // test code bypasses the running gate on purpose.
                     forzaNeedsSetup = zeroPacketsSustained
-                                      && (_plugin.IsForzaRunning || _forceForzaStall);
+                                      && (_plugin.ForzaGameLooksUp || _forceForzaStall);
 
                     if (ForzaForwardStatusText != null)
                     {
@@ -9250,7 +9250,18 @@ namespace TrueforceForAll.Plugin
             if (UdpSetupBanner == null) return;
             if (forzaNeedsSetup)
             {
-                UdpSetupBannerText.Text = Loc.T("Settings_ForzaRunningButNo");
+                // The one-click fix when one is known: the scan found the game's
+                // telemetry on another port, or Windows blocks a Store copy of
+                // Forza from sending to this PC. Otherwise the written steps.
+                int found = _plugin?.DiscoveredAlternatePort ?? 0;
+                string store = found > 0 ? null : _plugin?.StoreForzaBlockedPackage;
+                UdpSetupBannerText.Text = found > 0 ? Loc.T("Header_UdpSetupBannerFound")
+                                        : store != null ? Loc.T("Header_UdpSetupBannerStore")
+                                        : Loc.T("Settings_ForzaRunningButNo");
+                if (UdpSetupBannerFixButton != null)
+                    UdpSetupBannerFixButton.Visibility = found > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (UdpSetupBannerAllowButton != null)
+                    UdpSetupBannerAllowButton.Visibility = store != null ? Visibility.Visible : Visibility.Collapsed;
                 UdpSetupBanner.Visibility = Visibility.Visible;
             }
             else
@@ -9258,6 +9269,22 @@ namespace TrueforceForAll.Plugin
                 UdpSetupBanner.Visibility = Visibility.Collapsed;
             }
         }
+
+        // The game's telemetry was found on another port: listen there for this
+        // game and pass it on to SimHub. SimHub is left as it is, so nothing
+        // reloads (TrueforcePlugin.ForzaPorts.cs).
+        private void UdpSetupBannerFix_Click(object sender, RoutedEventArgs e)
+        {
+            if (_plugin == null) return;
+            if (!_plugin.AdoptDiscoveredAlternatePort())
+                TrueforceDialog.Show(Window.GetWindow(this), Loc.T("Plugin_ForzaPortChangeFailedTitle"),
+                    Loc.T("Plugin_ForzaPortChangeFailed"), DialogKind.Warning);
+        }
+
+        // Windows asks the player first; the banner follows on its own once
+        // telemetry arrives (TrueforcePlugin.ForzaStore.cs).
+        private void UdpSetupBannerAllow_Click(object sender, RoutedEventArgs e)
+            => _plugin?.AllowStoreForzaLoopback();
 
         /// <summary>Open the Forza Data Out steps: Settings tab, UDP telemetry
         /// expanded, scrolled to the numbered steps and the Port box they refer to.

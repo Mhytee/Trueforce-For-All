@@ -64,7 +64,7 @@ namespace TrueforceForAll.Plugin
             string profile = ForzaPortProfileFor(game);
             if (map == null || profile == null) return null;
             return map.TryGetValue(profile, out var e) && e != null
-                && e.Port >= 1 && e.Port <= 65535 && e.SimHubPort >= 1 && e.SimHubPort <= 65535
+                && e.Port >= 1 && e.Port <= 65535 && e.SimHubPort >= 0 && e.SimHubPort <= 65535
                 ? e : null;
         }
 
@@ -97,14 +97,17 @@ namespace TrueforceForAll.Plugin
                 }
                 return f;
             }
+            // SimHubPort 0: forward to SimHub's own port for the game, as found
+            // now (the scan's fix leaves SimHub where it is).
+            int fwd = e.SimHubPort > 0 ? e.SimHubPort : AutoSimHubForwardPort(game, e.Port);
             return new ForzaSettings
             {
                 Enabled          = f.Enabled,
                 Port             = e.Port,
                 BindAddress      = f.BindAddress,
-                ForwardEnabled   = true,
+                ForwardEnabled   = fwd > 0,
                 ForwardHost      = "127.0.0.1",
-                ForwardPort      = e.SimHubPort,
+                ForwardPort      = fwd,
                 ForwardGapBridge = f.ForwardGapBridge,
             };
         }
@@ -183,6 +186,45 @@ namespace TrueforceForAll.Plugin
             gameName = GameNames.Display(ForzaPortProfileFor(_activeGame));
             port = e.Port;
             simHubPort = e.SimHubPort;
+            return true;
+        }
+
+        /// <summary>True when a Forza game looks to be up although its telemetry
+        /// may reach nobody: SimHub reads it, SimHub sees its program running,
+        /// or the port scan found its packets elsewhere. SimHub's own "running"
+        /// follows the telemetry, so on its own it misses the very player whose
+        /// game sends to a port nobody listens on.</summary>
+        internal bool ForzaGameLooksUp
+            => IsForzaRunning
+               || (_gameProcessDetected && IsForzaGameName(_lastNamedGame))
+               || DiscoveredAlternatePort > 0;
+
+        // ---------- the scan's fix ----------
+
+        /// <summary>Listen for the active Forza game on <paramref name="port"/>,
+        /// the port the scan found its telemetry on, and pass every packet on to
+        /// SimHub's own port. SimHub is left as it is. False when the active game
+        /// has no Forza profile to keep the port under.</summary>
+        internal bool AdoptForzaPortForActiveGame(int port)
+        {
+            string profile = ForzaPortProfileFor(_activeGame);
+            if (profile == null || Settings?.Forza == null || port < 1 || port > 65535) return false;
+            // The game sends to SimHub's own port for it (8000 by default), while
+            // SimHub is not on that game yet. Taking that port as it is would
+            // leave the two sharing it the moment SimHub switches to the game,
+            // each getting half the packets. So SimHub moves to a free port, as
+            // in the fix for a game whose telemetry SimHub already reads.
+            if (SimHubPortFor(profile) == port)
+            {
+                var plan = PlanForzaPortFix(out _, out _);
+                if (plan != null && plan.GamePort == port && string.Equals(plan.Profile, profile, StringComparison.Ordinal))
+                    return ApplyForzaPortFix(plan);
+            }
+            if (Settings.Forza.GamePorts == null) Settings.Forza.GamePorts = new Dictionary<string, ForzaGamePorts>();
+            Settings.Forza.GamePorts[profile] = new ForzaGamePorts { Port = port, SimHubPort = 0 };
+            SimHub.Logging.Current.Info(
+                $"[TF4ALL] Fix it for '{profile}': the game sends to port {port}; the plugin listens there and passes every packet on to SimHub's own port.");
+            ApplyForzaSettings();   // saves, and rebuilds the listener on the new port
             return true;
         }
 
