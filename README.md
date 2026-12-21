@@ -499,7 +499,7 @@ confirmed it on hardware.
   [Per-game enhancements](#per-game-enhancements)). For the same reason,
   changing a LIGHTSYNC pattern in a pass-through game interrupts the force
   for a moment, so it is best done parked. A custom driver that lifts this
-  is in development.
+  is being explored.
 - **The plugin cannot run alongside a game's own Trueforce.** The wheel's
   Trueforce stream has room for one sender, so in a native-Trueforce game
   the plugin stays on Lightsync only unless the game's Trueforce is
