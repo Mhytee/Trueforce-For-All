@@ -90,7 +90,9 @@ namespace TrueforceForAll.Core
                 // from the bake. Same fill-only rule as the three fields
                 // below; this one just never got the guard.
                 if (frame.MaxRpm <= 0) frame.MaxRpm = overlay.MaxRpm;
-                frame.AbsActive = overlay.AbsActive;
+                // ABS: fill-only as well, so a source that reports its own ABS
+                // keeps it.
+                if (frame.AbsActive == 0) frame.AbsActive = overlay.AbsActive;
                 // Redline: only fill when the enhanced source didn't supply its
                 // own (none do today), and never when suppressed (Forza).
                 if (frame.RedlineRpm <= 0 && !suppressRedlineOverlay)

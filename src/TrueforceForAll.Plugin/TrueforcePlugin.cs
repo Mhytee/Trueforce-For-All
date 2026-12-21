@@ -8972,13 +8972,24 @@ namespace TrueforceForAll.Plugin
             // DispatchFrame. Always populated from SimHub regardless of which
             // source is currently dispatching, so the cache stays warm during
             // an enhanced run and is immediately available when AC starts.
+            // Only while SimHub reports a running game: otherwise its last
+            // values stay put, and a pit limiter or ABS flag left on when a
+            // game closed leaked into a session SimHub does not read, where
+            // the pit limiter then played the whole drive.
             var nd = data?.NewData;
-            if (nd != null)
+            if (nd != null && data.GameRunning)
             {
                 _lastSimHubMaxRpm           = nd.MaxRpm;
                 _lastSimHubAbsActive        = nd.ABSActive;
                 _lastSimHubPitLimiterActive = nd.PitLimiterOn;
                 _lastSimHubDrsActive        = nd.DRSEnabled;
+            }
+            else
+            {
+                _lastSimHubMaxRpm           = 0;
+                _lastSimHubAbsActive        = 0;
+                _lastSimHubPitLimiterActive = null;
+                _lastSimHubDrsActive        = null;
             }
 
             // SimHub's own not-driving flags (paused / in menu / replay),

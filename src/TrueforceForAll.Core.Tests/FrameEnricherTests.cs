@@ -96,6 +96,20 @@ namespace TrueforceForAll.Core.Tests
             Assert.Null(frame.DrsActive);
         }
 
+        // ABS is fill-only: a source that reports its own keeps it even when
+        // SimHub's cached flag reads off.
+        [Fact]
+        public void EnhancedSourceWithOwnAbs_KeepsIt()
+        {
+            var frame = new TelemetryFrame { AbsActive = 1 };
+            var overlay = new SimHubOverlay { AbsActive = 0 };
+
+            FrameEnricher.Enrich(ref frame, sourceIsEnhanced: true, overlay,
+                                 suppressRedlineOverlay: false);
+
+            Assert.Equal(1, frame.AbsActive);
+        }
+
         // SimHub-fallback frames are already complete; the overlay must not run
         // at all, so a stale cached MaxRpm can't overwrite the real one.
         [Fact]
