@@ -141,7 +141,7 @@
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1367","TextBlock","GHubWarningBox/StackPanel[1]/TextBlock[2]","Text","Logitech G HUB is running. Closing it is recommended, since it can conflict with the plugin.",""
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1380","TextBlock","AdminWarningBox/StackPanel[1]/TextBlock[1]","Text","⚠","glyph"
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1382","TextBlock","AdminWarningBox/StackPanel[1]/TextBlock[2]","Text","SimHub is not running as administrator. This is required for reliable force feedback (the USB capture that mirrors the game's FFB can fail without it). Easiest fix: turn on 'Run as administrator' in SimHub's Settings, then restart SimHub.",""
-"src/TrueforceForAll.Plugin/SettingsControl.xaml","1395","TextBlock","WheelQuietDiagnosticBox/StackPanel[1]/TextBlock[1]","Text","⚠","glyph"
+"src/TrueforceForAll.Plugin/SettingsControl.xaml","1400","TextBlock","WheelQuietDiagnosticBox/Grid[1]/TextBlock[1]","Text","⚠","glyph"
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1398","TextBlock","WheelQuietDiagnosticText","Text","","empty"
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1428","TextBlock","UsbPcapMissingBanner/Grid[1]/TextBlock[1]","Text","⚠","glyph"
 "src/TrueforceForAll.Plugin/SettingsControl.xaml","1432","TextBlock","UsbPcapMissingBannerText","Text","USBPcap is not installed, so the plugin cannot read your game's force feedback. Its own effects still play, but the steering force from the game is missing. Installing takes a moment and needs a restart afterwards.",""

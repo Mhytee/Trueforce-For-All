@@ -1206,6 +1206,10 @@ namespace TrueforceForAll.Plugin
                     // Unless we demoted ourselves: that one the user did not
                     // choose, so it gets a line.
                     if (_nativeStreamDemoted) return NativeStreamStandDownText(0);
+                    // Nor did they choose SimHub sitting on another game while
+                    // they play one it has: the lights get no data
+                    // (TrueforcePlugin.UnknownGame.cs, Lightsync switch offer).
+                    if (_unknownGameOffer != null) return UnknownGameQuietText;
                     return null;
                 }
 
@@ -1276,6 +1280,13 @@ namespace TrueforceForAll.Plugin
                 //    closed game reads as "detected but no telemetry".
                 if (string.IsNullOrEmpty(_currentGameName))
                 {
+                    // A game IS running and driving the wheel, SimHub just is not
+                    // reading it (no profile for it, or set to another game), so
+                    // its force cannot pass through. Saying "no game running"
+                    // here sent the CarX player looking in the wrong place; the
+                    // line carries the fix instead.
+                    string unknown = UnknownGameQuietText;
+                    if (unknown != null) return unknown;
                     // SimHub's game-running flag follows the telemetry stream, and
                     // Forza Horizon cuts its Data Out the instant the pause menu
                     // opens, so a live pause is indistinguishable from a quit. A
@@ -4033,8 +4044,8 @@ namespace TrueforceForAll.Plugin
 
         /// <summary>Clear the "shown once / dismissed forever" latches so the
         /// one-time notices can appear again (networked welcome, what's new,
-        /// iRacing Trueforce, stepped-aside, MAIRA tap, AC CSP setup offer,
-        /// Telemetry Based FFB intro, share CTA). Persists.</summary>
+        /// iRacing Trueforce, stepped-aside, MAIRA tap, custom game offer, AC CSP
+        /// setup offer, Telemetry Based FFB intro, share CTA). Persists.</summary>
         public void ResetOneTimeNotices()
         {
             if (Settings == null) return;
@@ -4054,6 +4065,11 @@ namespace TrueforceForAll.Plugin
             _standDownNoticeShownThisDemotion = false;
             Settings.MairaTapNoticeDismissed = false;
             _mairaTapWarned = false;
+            // The offers to add a game SimHub does not know or to switch SimHub
+            // to one it has, for every program they were declined for, and
+            // their once-a-session guard.
+            Settings.SimHubGameOfferDismissed?.Clear();
+            _unknownGamePopped.Clear();
             // Re-arm the Assetto Corsa CSP setup offer (its dismiss latch doubles
             // as the notice latch) and its once-a-session guard.
             Settings.CspBridgeInstallDeclined = false;
@@ -5455,18 +5471,24 @@ namespace TrueforceForAll.Plugin
                 // fault and let the recovery watchdog run that cycle ~3 s in.
                 // Costs one reconnect blip at startup, before anyone is driving.
                 var d = _device;
+                // A restart for a game switch the player asked for skips it on
+                // wheels without the wedge (SkipStartupReattachForSwitch), and
+                // the switching notice waits on it (UpdateSwitchingNotice).
+                _startupReattachPending = true;
                 System.Threading.Tasks.Task.Run(async () =>
                 {
                     try
                     {
                         await System.Threading.Tasks.Task.Delay(3000);
                         if (_shuttingDown || !ReferenceEquals(_device, d)) return;
+                        if (SkipStartupReattachForSwitch()) return;
                         SimHub.Logging.Current.Info(
                             "[TF4ALL] Startup re-attach: cycling the device once to clear "
                             + "the G923 stale-state audio wedge (expected, not an error).");
                         d.DebugForceStreamFault(TrueforceDevice.StartupReattachSite);
                     }
                     catch { }
+                    finally { _startupReattachPending = false; }
                 });
             }
 
@@ -7716,6 +7738,9 @@ namespace TrueforceForAll.Plugin
             catch (Exception ex) { SimHub.Logging.Current.Warn("[TF4ALL] steering rotation close on exit failed: " + ex.Message); }
 
             _shuttingDown = true;
+            // A notice over the game must not outlive this instance (a game
+            // switch ends it); TrueforcePlugin.UnknownGame.cs.
+            CloseUnknownGameNotice();
 
             // Stop the direct reader FIRST. It owns a background thread holding a
             // view on the sim's shared memory, and it must not still be
@@ -7895,6 +7920,10 @@ namespace TrueforceForAll.Plugin
             ArcadeBridgeSpikeRestore(pluginManager, data);
 
             _currentGameName = data?.GameRunning == true ? data.GameName : null;
+            // SimHub's selected game whether or not it runs, so the offer to
+            // switch SimHub to a game can tell "set to another game" from "set
+            // to this one with its telemetry off" (TrueforcePlugin.UnknownGame.cs).
+            _simHubSelectedGame = data?.GameName;
             // Flags for event lighting, read here because SimHub reads them for
             // every sim it supports, whichever source feeds our own effects.
             EventLightsNoteFlags(data?.GameRunning == true ? data.NewData : null);
@@ -8024,6 +8053,10 @@ namespace TrueforceForAll.Plugin
                 string idleLabel = null, idleValue = null;
                 if (TryGetActiveReadout(out string il, out string iv))
                 { idleLabel = il; idleValue = iv; }
+                // A game SimHub is not reading has no force feedback; the wheel's
+                // screen says where the fix is (TrueforcePlugin.UnknownGame.cs).
+                else if (TryGetUnknownGameOled(out string ul, out string uv))
+                { idleLabel = ul; idleValue = uv; }
                 try { _oledDash.OnIdle(idleLabel, idleValue); }
                 catch (Exception ex) { SimHub.Logging.Current.Error("[TF4ALL] OLED idle error", ex); }
             }
@@ -8132,6 +8165,10 @@ namespace TrueforceForAll.Plugin
             // gate so that gate sees the mode change on the same tick.
             UpdateNativeTrueforceStreamWatch();
             UpdateMairaTapWatch();
+
+            // A game SimHub does not know, driving the wheel: offer to add it as
+            // a custom game (TrueforcePlugin.UnknownGame.cs). Four times a second.
+            UpdateUnknownGameWatch();
 
             // Issue #13 test path: when StopStreamOnPause is on, hand the wheel
             // fully back to the game while paused (see UpdateStopStreamOnPauseGate).
@@ -8458,6 +8495,9 @@ namespace TrueforceForAll.Plugin
                 // offline-editing a preset. In that case we don't clobber
                 // their in-progress edits; the SettingsControl banner stays
                 // up so they can decide (Save / Save as new / Discard).
+                // A custom game's untouched seed still named after its code
+                // ("Custom_...") takes SimHub's name first (TrueforcePlugin.UnknownGame.cs).
+                if (!IsOfflineEditing) RenameUntouchedCustomSeed(gameName);
                 if (!IsOfflineEditing) UpgradeUntouchedSeed(gameName);
                 if (!IsOfflineEditing
                     && !string.IsNullOrEmpty(gameName) && Settings?.GameDefaults != null
@@ -22051,7 +22091,17 @@ namespace TrueforceForAll.Plugin
             return second < 0 ? configKey : configKey.Substring(0, second);
         }
 
-        public Control GetWPFSettingsControl(PluginManager pluginManager) => new SettingsControl(this);
+        public Control GetWPFSettingsControl(PluginManager pluginManager)
+        {
+            // Timed: SimHub builds every plugin's page before it makes a newly
+            // switched-to game current, so this is part of how long a game
+            // switch leaves the force rough (5.7 s for all pages, Assetto
+            // Corsa, 2026-12-21).
+            var built = System.Diagnostics.Stopwatch.StartNew();
+            var page = new SettingsControl(this);
+            SimHub.Logging.Current.Info($"[TF4ALL] Settings page built in {built.ElapsedMilliseconds} ms.");
+            return page;
+        }
 
         // ---------- per-car overrides (per-section) ----------
 
@@ -24401,10 +24451,24 @@ namespace TrueforceForAll.Plugin
         // NAME is free, and a player looking at a dropdown row saying "RRRE"
         // has to know it means RaceRoom. Existing presets keep whatever they
         // were called; only new seeds get this.
-        private static string SeededPresetNameFor(string gameName)
+        private string SeededPresetNameFor(string gameName)
         {
             string presetName = GameNames.Display(gameName);
-            return string.IsNullOrEmpty(presetName) ? gameName : presetName;
+            if (string.IsNullOrEmpty(presetName)) return gameName;
+            // Preset files are named after the preset and Windows ignores case,
+            // so a seed called "NASCAR 25" beside a user's "Nascar 25" would
+            // write over the user's file. Readable custom game names make that
+            // likely (TrueforcePlugin.UnknownGame.cs): an existing preset that
+            // differs only in case is the one the game gets, as an exact match
+            // already did.
+            try
+            {
+                if (Settings?.Presets != null && !Settings.Presets.ContainsKey(presetName))
+                    foreach (var key in Settings.Presets.Keys.ToArray())
+                        if (string.Equals(key, presetName, StringComparison.OrdinalIgnoreCase)) return key;
+            }
+            catch { /* the library changed underneath: the plain name, as before */ }
+            return presetName;
         }
 
         /// <summary>Write a fresh copy of a built-in into the user library
@@ -38602,7 +38666,8 @@ namespace TrueforceForAll.Plugin
         // under the SimHub install dir's PluginsData folder. Each entry has
         // Code (the "Custom_<guid>" string SimHub reports as data.GameName),
         // Name (the friendly name the user typed), and ProcessNames
-        // (comma-separated exe basenames the user configured for detection).
+        // (semicolon-separated exe basenames the user configured for detection;
+        // semicolons are what SimHub splits on, CustomSupportedGameManager).
         // We pull the same data SimHub uses for game detection, the user
         // doesn't have to configure their exe in two places.
         private sealed class CustomGameInfo
@@ -38655,7 +38720,7 @@ namespace TrueforceForAll.Plugin
                         if (string.IsNullOrEmpty(name)) name = code;
                         string procStr = item["ProcessNames"]?.ToString() ?? "";
                         var procs = new List<string>();
-                        foreach (var raw in procStr.Split(','))
+                        foreach (var raw in procStr.Split(';'))
                         {
                             string p = raw.Trim();
                             if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))

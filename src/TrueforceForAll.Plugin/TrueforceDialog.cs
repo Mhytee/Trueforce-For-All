@@ -191,12 +191,18 @@ namespace TrueforceForAll.Plugin
                 default:                 headerBrush = HeaderFgGold; break;
             }
 
+            // Wraps like the body: a title wider than the window was cut off
+            // mid-word. A game's name in a title makes that likely, and longer
+            // languages more so ("Switch SimHub to Initial D: Arcade Stage 8
+            // Infinity?" lost its ending in Korean and Turkish, render check
+            // 2026-12-20). A title that fits renders exactly as before.
             root.Children.Add(new TextBlock
             {
                 Text = title ?? "Trueforce For All",
                 Foreground = headerBrush,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 15,
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8),
             });
 

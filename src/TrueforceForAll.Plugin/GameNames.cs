@@ -38,7 +38,18 @@ namespace TrueforceForAll.Plugin
                 case "RRRE": return "RaceRoom";
                 case "FarmingSimulator22": return "Farming Simulator 22";
                 case "FarmingSimulator25": return "Farming Simulator 25";
-                default: return game;
+                default:
+                    // A SimHub custom game's code is "Custom_" and a guid, a key
+                    // nobody can read; its name is whatever its entry in SimHub's
+                    // game list says ("NASCAR 25", owner's rig 2026-12-21). The
+                    // code stays the key everywhere: this changes only what is
+                    // shown, and what a newly seeded preset is called.
+                    if (game != null && game.StartsWith("Custom_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string named = SimHubCustomGames.NameForCode(game);
+                        if (!string.IsNullOrEmpty(named)) return named;
+                    }
+                    return game;
             }
         }
 

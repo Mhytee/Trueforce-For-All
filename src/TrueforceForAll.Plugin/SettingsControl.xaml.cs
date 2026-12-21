@@ -3192,7 +3192,25 @@ namespace TrueforceForAll.Plugin
             if (wantQuiet && WheelQuietDiagnosticText != null && !string.Equals(_lastQuietDiag, diag, StringComparison.Ordinal))
             {
                 _lastQuietDiag = diag;
-                if (_plugin != null && _plugin.NativeTrueforceStreamDemoted)
+                if (WheelQuietDiagnosticButton != null) WheelQuietDiagnosticButton.Visibility = Visibility.Collapsed;
+                if (_plugin != null && string.Equals(diag, _plugin.UnknownGameQuietText, StringComparison.Ordinal)
+                    && _plugin.TryGetUnknownGameQuiet(out string ugLead, out _, out _, out string ugButton))
+                {
+                    // A game SimHub is not reading: the sentence, and a green
+                    // button at the right of its top row ("Add to SimHub" or
+                    // "Switch SimHub") that opens the same dialog the popup shows.
+                    // A button, not a link: it is the one thing that fixes the
+                    // wheel (owner 2026-12-21), placed like the other banners'
+                    // buttons (owner, same day).
+                    WheelQuietDiagnosticText.Text = ugLead;
+                    if (WheelQuietDiagnosticButton != null)
+                    {
+                        WheelQuietDiagnosticButton.Content = ugButton;
+                        ModalButtonTheme.Constructive(WheelQuietDiagnosticButton);
+                        WheelQuietDiagnosticButton.Visibility = Visibility.Visible;
+                    }
+                }
+                else if (_plugin != null && _plugin.NativeTrueforceStreamDemoted)
                 {
                     // The cure's key phrase is the link, inside the sentence.
                     var copy = _plugin.GetStandDownCopy(0);
@@ -14822,6 +14840,11 @@ namespace TrueforceForAll.Plugin
             }
             if (AuthorNameStatus != null) AuthorNameStatus.Text = Loc.T("Settings_Saved");
         }
+
+        // The quiet line's green button: "Add to SimHub" or "Switch SimHub" for
+        // a game SimHub is not reading. The only diagnostic that shows it.
+        private void WheelQuietDiagnosticButton_Click(object sender, RoutedEventArgs e)
+            => _plugin?.ShowUnknownGameOffer(fromPanel: true);
 
         private void ResetNotices_Click(object sender, RoutedEventArgs e)
         {

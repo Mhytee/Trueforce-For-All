@@ -1391,12 +1391,25 @@
                          visually distinct from regular status text. -->
                     <Border x:Name="WheelQuietDiagnosticBox" Visibility="Collapsed"
                             Background="#FFC107" CornerRadius="4" Padding="10,6" Margin="0,8,0,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="⚠" FontSize="14" Foreground="#222" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="WheelQuietDiagnosticText" Foreground="#222"
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="⚠" FontSize="14" Foreground="#222" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Grid.Column="1" x:Name="WheelQuietDiagnosticText" Foreground="#222"
                                        FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                                        Text=""/>
-                        </StackPanel>
+                            <!-- The fix for a game SimHub is not reading ("Add to
+                                 SimHub" / "Switch SimHub"), green, on the top row
+                                 at the right like the other banners' buttons.
+                                 Label and look are set in code; hidden for every
+                                 other diagnostic. -->
+                            <Button Grid.Column="2" x:Name="WheelQuietDiagnosticButton" Visibility="Collapsed"
+                                    Padding="12,3" MinHeight="26" Margin="10,0,0,0" VerticalAlignment="Top"
+                                    Cursor="Hand" Click="WheelQuietDiagnosticButton_Click"/>
+                        </Grid>
                     </Border>
 
                     <!-- USBPcap missing. Without it the plugin cannot read the

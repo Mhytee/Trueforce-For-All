@@ -349,7 +349,7 @@ namespace TrueforceForAll.Plugin
             "HasSeenNetworkedWelcome", "WelcomeDeclineCount", "WelcomeNextShowAt",
             // Per install: a restore must neither re-offer setup nor cancel it.
             "OneTimeSetupPending",
-            "IRacingTrueforceNoticeDismissed", "R3ETrueforceNoticeDismissed", "LmuTrueforceNoticeDismissed", "StandDownNoticeDismissedGames", "MairaTapNoticeDismissed", "HasSeenModeBIntro", "GameModeMapMigratedV1",
+            "IRacingTrueforceNoticeDismissed", "R3ETrueforceNoticeDismissed", "LmuTrueforceNoticeDismissed", "StandDownNoticeDismissedGames", "SimHubGameOfferDismissed", "MairaTapNoticeDismissed", "HasSeenModeBIntro", "GameModeMapMigratedV1",
             "LastVoteNudgeUtc", "ConsecutiveVoteNudgeDismissals", "SeenEffects",
             "NewEffectViewCount", "NewEffectBadgeUnseenBaseline",
             "LastSeenVersion", "ActiveStreamingSeconds", "ShareCtaDismissed", "LightsyncCycleHintDismissed", "HasSeenLightsyncIntro",

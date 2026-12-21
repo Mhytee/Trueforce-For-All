@@ -326,6 +326,16 @@ namespace TrueforceForAll.Plugin
         // settings loader appends onto collections it finds.
         public List<string> StandDownNoticeDismissedGames { get; set; } = new List<string>();
 
+        // Programs (process names, no ".exe") the player answered "Don't ask
+        // again for this game" for, on either offer that pops when a game drives
+        // the wheel while SimHub is not reading it (TrueforcePlugin.UnknownGame.cs):
+        // add it to SimHub as a custom game, or switch SimHub to the game it
+        // already has. The panel's amber line is not gated by this. Excluded from
+        // backup like the other notice latches: which programs run on this PC is
+        // a per-PC fact. Defaults EMPTY: the settings loader appends onto
+        // collections it finds.
+        public List<string> SimHubGameOfferDismissed { get; set; } = new List<string>();
+
         // The "MAIRA detected: rev lights are off" popup, dismissed for good.
         // Only the popup: the amber line in the panel keeps showing for as long
         // as MAIRA's force is arriving through the capture, so the state never
