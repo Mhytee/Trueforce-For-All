@@ -2795,8 +2795,10 @@ namespace TrueforceForAll.Plugin
 
                     if (ForzaForwardStatusText != null)
                     {
-                        var fwd = _plugin.Settings?.Forza;
-                        if (fwd == null || !fwd.ForwardEnabled)
+                        // From what is really forwarded, not the shared tick box:
+                        // a game set up by Fix it forwards to SimHub whatever
+                        // the box says, and read "(disabled)" while doing it.
+                        if (_plugin.EffectiveForzaForward.Value <= 0)
                         {
                             // Same text as the XAML default on this line, so the
                             // key is shared rather than minted twice.
@@ -9294,6 +9296,9 @@ namespace TrueforceForAll.Plugin
         private void UdpSetupBannerFix_Click(object sender, RoutedEventArgs e)
         {
             if (_plugin == null) return;
+            // A second press before the banner has followed the first: the port
+            // is adopted already, and there is nothing left to fail at.
+            if (_plugin.DiscoveredAlternatePort <= 0) return;
             if (!_plugin.AdoptDiscoveredAlternatePort())
                 TrueforceDialog.Show(Window.GetWindow(this), Loc.T("Plugin_ForzaPortChangeFailedTitle"),
                     Loc.T("Plugin_ForzaPortChangeFailed"), DialogKind.Warning);
@@ -9335,6 +9340,17 @@ namespace TrueforceForAll.Plugin
         private void UpdateForzaFallbackBanner(bool show)
         {
             if (ForzaFallbackBanner == null) return;
+            // The same banner for the other roundabout route: the telemetry
+            // does reach the plugin, but through SimHub's own forwarding, where
+            // the wanted route is the game to the plugin and the plugin on to
+            // SimHub. Its own sentence; the fix is the same one.
+            bool viaSimHub = !show && _plugin != null && _plugin.ForzaViaSimHubForward;
+            if (ForzaFallbackBannerText != null && (show || viaSimHub))
+            {
+                string text = viaSimHub ? Loc.T("Header_ForzaViaSimHubBanner") : Loc.T("Header_ForzaFallbackBanner");
+                if (ForzaFallbackBannerText.Text != text) ForzaFallbackBannerText.Text = text;
+            }
+            show = show || viaSimHub;
             ForzaFallbackBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (ForzaFallbackBannerFixButton != null)
                 ForzaFallbackBannerFixButton.Visibility = show && _plugin != null && _plugin.CanOfferForzaPortFix
@@ -9371,7 +9387,14 @@ namespace TrueforceForAll.Plugin
                 ForzaGamePortsPanel.Visibility = Visibility.Collapsed;
                 return;
             }
-            ForzaGamePortsText.Text = Loc.F("Settings_ForzaGamePorts_Fmt", game);
+            // With the ports: the Port box and the forward fields in this section
+            // do not apply to a game with ports of its own, and the line used
+            // to name neither port, so nothing on screen said where the game
+            // was heard (2026-12-24 audit).
+            int forwardTo = simHubPort > 0 ? simHubPort : _plugin.EffectiveForzaForward.Value;
+            ForzaGamePortsText.Text = forwardTo > 0
+                ? Loc.F("Settings_ForzaGamePorts_Fmt", game, port, forwardTo)
+                : Loc.F("Settings_ForzaGamePortsNoForward_Fmt", game, port);
             ForzaGamePortsPanel.Visibility = Visibility.Visible;
         }
 

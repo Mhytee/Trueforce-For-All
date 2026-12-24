@@ -275,8 +275,35 @@ namespace TrueforceForAll.Plugin
         /// the button is pressed.</summary>
         internal bool CanOfferForzaPortFix
             => MasterMode == TrueforceMasterMode.Normal
-               && _forzaOnSimHubFallback
+               && !_forzaFixApplied
+               && (_forzaOnSimHubFallback || ForzaViaSimHubForward)
                && ForzaFixProfile() != null;
+
+        // Set once the fix has been applied in this run of the plugin. SimHub
+        // reloads the game to finish, which starts a new instance; until then
+        // a second press would plan from the port SimHub was just moved to and
+        // move it again, leaving nobody on the port the game sends to
+        // (2026-12-24 audit). Also covers a reload that could not be made.
+        private volatile bool _forzaFixApplied;
+
+        /// <summary>True while Forza's telemetry reaches the plugin the long
+        /// way round: the game sends to SimHub and SimHub's own forwarding
+        /// passes it on to the plugin's port. It works, but only while SimHub
+        /// is on that game and forwarding, and the preferred route is the
+        /// other one: the game to the plugin, the plugin on to SimHub (owner,
+        /// 2026-12-24). The fix applies to it as it does to the fallback.</summary>
+        internal bool ForzaViaSimHubForward
+        {
+            get
+            {
+                if (MasterMode != TrueforceMasterMode.Normal || _forzaOnSimHubFallback) return false;
+                string game = _activeGame;
+                string profile = ForzaFixProfile();
+                if (profile == null || ForzaGamePortsFor(game) != null || !ForzaListenerHearsPackets) return false;
+                int listen = EffectiveForzaPort;
+                return listen > 0 && ForzaPortFix.ForwardsTo(SimHubUdpFor(profile).Forwards, listen);
+            }
+        }
 
         // SimHub's own Forza profile: the one whose port moves.
         private string ForzaFixProfile()
@@ -308,10 +335,22 @@ namespace TrueforceForAll.Plugin
 
             var game = SimHubGameUdp.FindGame(profile);
             int gamePort = game == null ? 0 : SimHubGameUdp.ReadPort(game);
-            var forwards = game == null ? null : SimHubGameUdp.ReadForwards(game);
+            // Every target SimHub has set, the one aimed at its own port
+            // included: SimHub leaves that one unused only while it points at
+            // the port SimHub is on now (SimHubGameUdp.ReadForwardTargets).
+            var forwards = game == null ? null : SimHubGameUdp.ReadForwardTargets(game);
             if (gamePort < 1 || gamePort > 65535 || forwards == null)
             {
                 problem = ForzaPortFixProblem.Unreadable;
+                return null;
+            }
+            // Already applied to this game: SimHub sits on the port the fix
+            // moved it to. Planning again from there would move it once more.
+            if (Settings.Forza.GamePorts != null
+                && Settings.Forza.GamePorts.TryGetValue(profile, out var done) && done != null
+                && done.SimHubPort > 0 && done.SimHubPort == gamePort)
+            {
+                problem = ForzaPortFixProblem.NotApplicable;
                 return null;
             }
             // SimHub already passing this game's packets on to the port we would
@@ -327,6 +366,13 @@ namespace TrueforceForAll.Plugin
             if (Settings.Forza.GamePorts != null)
                 foreach (var kv in Settings.Forza.GamePorts)
                     if (kv.Value != null) { avoid.Add(kv.Value.Port); avoid.Add(kv.Value.SimHubPort); }
+            // Nor a port SimHub forwards this game to on this machine: SimHub
+            // would drop that forward the moment it sat on the port itself,
+            // and whatever was listening there would lose its feed. Such a
+            // port probes as free whenever its listener is closed.
+            foreach (var t in forwards)
+                if (t != null && (IPAddress.IsLoopback(t.Address) || t.Address.Equals(IPAddress.Any)))
+                    avoid.Add(t.Port);
             int simHubPort = ForzaPortFix.PickSimHubPort(gamePort, avoid, UdpPortIsFree);
             if (simHubPort == 0) { problem = ForzaPortFixProblem.NoFreePort; return null; }
 
@@ -378,6 +424,8 @@ namespace TrueforceForAll.Plugin
                 SimHub.Logging.Current.Warn($"[TF4ALL] Forza port fix for '{plan.Profile}' not applied: {logReason}.");
                 return false;
             }
+            _forzaFixApplied = true;
+            WriteSimHubPortMovesNote();
             SimHub.Logging.Current.Info(
                 $"[TF4ALL] Forza port fix for '{plan.Profile}': the plugin takes port {plan.GamePort}, which the game "
                 + $"sends to, and passes every packet on to SimHub, moved to port {plan.SimHubPort}. Reloading the game in SimHub.");
@@ -474,6 +522,50 @@ namespace TrueforceForAll.Plugin
             _forzaRelayKey = null;
             try { relay.Dispose(); } catch { }
             SimHub.Logging.Current.Info("[TF4ALL] Forza relay stopped.");
+        }
+
+        // ---------- for the uninstaller ----------
+        //
+        // With the plugin removed nothing passes the packets on, and SimHub,
+        // still on the port the fix moved it to, would hear no Forza at all.
+        // The uninstaller offers to put SimHub's port back, and it cannot read
+        // the plugin's settings (one JSON document, in Pascal script), so the
+        // moves are also kept as plain lines it can: "<SimHub game code>=<the
+        // port SimHub was on>,<the port it was moved to>". Written whenever a
+        // fix is applied and at every start, so it follows the settings.
+
+        internal const string SimHubPortMovesFileName = "simhub-port-moves.txt";
+
+        internal void WriteSimHubPortMovesNote()
+        {
+            try
+            {
+                string path = System.IO.Path.Combine(TfPaths.CommonRoot, BuiltinPresets.RootFolderName, SimHubPortMovesFileName);
+                var lines = new List<string>();
+                var map = Settings?.Forza?.GamePorts;
+                if (map != null)
+                    foreach (var kv in map)
+                    {
+                        var e = kv.Value;
+                        if (string.IsNullOrEmpty(kv.Key) || e == null) continue;
+                        if (e.Port < 1 || e.Port > 65535 || e.SimHubPort < 1 || e.SimHubPort > 65535) continue;
+                        // Game codes are short names such as "FH5"; anything else is not written.
+                        bool plain = true;
+                        foreach (char c in kv.Key) if (!char.IsLetterOrDigit(c) && c != '_' && c != '-') { plain = false; break; }
+                        if (plain) lines.Add(kv.Key + "=" + e.Port + "," + e.SimHubPort);
+                    }
+                if (lines.Count == 0)
+                {
+                    if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+                    return;
+                }
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+                System.IO.File.WriteAllLines(path, lines, new System.Text.UTF8Encoding(false));
+            }
+            catch (Exception ex)
+            {
+                SimHub.Logging.Current.Info("[TF4ALL] The note of SimHub's moved ports (for the uninstaller) was not written: " + ex.Message);
+            }
         }
 
         // From a fresh dispatcher turn: the reload restarts this plugin, so

@@ -982,11 +982,131 @@ begin
     DeleteFile(ZipPath);   // fails harmlessly if the game is open
 end;
 
+// ---- SimHub's Forza port, moved by the plugin's "Fix it" ----
+//
+// "Fix it" has the plugin listen on the port the game sends to, moves SimHub
+// to a free port and passes every packet on to it. With the plugin gone
+// nothing passes them on, and SimHub, still on the port it was moved to, would
+// hear no Forza at all. So the uninstaller offers to put SimHub's port back.
+//
+// The plugin keeps the moves as plain lines for this (its own settings are one
+// JSON document), in PluginsData\Common\TrueforceForAll\simhub-port-moves.txt:
+//   <SimHub game code>=<the port SimHub was on>,<the port it was moved to>
+// SimHub keeps each game's port in PluginsData\GameSettings.json, as the first
+// property of the game's block:  "FH5": { "UDPPort": 8001, "UDPForwardPort": ...
+// The port is put back only where it still reads the one the fix set, so a
+// port the player changed since is left alone.
+
+function IsPlainNumber(S: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := (S <> '') and (Length(S) <= 5);
+  for I := 1 to Length(S) do
+    if (S[I] < '0') or (S[I] > '9') then Result := False;
+end;
+
+function IsPlainGameCode(S: string): Boolean;
+var
+  I: Integer;
+  C: Char;
+begin
+  Result := (S <> '') and (Length(S) <= 40);
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    if not (((C >= 'A') and (C <= 'Z')) or ((C >= 'a') and (C <= 'z'))
+         or ((C >= '0') and (C <= '9')) or (C = '_') or (C = '-')) then
+      Result := False;
+  end;
+end;
+
+function PutGameUdpPortBack(var Json: AnsiString; Code, MovedPort, OrigPort: string): Boolean;
+var
+  KeyPos, P, NextProp: Integer;
+  // Bytes throughout: the file is UTF-8 and may hold names that are not
+  // ASCII, so it is searched and spliced as it was read, never converted.
+  // What is searched for is plain ASCII.
+  Key, Needle, NextKey, Replacement, Tail: AnsiString;
+begin
+  Result := False;
+  Key := '"' + Code + '": {';
+  KeyPos := Pos(Key, Json);
+  if KeyPos = 0 then Exit;
+  Tail := Copy(Json, KeyPos, MaxInt);
+  Needle := '"UDPPort": ' + MovedPort + ',';
+  P := Pos(Needle, Tail);
+  if P = 0 then Exit;
+  // Inside this game's own block only: UDPPort is its first property, so a
+  // match past the next property belongs to some other game.
+  NextKey := '"UDPForwardPort"';
+  NextProp := Pos(NextKey, Tail);
+  if (NextProp = 0) or (P > NextProp) then Exit;
+  Replacement := '"UDPPort": ' + OrigPort + ',';
+  Json := Copy(Json, 1, KeyPos + P - 2) + Replacement
+        + Copy(Json, KeyPos + P - 1 + Length(Needle), MaxInt);
+  Result := True;
+end;
+
+procedure OfferSimHubForzaPortRestore;
+var
+  NotePath, SettingsPath, Line, Code, Ports, OrigPort, MovedPort: string;
+  Lines: TArrayOfString;
+  Json: AnsiString;
+  I, P, Wanted, Done: Integer;
+begin
+  NotePath := ExpandConstant('{app}\PluginsData\Common\TrueforceForAll\simhub-port-moves.txt');
+  SettingsPath := ExpandConstant('{app}\PluginsData\GameSettings.json');
+  if (not FileExists(NotePath)) or (not FileExists(SettingsPath)) then Exit;
+  if not LoadStringsFromFile(NotePath, Lines) then Exit;
+
+  Wanted := 0;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    if Pos('=', Trim(Lines[I])) > 1 then Wanted := Wanted + 1;
+  if Wanted = 0 then Exit;
+
+  if SuppressibleMsgBox(
+       'The plugin''s "Fix it" moved the port SimHub listens on for Forza, so the game''s telemetry reached the plugin first and was passed on to SimHub.' + #13#10 + #13#10 +
+       'Without the plugin, SimHub would no longer receive Forza''s telemetry on that port. Put SimHub''s Forza port back?',
+       mbConfirmation, MB_YESNO, IDYES) <> IDYES then Exit;
+
+  // SimHub keeps its settings in memory and writes them when it closes, which
+  // would undo a change made underneath it.
+  if IsSimHubRunning then
+  begin
+    SuppressibleMsgBox(
+      'SimHub is running, so its Forza port was left as it is. To put it back yourself, open the game''s settings in SimHub and set its UDP port to the port Forza sends to.',
+      mbInformation, MB_OK, IDOK);
+    Exit;
+  end;
+
+  if not LoadStringFromFile(SettingsPath, Json) then Exit;
+  Done := 0;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    Line := Trim(Lines[I]);
+    P := Pos('=', Line);
+    if P < 2 then Continue;
+    Code := Copy(Line, 1, P - 1);
+    Ports := Copy(Line, P + 1, MaxInt);
+    P := Pos(',', Ports);
+    if P < 2 then Continue;
+    OrigPort := Copy(Ports, 1, P - 1);
+    MovedPort := Copy(Ports, P + 1, MaxInt);
+    if (not IsPlainGameCode(Code)) or (not IsPlainNumber(OrigPort)) or (not IsPlainNumber(MovedPort)) then Continue;
+    if PutGameUdpPortBack(Json, Code, MovedPort, OrigPort) then Done := Done + 1;
+  end;
+  if Done > 0 then
+    if SaveStringToFile(SettingsPath, Json, False) then
+      DeleteFile(NotePath);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
     RemoveFsMod('FarmingSimulator2025');
     RemoveFsMod('FarmingSimulator2022');
+    OfferSimHubForzaPortRestore;
   end;
 end;

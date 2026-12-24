@@ -17,55 +17,70 @@ namespace TrueforceForAll.Plugin
 {
     public sealed partial class TrueforcePlugin
     {
-        // The package family names, as SimHub's own game registry lists them.
-        private static readonly string[] StoreForzaPackages =
+        // The package family names, as SimHub's own game registry lists them,
+        // by SimHub's game code.
+        private static readonly string[][] StoreForzaPackages =
         {
-            "Microsoft.ForteBaseGame_8wekyb3d8bbwe",    // Forza Horizon 6
-            "Microsoft.624F8B84B80_8wekyb3d8bbwe",      // Forza Horizon 5
-            "Microsoft.SunriseBaseGame_8wekyb3d8bbwe",  // Forza Horizon 4
-            "Microsoft.ForzaMotorsport_8wekyb3d8bbwe",  // Forza Motorsport (2023)
-            "Microsoft.ApolloBaseGame_8wekyb3d8bbwe",   // Forza Motorsport 7
+            new[] { "FH6", "Microsoft.ForteBaseGame_8wekyb3d8bbwe" },    // Forza Horizon 6
+            new[] { "FH5", "Microsoft.624F8B84B80_8wekyb3d8bbwe" },      // Forza Horizon 5
+            new[] { "FH4", "Microsoft.SunriseBaseGame_8wekyb3d8bbwe" },  // Forza Horizon 4
+            new[] { "FM8", "Microsoft.ForzaMotorsport_8wekyb3d8bbwe" },  // Forza Motorsport (2023)
+            new[] { "FM7", "Microsoft.ApolloBaseGame_8wekyb3d8bbwe" },   // Forza Motorsport 7
         };
 
         private volatile string _storeForzaBlocked;
+        private volatile string _storeForzaCheckedFor;
         private long _storeForzaCheckedAt;
         private int _storeForzaChecking;
 
-        /// <summary>The installed Store Forza package Windows still blocks from
-        /// sending to this PC, or null. Refreshed in the background (at most
-        /// every 30 seconds) while the panel asks for it.</summary>
+        /// <summary>The Store package of the Forza SimHub is on that Windows
+        /// still blocks from sending to this PC, or null. Refreshed in the
+        /// background (at most every 30 seconds, and at once when SimHub's
+        /// game changes) while the panel asks for it.
+        ///
+        /// Of the game SimHub is on, not of any Forza installed: checking the
+        /// first package found gave a blocked Horizon 4 no button while an
+        /// exempt Horizon 5 was installed, and blamed Windows for a Steam copy
+        /// whenever some other Forza from the Store sat on the disk
+        /// (2026-12-24 audit).</summary>
         internal string StoreForzaBlockedPackage
         {
             get
             {
+                string code = ForzaFixProfile();
                 long now = Stopwatch.GetTimestamp();
-                if ((_storeForzaCheckedAt == 0 || now - _storeForzaCheckedAt > Stopwatch.Frequency * 30)
-                    && Interlocked.CompareExchange(ref _storeForzaChecking, 1, 0) == 0)
+                bool stale = _storeForzaCheckedAt == 0 || now - _storeForzaCheckedAt > Stopwatch.Frequency * 30
+                             || !string.Equals(code, _storeForzaCheckedFor, StringComparison.Ordinal);
+                if (stale && Interlocked.CompareExchange(ref _storeForzaChecking, 1, 0) == 0)
                 {
                     _storeForzaCheckedAt = now;
+                    _storeForzaCheckedFor = code;
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
-                        try { _storeForzaBlocked = FindBlockedStoreForza(); }
+                        try { _storeForzaBlocked = FindBlockedStoreForza(code); }
                         catch { _storeForzaBlocked = null; }
                         finally { Interlocked.Exchange(ref _storeForzaChecking, 0); }
                     });
                 }
-                return _storeForzaBlocked;
+                // An answer for another game is not this game's.
+                return string.Equals(code, _storeForzaCheckedFor, StringComparison.Ordinal) ? _storeForzaBlocked : null;
             }
         }
 
-        private static string FindBlockedStoreForza()
+        private static string FindBlockedStoreForza(string code)
         {
+            if (string.IsNullOrEmpty(code)) return null;
+            string pfn = null;
+            foreach (var pair in StoreForzaPackages)
+                if (string.Equals(pair[0], code, StringComparison.Ordinal)) { pfn = pair[1]; break; }
+            if (pfn == null) return null;
             string packages = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages");
-            string installed = null;
-            foreach (var pfn in StoreForzaPackages)
-                if (Directory.Exists(Path.Combine(packages, pfn))) { installed = pfn; break; }
-            if (installed == null) return null;
+            if (!Directory.Exists(Path.Combine(packages, pfn))) return null;
             // Already exempt: listed by "LoopbackExempt -s" (no rights needed to list).
             string listed = RunCheckNetIsolation("LoopbackExempt -s", elevated: false);
-            if (listed != null && listed.IndexOf(installed, StringComparison.OrdinalIgnoreCase) >= 0) return null;
-            return installed;
+            if (listed != null && listed.IndexOf(pfn, StringComparison.OrdinalIgnoreCase) >= 0) return null;
+            return pfn;
         }
 
         private static string RunCheckNetIsolation(string args, bool elevated)

@@ -5459,6 +5459,9 @@ namespace TrueforceForAll.Plugin
             }
             MigrateEngineHighRpmHelpersDefaults();
             MigrateAxleSlipFrontPitchOffEqCut();
+            // Keep the uninstaller's note of SimHub's moved Forza ports in step
+            // with the settings (TrueforcePlugin.ForzaPorts.cs).
+            WriteSimHubPortMovesNote();
             // (No rev-limiter Threshold migration: the field is gone and the
             // redline comes from the Car facts cascade. See RevLimiterSettings.)
 

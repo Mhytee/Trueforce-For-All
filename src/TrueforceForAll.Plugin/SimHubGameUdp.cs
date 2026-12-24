@@ -87,6 +87,45 @@ namespace TrueforceForAll.Plugin
             catch { return null; }
         }
 
+        /// <summary>Every forward target SimHub has set for this game while its
+        /// forwarding is on, INCLUDING one aimed at SimHub's own port on this
+        /// machine. <see cref="ReadForwards"/> leaves that one out, because
+        /// SimHub drops it; but it is only dropped while it points at
+        /// SimHub's CURRENT port. Move SimHub and it comes alive, so a port
+        /// move has to see the unfiltered list (2026-12-24 audit). Empty when
+        /// forwarding is off; null when it cannot be read.</summary>
+        internal static List<IPEndPoint> ReadForwardTargets(object game)
+        {
+            try
+            {
+                var r = ReaderOf(game);
+                if (r == null) return null;
+                var rt = r.GetType();
+                var active = rt.GetProperty("UdpForwardActive", AnyInstance)?.GetValue(r);
+                var result = new List<IPEndPoint>();
+                if (!(active is bool on)) return null;
+                if (!on) return result;
+
+                var port = rt.GetProperty("CurrentUdpForwardPort", AnyInstance)?.GetValue(r);
+                var ip = rt.GetProperty("CurrentUdpForwardIpAddress", AnyInstance)?.GetValue(r) as IPAddress;
+                if (port is int p && p > 0 && p <= 65535 && ip != null) result.Add(new IPEndPoint(ip, p));
+
+                var settings = rt.GetProperty("GameSettings", AnyInstance)?.GetValue(r);
+                var extra = settings?.GetType().GetProperty("AddictionnalUDPRedirects", AnyInstance)?.GetValue(settings) as IEnumerable;
+                if (extra != null)
+                    foreach (var item in extra)
+                    {
+                        if (item == null) continue;
+                        var it = item.GetType();
+                        var ep = it.GetProperty("UDPForwardPort", AnyInstance)?.GetValue(item);
+                        var eip = it.GetProperty("UDPForwardIpAddress", AnyInstance)?.GetValue(item) as IPAddress;
+                        if (ep is int q && q > 0 && q <= 65535 && eip != null) result.Add(new IPEndPoint(eip, q));
+                    }
+                return result;
+            }
+            catch { return null; }
+        }
+
         /// <summary>Save <paramref name="port"/> as SimHub's port for this game
         /// and write SimHub's settings. Takes effect on the next reload
         /// (<see cref="Reload"/>). False when it could not, with the reason for
