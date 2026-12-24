@@ -1214,6 +1214,10 @@ namespace TrueforceForAll.Plugin
 
         /// <summary>Write a picture into one of the user's own slots, unless the
         /// slot already holds exactly that. Caller holds _evGate.</summary>
+        // Which event the picture in the user's slot belongs to (an EvCount
+        // value), or EvCountBack once the slot's own colors are back. _evGate.
+        private int _evUpCounter = EvCountBack;
+
         private bool EvWrite(RpmLedController leds, WheelLedChannel ch, int slot, byte direction,
                              byte[] rgb, int counter)
         {
@@ -1224,15 +1228,34 @@ namespace TrueforceForAll.Plugin
             // at the next launch if this session dies with an event color on it.
             if (counter != EvCountBack && _evRev != null) EvJournalNote(slot, direction, _evRev.Rgb, rgb);
 
+            // Level 0 for a dark strip only around the redline flash (the color
+            // going on, and the slot's own colors going back after it), where
+            // the strip lights again within a blink: that is what DARKWRITETEST
+            // proved. A pit limiter switched off while parked, or a flag ending
+            // on a dark bar, leaves the strip dark, the case the step 2 note in
+            // TryWriteSlot is about, so those keep the one-LED write
+            // (2026-12-24 audit).
+            bool flashWrite = counter == EvCountRedline
+                           || (counter == EvCountBack && _evUpCounter == EvCountRedline);
+            // The colors going back after a redline: the flash ends on this
+            // same frame, and the worker is signalled before the telemetry
+            // thread hands over the frame's level. Writing first committed the
+            // slot at the flash's last level, so the bar held full or dark for
+            // a few frames after an upshift. Let the level out first, as for
+            // the redline color going on.
+            if (counter == EvCountBack && _evUpCounter == EvCountRedline) EvLetFlashEdgeOut(ch);
+
             bool ok;
             leds.SuspendPushes = true;
             try
             {
                 ok = ch.TryWriteSlot(new WheelLedChannel.WheelLedSlot
-                { Slot = (byte)slot, DirectionWire = direction, Rgb = rgb }, -1, quiet: true);
+                { Slot = (byte)slot, DirectionWire = direction, Rgb = rgb }, -1, quiet: true,
+                    dark: flashWrite ? WheelLedChannel.DarkWriteDefault : WheelLedChannel.DarkSlotWrite.Floor);
             }
             finally { leds.SuspendPushes = false; }
 
+            if (ok) _evUpCounter = counter;
             if (ok)
             {
                 _evWheelBytes = rgb;
@@ -1394,8 +1417,11 @@ namespace TrueforceForAll.Plugin
             leds.SuspendPushes = true;
             try
             {
+                // Level 0 on a dark strip for the redline only (see EvWrite).
                 ok = ch.TryWriteSlot(new WheelLedChannel.WheelLedSlot
-                { Slot = (byte)_evStageSlot, DirectionWire = dir, Rgb = want.Wire }, -1, quiet: true);
+                { Slot = (byte)_evStageSlot, DirectionWire = dir, Rgb = want.Wire }, -1, quiet: true,
+                    dark: want.Counter == EvCountRedline ? WheelLedChannel.DarkWriteDefault
+                                                         : WheelLedChannel.DarkSlotWrite.Floor);
             }
             finally { leds.SuspendPushes = false; }
             if (ok)

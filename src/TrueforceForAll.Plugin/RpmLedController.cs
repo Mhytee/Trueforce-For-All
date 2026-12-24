@@ -428,7 +428,11 @@ namespace TrueforceForAll.Plugin
         {
             bool changed = target != _lastBucket || redline != _lastRedline;
             if (!force && !changed) return;
-            if (!force && (nowMs - _lastPushTicks) < MinPushIntervalMs && !redline) return;
+            // The edge OUT of the flash (_lastRedline) is exempt as well as the
+            // ones into and during it: a shift landing within the interval of a
+            // flash edge used to drop this push, so the bar held the flash's
+            // last level, full or dark, until the next change (2026-12-24 audit).
+            if (!force && (nowMs - _lastPushTicks) < MinPushIntervalMs && !redline && !_lastRedline) return;
 
             // The flash's own edges, into it, during it and out of it, do not
             // wait on the level writer's pacing: its going dark is the cue a
