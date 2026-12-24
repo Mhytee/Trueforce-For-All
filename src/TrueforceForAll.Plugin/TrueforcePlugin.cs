@@ -33081,6 +33081,13 @@ namespace TrueforceForAll.Plugin
         public bool SavePresetAs(string presetName)
         {
             if (Settings == null || string.IsNullOrEmpty(presetName)) return false;
+            // A game preset is loaded under its file's name, and a file cannot
+            // hold every character a typed name can. "GT3: race" was written
+            // as "GT3_ race.json" and listed as "GT3_ race", while the plugin
+            // went on calling the active preset "GT3: race", a name nothing
+            // loads under, so section saves to it failed until the next start.
+            // The name the file can carry is the preset's name from the start.
+            presetName = BuiltinPresetWriter.GamePresetLoadName(presetName);
             // Clear any stale duplicate name from a prior call up front, before
             // any early return. A non-duplicate refusal below (built-in name,
             // write failure) must not leave a caller's ReuseDuplicateOrNull
@@ -33385,6 +33392,10 @@ namespace TrueforceForAll.Plugin
         {
             if (Settings?.Presets == null) return false;
             if (string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName)) return false;
+            // The name its file can carry (see SavePresetAs): renaming to
+            // "GT3: race" renamed the file to "GT3_ race.json" and repointed
+            // every binding at a name no preset loads under.
+            newName = BuiltinPresetWriter.GamePresetLoadName(newName);
             if (string.Equals(oldName, newName, StringComparison.Ordinal)) return true;
             bool wasBuiltin = IsBuiltinPreset(oldName);
             // Non-dev: built-in names are part of the brand. DEV authoring may
