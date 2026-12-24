@@ -126,7 +126,8 @@ our other effects turned off.
 
 ## Max rotation angle
 
-Set how far your wheel turns from the top of the **FFB** tab. Each game
+Set how far your wheel turns from the top of the **FFB** tab (**FFB & LED** on
+a G923). Each game
 keeps its own angle, and a car can have its own. When the game has a
 rotation setting of its own, the plugin reminds you to match it.
 

@@ -890,13 +890,13 @@ begin
     if UsbPcapInstalledThisRun then
       WizardForm.FinishedLabel.Caption :=
         'IMPORTANT: USBPcap was just installed. You must restart your computer before the plugin can read your game''s force feedback. Until you reboot you will get Trueforce haptics, but the in-game force feedback pass-through stays disabled (the plugin reports "no wheel on the USB bus", which is expected until the restart).' + #13#10 + #13#10 +
-        'Please pick "restart now" below. After the reboot, close Logitech G HUB, then launch SimHub.'
+        'Please pick "restart now" below. After the reboot, launch SimHub. Closing Logitech G HUB first is recommended, since it can conflict with the plugin.'
     else if ShouldAutoRelaunchSimHub then
       WizardForm.FinishedLabel.Caption :=
         'Update complete. SimHub is reopening now; give it a few seconds to come back up.'
     else
       WizardForm.FinishedLabel.Caption :=
-        'Close Logitech G HUB before launching SimHub. G HUB claims the wheel''s HID interface and will block this plugin.';
+        'Closing Logitech G HUB before launching SimHub is recommended, since it can conflict with the plugin.';
 
     // The default FinishedLabel is sized for a short single-paragraph
     // message and clips longer text behind the RunList (the postinstall
