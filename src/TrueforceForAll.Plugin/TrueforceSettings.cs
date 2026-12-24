@@ -796,6 +796,11 @@ namespace TrueforceForAll.Plugin
         // moves to Clean bass, the new default. Any sign of a user edit (EQ off,
         // a shaped curve, a saved preset) leaves it alone. Excluded from backup.
         public bool TrueforceEqCleanBassDefaultV1 { get; set; } = false;
+        // One-time latch (0.6.0): a saved preset still holding Axle slip's old
+        // front pitch default, exactly 200 Hz, moves to 150, clear of the cut
+        // Clean bass makes at 199 Hz. A pitch the user set is not 200 and is
+        // left alone. Excluded from backup.
+        public bool AxleSlipFrontPitch150V1 { get; set; } = false;
 
         // The EQ preset the curve was last picked or saved from: a built-in id
         // ("builtin:flat", "builtin:cleanbass") or "user:" + a saved preset's

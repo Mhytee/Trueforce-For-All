@@ -1439,6 +1439,102 @@ namespace TrueforceForAll.Plugin
             SimHub.Logging.Current.Info("[TF4ALL] Trueforce EQ: untouched Flat curve moved to the new default, Clean bass.");
         }
 
+        // Axle slip's front pitch default until 0.6.0. A saved value of exactly
+        // this is the old default carried along, not a choice.
+        private const float AxleSlipOldFrontPitchHz = 200f;
+
+        /// <summary>One-time (0.6.0): every saved Axle slip front pitch still at
+        /// the old default, exactly 200 Hz, moves to the new one (150).
+        ///
+        /// Clean bass, the EQ default from 0.6.0 and where an untouched Flat EQ
+        /// is moved (SeedTrueforceEqIfNeeded), cuts about 28 dB at 199 Hz, the
+        /// center of the front voice's sweep. The default and the built-ins
+        /// moved to 150 and untouched seeds follow them, but a preset the
+        /// player saved anything into carries its own copy of the old 200, so
+        /// their front scrub all but vanished on update with nothing to say
+        /// why (2026-12-24 audit). Owner's call: move it, unless they set the
+        /// pitch themselves. A pitch someone chose is not exactly 200.
+        ///
+        /// Covers the live settings, the user's game presets (and any car
+        /// sections still inline in them) and the user's car presets. Built-ins
+        /// are shipped at their own values and are not touched. Behind a latch,
+        /// so a 200 picked on purpose afterwards stays.</summary>
+        private void MigrateAxleSlipFrontPitchOffEqCut()
+        {
+            var s = Settings;
+            if (s == null || s.AxleSlipFrontPitch150V1) return;
+            s.AxleSlipFrontPitch150V1 = true;
+
+            float target = new AxleSlipSettings().FrontPitchHz;
+            Func<AxleSlipSettings, bool> move = a =>
+            {
+                if (a == null || a.FrontPitchHz != AxleSlipOldFrontPitchHz) return false;
+                a.FrontPitchHz = target;
+                return true;
+            };
+
+            int moved = 0;
+            bool filesChanged = false;
+            if (move(s.AxleSlip)) moved++;
+            if (s.CarOverrides != null)
+                foreach (var ovr in s.CarOverrides.Values)
+                    if (move(ovr?.AxleSlip)) moved++;
+
+            // The user's game presets. A failed rewrite leaves that file as it
+            // was; the rest still move.
+            try
+            {
+                foreach (var kv in new List<KeyValuePair<string, string>>(UserPresets.PresetJsons))
+                {
+                    try
+                    {
+                        var snap = Newtonsoft.Json.JsonConvert.DeserializeObject<GameSettingsSnapshot>(kv.Value, SafeJson.Settings);
+                        if (snap == null) continue;
+                        bool changed = move(snap.AxleSlip);
+                        if (snap.CarOverrides != null)
+                            foreach (var inl in snap.CarOverrides.Values)
+                                if (move(inl?.AxleSlip)) changed = true;
+                        if (!changed) continue;
+                        string json = Newtonsoft.Json.JsonConvert.SerializeObject(snap, Newtonsoft.Json.Formatting.Indented);
+                        BuiltinPresetWriter.WriteGame(UserPresets.CurrentFolder, kv.Key, json);
+                        filesChanged = true;
+                        moved++;
+                    }
+                    catch (Exception ex)
+                    { SimHub.Logging.Current.Warn($"[TF4ALL] Axle slip front pitch move: game preset '{kv.Key}' was left as it is: {ex.Message}"); }
+                }
+            }
+            catch (Exception ex)
+            { SimHub.Logging.Current.Warn($"[TF4ALL] Axle slip front pitch move: the game presets could not be read: {ex.Message}"); }
+
+            // The user's car presets (LoadAll reads the user library only).
+            try
+            {
+                if (_carStore != null)
+                    foreach (var carKv in _carStore.LoadAll())
+                        foreach (var entry in carKv.Value.Values)
+                        {
+                            if (entry == null || entry.IsBuiltin || entry.Override == null) continue;
+                            if (!move(entry.Override.AxleSlip)) continue;
+                            if (_carStore.Save(entry.CarId, entry.PresetName, entry.GameName, entry.Override))
+                            { filesChanged = true; moved++; }
+                        }
+            }
+            catch (Exception ex)
+            { SimHub.Logging.Current.Warn($"[TF4ALL] Axle slip front pitch move: the car presets could not be read: {ex.Message}"); }
+
+            if (filesChanged)
+            {
+                try { UserPresets.Reload(); RebuildPresetCacheFromFolders(); LoadAndMigrateCarPresets(); }
+                catch (Exception ex)
+                { SimHub.Logging.Current.Warn($"[TF4ALL] Axle slip front pitch move: reloading the library failed: {ex.Message}"); }
+            }
+            try { PersistSettingsCore(); } catch { }
+            if (moved > 0)
+                SimHub.Logging.Current.Info(
+                    $"[TF4ALL] Axle slip front pitch: {moved} saved value(s) still at the old default of {AxleSlipOldFrontPitchHz:0} Hz moved to {target:0} Hz, clear of the Clean bass cut.");
+        }
+
         // Built-in EQ preset ids. Stable: they are persisted in
         // TrueforceEqPresetId. Names are resolved in the settings UI.
         public const string EqPresetIdFlat      = "builtin:flat";
@@ -5362,6 +5458,7 @@ namespace TrueforceForAll.Plugin
                 LoadAndMigrateCarPresets();
             }
             MigrateEngineHighRpmHelpersDefaults();
+            MigrateAxleSlipFrontPitchOffEqCut();
             // (No rev-limiter Threshold migration: the field is gone and the
             // redline comes from the Car facts cascade. See RevLimiterSettings.)
 
