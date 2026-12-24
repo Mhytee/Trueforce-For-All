@@ -7814,6 +7814,10 @@ namespace TrueforceForAll.Plugin
             try { _capturePollThread?.Join(2000); } catch { }
             _capturePollThread = null;
 
+            // The Forza relay that stands in for the listener outside Normal
+            // (TrueforcePlugin.ForzaPorts.cs) goes first.
+            try { lock (_sourceSwapLock) StopForzaRelayLocked(); } catch { }
+
             // Stop the active telemetry source so PushFromGameData becomes a
             // no-op for any late SimHub tick that lands during teardown.
             try { _telemetrySource?.Dispose(); } catch { }
@@ -8169,6 +8173,10 @@ namespace TrueforceForAll.Plugin
             // A game SimHub does not know, driving the wheel: offer to add it as
             // a custom game (TrueforcePlugin.UnknownGame.cs). Four times a second.
             UpdateUnknownGameWatch();
+
+            // Outside Normal, a Forza game set up by Fix it still has its
+            // packets passed on to SimHub (TrueforcePlugin.ForzaPorts.cs).
+            UpdateForzaRelay();
 
             // Issue #13 test path: when StopStreamOnPause is on, hand the wheel
             // fully back to the game while paused (see UpdateStopStreamOnPauseGate).
@@ -21449,6 +21457,11 @@ namespace TrueforceForAll.Plugin
             // UDP 5300 and wire DispatchFrame in a mode that promises no telemetry,
             // and once bound nothing tore it down again for the rest of the session.
             if (MasterMode != TrueforceMasterMode.Normal) return;
+
+            // Normal owns the Forza port from here: the relay that kept SimHub
+            // fed outside Normal (TrueforcePlugin.ForzaPorts.cs) must be off it
+            // before any listener binds, or the two would split the packets.
+            StopForzaRelayLocked();
 
             bool gameIsForza = IsForzaGameName(game);
             ITelemetrySource newSource = null;

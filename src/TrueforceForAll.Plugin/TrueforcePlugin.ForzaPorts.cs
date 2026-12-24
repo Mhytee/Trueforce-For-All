@@ -119,31 +119,50 @@ namespace TrueforceForAll.Plugin
         // SimHub needs no port typed in. Never our own listening port, which
         // would loop.
 
-        private readonly Dictionary<string, KeyValuePair<long, int>> _simHubPortCache
-            = new Dictionary<string, KeyValuePair<long, int>>(StringComparer.Ordinal);
-
-        /// <summary>SimHub's UDP port for a game code, or 0 when it cannot be
-        /// read. Cached for five seconds: reading SimHub's settings is
-        /// reflection, and this is asked whenever the listener is described.</summary>
-        private int SimHubPortFor(string code)
+        // What SimHub has for one game: its port, and where it passes the
+        // game's packets on to (null when that cannot be read).
+        private sealed class SimHubUdpView
         {
-            if (string.IsNullOrEmpty(code)) return 0;
+            public long At;
+            public int Port;
+            public List<IPEndPoint> Forwards;
+        }
+
+        private readonly Dictionary<string, SimHubUdpView> _simHubPortCache
+            = new Dictionary<string, SimHubUdpView>(StringComparer.Ordinal);
+
+        /// <summary>SimHub's port and forwards for a game code. Cached for five
+        /// seconds: reading SimHub's settings is reflection, and this is asked
+        /// whenever the listener is described. Never null.</summary>
+        private SimHubUdpView SimHubUdpFor(string code)
+        {
+            if (string.IsNullOrEmpty(code)) return new SimHubUdpView();
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             lock (_simHubPortCache)
             {
-                if (_simHubPortCache.TryGetValue(code, out var hit) && now - hit.Key < System.Diagnostics.Stopwatch.Frequency * 5)
-                    return hit.Value;
+                if (_simHubPortCache.TryGetValue(code, out var hit) && now - hit.At < System.Diagnostics.Stopwatch.Frequency * 5)
+                    return hit;
             }
-            int port = 0;
+            var view = new SimHubUdpView { At = now };
             try
             {
                 var game = SimHubGameUdp.FindGame(code);
-                if (game != null) port = SimHubGameUdp.ReadPort(game);
+                if (game != null)
+                {
+                    view.Port = SimHubGameUdp.ReadPort(game);
+                    view.Forwards = SimHubGameUdp.ReadForwards(game);
+                }
             }
-            catch { port = 0; }
-            lock (_simHubPortCache) _simHubPortCache[code] = new KeyValuePair<long, int>(now, port);
-            return port;
+            catch { view.Port = 0; view.Forwards = null; }
+            lock (_simHubPortCache) _simHubPortCache[code] = view;
+            return view;
         }
+
+        /// <summary>SimHub's UDP port for a game code, or 0 when it cannot be read.</summary>
+        private int SimHubPortFor(string code) => SimHubUdpFor(code).Port;
+
+        // The profile whose loop was last logged, so the line is written once.
+        private string _forzaLoopSkipLogged;
 
         /// <summary>The SimHub port a forward with no port of its own goes to
         /// for <paramref name="game"/>, or 0 for none.</summary>
@@ -151,8 +170,28 @@ namespace TrueforceForAll.Plugin
         {
             string profile = ForzaPortProfileFor(game);
             AdjustAutoForwardProfile(game, ref profile);
-            int port = SimHubPortFor(profile);
-            return port >= 1 && port <= 65535 && port != listenPort ? port : 0;
+            var simHub = SimHubUdpFor(profile);
+            int port = simHub.Port;
+            if (port < 1 || port > 65535 || port == listenPort) return 0;
+            // SimHub already passes this game's packets on to the port the
+            // plugin listens on: sending them back to SimHub would bounce every
+            // packet between the two for good. Until 0.6.0 an empty forward
+            // port forwarded nothing, so this is a setup that worked (SimHub's
+            // own forward feeding the plugin, "Also forward to SimHub" ticked
+            // with the port left empty) and must keep working after the update
+            // (2026-12-24 audit).
+            if (ForzaPortFix.ForwardsTo(simHub.Forwards, listenPort))
+            {
+                if (!string.Equals(_forzaLoopSkipLogged, profile, StringComparison.Ordinal))
+                {
+                    _forzaLoopSkipLogged = profile;
+                    SimHub.Logging.Current.Info(
+                        $"[TF4ALL] Not forwarding Forza telemetry to SimHub for '{profile}': SimHub already passes this game's packets "
+                        + $"on to the plugin's port {listenPort}, and sending them back would loop.");
+                }
+                return 0;
+            }
+            return port;
         }
 
         /// <summary>For a game without a Forza profile of its own: the SimHub
@@ -344,6 +383,97 @@ namespace TrueforceForAll.Plugin
                 + $"sends to, and passes every packet on to SimHub, moved to port {plan.SimHubPort}. Reloading the game in SimHub.");
             ReloadSimHubGameLater(plan.SimHubGame, plan.GameName);
             return true;
+        }
+
+        // ---------- outside Normal: SimHub keeps its telemetry ----------
+        //
+        // The fix leaves SimHub depending on the plugin: the game sends to the
+        // port the plugin took, and SimHub hears it only through the plugin's
+        // forward. The listener is a Normal-mode thing, so with the plugin in
+        // Lightsync only or Off (for that game or for every game) nobody
+        // listened where the game sends: SimHub's dashboards and shakers lost
+        // Forza, and so did the plugin's own rev lights in Lightsync only,
+        // which draw from SimHub's data (2026-12-24 audit).
+        //
+        // So outside Normal, a game with ports of its own gets a relay: the
+        // same listener class with nobody reading its frames, passing every
+        // packet on to SimHub and doing nothing else. It touches neither the
+        // wheel nor the effects. Only for a game the fix was applied to: a
+        // game on the shared ports binds nothing outside Normal, as before.
+        //
+        // The relay and the Normal listener never hold the port together (they
+        // would split the packets): every start of the Normal listener stops
+        // the relay first, under the same lock, and the relay waits for the
+        // listener to be gone before it binds.
+
+        private ForzaUdpTelemetrySource _forzaRelay;   // _sourceSwapLock
+        private string _forzaRelayKey;                 // _sourceSwapLock
+        private long _forzaRelayCheckTicks;            // DataUpdate thread
+        private bool _forzaRelayFailLogged;
+
+        /// <summary>Once a second from DataUpdate: start, rebuild or stop the
+        /// relay to match the mode, the game and its ports.</summary>
+        private void UpdateForzaRelay()
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_forzaRelayCheckTicks != 0 && now - _forzaRelayCheckTicks < System.Diagnostics.Stopwatch.Frequency) return;
+            _forzaRelayCheckTicks = now;
+            // The usual case, without the lock: nothing running, nothing wanted.
+            if (_forzaRelay == null
+                && (MasterMode == TrueforceMasterMode.Normal || ForzaGamePortsFor(_activeGame) == null)) return;
+            lock (_sourceSwapLock) ReconcileForzaRelayLocked();
+        }
+
+        private void ReconcileForzaRelayLocked()
+        {
+            string game = _activeGame;
+            ForzaSettings cfg = null;
+            IPEndPoint to = null;
+            string key = null;
+            if (_pipelineReady && !_shuttingDown && MasterMode != TrueforceMasterMode.Normal
+                && _forzaUdp == null && ForzaGamePortsFor(game) != null)
+            {
+                cfg = EffectiveForzaSettings(game);
+                to = BuildForzaForwardEndpoint(cfg);
+                if (cfg != null && to != null) key = ForzaConfigKeyFor(game);
+            }
+            if (_forzaRelay != null && !string.Equals(key, _forzaRelayKey, StringComparison.Ordinal))
+                StopForzaRelayLocked();
+            if (string.IsNullOrEmpty(key) || _forzaRelay != null) return;
+            try
+            {
+                var relay = new ForzaUdpTelemetrySource(cfg.Port, ParseIpOrAny(cfg.BindAddress), to)
+                {
+                    Logger = msg => SimHub.Logging.Current.Info($"[TF4ALL] {msg}"),
+                };
+                relay.GapBridge.Enabled = Settings.Forza.ForwardGapBridge;
+                relay.Start();
+                _forzaRelay = relay;
+                _forzaRelayKey = key;
+                _forzaRelayFailLogged = false;
+                SimHub.Logging.Current.Info(
+                    $"[TF4ALL] Forza relay for '{game}': the plugin is not in Normal, so it only passes the game's packets "
+                    + $"from port {cfg.Port} on to SimHub at {to}. Nothing else reads them.");
+            }
+            catch (Exception ex)
+            {
+                if (_forzaRelayFailLogged) return;
+                _forzaRelayFailLogged = true;
+                SimHub.Logging.Current.Warn(
+                    $"[TF4ALL] Forza relay for '{game}' could not listen on port {cfg.Port} ({ex.GetType().Name}): {ex.Message}. "
+                    + "SimHub gets no Forza telemetry until the plugin is back in Normal.");
+            }
+        }
+
+        /// <summary>Stop the relay. Call with _sourceSwapLock held.</summary>
+        private void StopForzaRelayLocked()
+        {
+            var relay = _forzaRelay;
+            if (relay == null) return;
+            _forzaRelay = null;
+            _forzaRelayKey = null;
+            try { relay.Dispose(); } catch { }
+            SimHub.Logging.Current.Info("[TF4ALL] Forza relay stopped.");
         }
 
         // From a fresh dispatcher turn: the reload restarts this plugin, so
