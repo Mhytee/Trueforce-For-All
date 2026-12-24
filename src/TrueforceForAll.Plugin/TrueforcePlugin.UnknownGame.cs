@@ -923,6 +923,12 @@ namespace TrueforceForAll.Plugin
                 if (!Settings.Presets.TryGetValue(bound, out var snap) || !IsPristineSeed(snap)) return;
                 string name = GameNames.Display(gameName);
                 if (string.IsNullOrWhiteSpace(name) || string.Equals(name, gameName, StringComparison.Ordinal)) return;
+                // The name its file can carry (SeededPresetNameFor): renaming to
+                // the raw "GRIP: Combat Racing" wrote "GRIP_ Combat Racing.json"
+                // and repointed the game at a name no preset loads under, which
+                // dropped the game's default.
+                name = BuiltinPresetWriter.GamePresetLoadName(name);
+                if (string.Equals(name, gameName, StringComparison.Ordinal)) return;
                 foreach (var key in Settings.Presets.Keys.ToArray())
                     if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase)) return;
                 if (RenamePreset(bound, name))

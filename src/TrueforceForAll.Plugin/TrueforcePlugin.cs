@@ -24466,6 +24466,13 @@ namespace TrueforceForAll.Plugin
         {
             string presetName = GameNames.Display(gameName);
             if (string.IsNullOrEmpty(presetName)) return gameName;
+            // A preset is loaded under its file's name, and a file cannot carry
+            // every character a game's name can: "JDM: Japanese Drift Master"
+            // is written as "JDM_ Japanese Drift Master". Binding the raw name
+            // found no preset, so the game ran unbound and its seed was written
+            // again on every load (2026-12-24 audit). The name the file loads
+            // under is the preset's name.
+            presetName = BuiltinPresetWriter.GamePresetLoadName(presetName);
             // Preset files are named after the preset and Windows ignores case,
             // so a seed called "NASCAR 25" beside a user's "Nascar 25" would
             // write over the user's file. Readable custom game names make that
