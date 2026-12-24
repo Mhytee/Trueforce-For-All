@@ -152,8 +152,12 @@ namespace TrueforceForAll.Plugin
             // never in SimHub's list, and its stretches with no vehicle stop
             // SimHub's game, so the offer would point at the wrong fix):
             // nothing to offer.
+            // Off, not "not Normal": Settings.PluginEnabled is true in Normal
+            // only, so testing it here returned before the Lightsync only branch
+            // below and that mode's switch offer could never show (2026-12-24
+            // audit).
             bool forzaHeard = ForzaListenerHearsPackets;
-            if (IsGameRunning || ActiveGameIsArcade || forzaHeard || !Settings.PluginEnabled)
+            if (IsGameRunning || ActiveGameIsArcade || forzaHeard || MasterMode == TrueforceMasterMode.Off)
             {
                 ClearUnknownGame(IsGameRunning ? "SimHub now reads a game"
                     : forzaHeard ? "the Forza listener hears a game" : null);
@@ -182,7 +186,12 @@ namespace TrueforceForAll.Plugin
                 _unknownGameWatch.Reset();
                 _unknownGameSamplesSeen = -1;
                 _unknownGameEffectsSeen = -1;
-                UpdateLightsSwitchWatch(now);
+                // Only with a wheel to light: Normal's offer needs the game's
+                // force on the capture, and this one has no such proof, so
+                // without the wheel it would offer over any game played on a
+                // gamepad while SimHub sits on another.
+                if (WheelStatusOk) UpdateLightsSwitchWatch(now);
+                else _lightsFrontPid = 0;
                 return;
             }
             _lightsFrontPid = 0;
