@@ -1580,15 +1580,7 @@ namespace TrueforceForAll.Plugin
                 RefreshOledEditor();
 
                 // Forza section
-                var fz = _plugin.Settings?.Forza;
-                if (fz != null)
-                {
-                    ForzaPortBox.Text                  = fz.Port.ToString();
-                    ForzaBindBox.Text                  = fz.BindAddress ?? "0.0.0.0";
-                    ForzaForwardEnabledCheck.IsChecked = fz.ForwardEnabled;
-                    ForzaForwardHostBox.Text           = fz.ForwardHost ?? "127.0.0.1";
-                    ForzaForwardPortBox.Text           = fz.ForwardPort > 0 ? fz.ForwardPort.ToString() : "";
-                }
+                LoadForzaSectionBoxes();
 
                 // Header strip context: the game and car readouts, in their own
                 // method so this refresh and the language pass write them the
@@ -9382,19 +9374,14 @@ namespace TrueforceForAll.Plugin
         private void UpdateForzaGamePortsLine()
         {
             if (ForzaGamePortsPanel == null || _plugin == null) return;
+            // The section's boxes follow the game's own values first.
+            SyncForzaSectionBoxes();
             if (!_plugin.TryGetActiveForzaGamePorts(out string game, out int port, out int simHubPort))
             {
                 ForzaGamePortsPanel.Visibility = Visibility.Collapsed;
                 return;
             }
-            // With the ports: the Port box and the forward fields in this section
-            // do not apply to a game with ports of its own, and the line used
-            // to name neither port, so nothing on screen said where the game
-            // was heard (2026-12-24 audit).
-            int forwardTo = simHubPort > 0 ? simHubPort : _plugin.EffectiveForzaForward.Value;
-            ForzaGamePortsText.Text = forwardTo > 0
-                ? Loc.F("Settings_ForzaGamePorts_Fmt", game, port, forwardTo)
-                : Loc.F("Settings_ForzaGamePortsNoForward_Fmt", game, port);
+            ForzaGamePortsText.Text = Loc.F("Settings_ForzaGamePorts_Fmt", game);
             ForzaGamePortsPanel.Visibility = Visibility.Visible;
         }
 
@@ -16210,6 +16197,55 @@ namespace TrueforceForAll.Plugin
             t.Start();
         }
 
+        // The Forza section shows, and edits, the values in force for the active
+        // game: that game's own ports once Fix it has set them up, the shared
+        // ones for every other game (owner, 2026-12-24: Fix it fills the
+        // section in. It used to keep the game's ports out of sight beside it,
+        // with a line saying the section did not apply). Bind address is shared.
+        private string _forzaSectionKey;
+
+        private string ForzaSectionKey()
+        {
+            var own = _plugin?.ActiveForzaOwnPorts;
+            return own == null ? "shared"
+                : (_plugin.ActiveGame ?? "") + "|" + own.Port + "|" + own.SimHubPort + "|" + own.ForwardOff + "|" + own.ForwardHost;
+        }
+
+        private void LoadForzaSectionBoxes()
+        {
+            var fz = _plugin?.Settings?.Forza;
+            if (fz == null || ForzaPortBox == null) return;
+            var own = _plugin.ActiveForzaOwnPorts;
+            bool was = _suppressEvents;
+            _suppressEvents = true;
+            try
+            {
+                ForzaPortBox.Text                  = (own != null ? own.Port : fz.Port).ToString();
+                ForzaBindBox.Text                  = fz.BindAddress ?? "0.0.0.0";
+                ForzaForwardEnabledCheck.IsChecked = own != null ? !own.ForwardOff : fz.ForwardEnabled;
+                ForzaForwardHostBox.Text           = own != null
+                    ? (string.IsNullOrWhiteSpace(own.ForwardHost) ? "127.0.0.1" : own.ForwardHost)
+                    : (fz.ForwardHost ?? "127.0.0.1");
+                int forwardPort = own != null ? own.SimHubPort : fz.ForwardPort;
+                ForzaForwardPortBox.Text           = forwardPort > 0 ? forwardPort.ToString() : "";
+            }
+            finally { _suppressEvents = was; }
+            _forzaSectionKey = ForzaSectionKey();
+        }
+
+        // On the refresh tick: the values the section stands for changed
+        // underneath it (Fix it applied without a reload, a switch to a game
+        // with ports of its own), so show the new ones, unless one of the
+        // boxes is being typed in.
+        private void SyncForzaSectionBoxes()
+        {
+            if (_plugin?.Settings?.Forza == null || ForzaPortBox == null) return;
+            if (string.Equals(_forzaSectionKey, ForzaSectionKey(), StringComparison.Ordinal)) return;
+            if (ForzaPortBox.IsKeyboardFocusWithin || ForzaForwardHostBox.IsKeyboardFocusWithin
+                || ForzaForwardPortBox.IsKeyboardFocusWithin) return;
+            LoadForzaSectionBoxes();
+        }
+
         private void ForzaPort_LostFocus(object sender, RoutedEventArgs e) => CommitForzaPort();
         private void ForzaPort_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
@@ -16218,19 +16254,22 @@ namespace TrueforceForAll.Plugin
         private void CommitForzaPort()
         {
             if (_suppressEvents || _plugin?.Settings?.Forza == null) return;
+            var own = _plugin.ActiveForzaOwnPorts;
+            int current = own != null ? own.Port : _plugin.Settings.Forza.Port;
             string raw = ForzaPortBox.Text?.Trim();
             if (int.TryParse(raw, out int port) && port >= 1 && port <= 65535)
             {
-                if (_plugin.Settings.Forza.Port != port)
+                if (current != port)
                 {
-                    _plugin.Settings.Forza.Port = port;
+                    if (own != null) own.Port = port; else _plugin.Settings.Forza.Port = port;
                     _plugin.ApplyForzaSettings();
+                    _forzaSectionKey = ForzaSectionKey();
                 }
             }
             else
             {
                 // Reject invalid input by snapping back to the saved value.
-                ForzaPortBox.Text = _plugin.Settings.Forza.Port.ToString();
+                ForzaPortBox.Text = current.ToString();
             }
         }
 
@@ -16264,8 +16303,11 @@ namespace TrueforceForAll.Plugin
         private void ForzaForwardEnabled_Changed(object sender, RoutedEventArgs e)
         {
             if (_suppressEvents || _plugin?.Settings?.Forza == null) return;
-            _plugin.Settings.Forza.ForwardEnabled = ForzaForwardEnabledCheck.IsChecked == true;
+            bool on = ForzaForwardEnabledCheck.IsChecked == true;
+            var own = _plugin.ActiveForzaOwnPorts;
+            if (own != null) own.ForwardOff = !on; else _plugin.Settings.Forza.ForwardEnabled = on;
             _plugin.ApplyForzaSettings();
+            _forzaSectionKey = ForzaSectionKey();
         }
 
         private void ForzaForwardHost_LostFocus(object sender, RoutedEventArgs e) => CommitForzaForwardHost();
@@ -16278,10 +16320,15 @@ namespace TrueforceForAll.Plugin
             if (_suppressEvents || _plugin?.Settings?.Forza == null) return;
             string raw = ForzaForwardHostBox.Text?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(raw)) raw = "127.0.0.1";
-            if (_plugin.Settings.Forza.ForwardHost != raw)
+            var own = _plugin.ActiveForzaOwnPorts;
+            string current = own != null
+                ? (string.IsNullOrWhiteSpace(own.ForwardHost) ? "127.0.0.1" : own.ForwardHost)
+                : _plugin.Settings.Forza.ForwardHost;
+            if (current != raw)
             {
-                _plugin.Settings.Forza.ForwardHost = raw;
+                if (own != null) own.ForwardHost = raw; else _plugin.Settings.Forza.ForwardHost = raw;
                 _plugin.ApplyForzaSettings();
+                _forzaSectionKey = ForzaSectionKey();
             }
         }
 
@@ -16294,33 +16341,24 @@ namespace TrueforceForAll.Plugin
         {
             if (_suppressEvents || _plugin?.Settings?.Forza == null) return;
             string raw = ForzaForwardPortBox.Text?.Trim();
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                // Blank = clear / disable target. Listener stays open but
-                // forwarder no-ops (BuildForzaForwardEndpoint returns null).
-                if (_plugin.Settings.Forza.ForwardPort != 0)
-                {
-                    _plugin.Settings.Forza.ForwardPort = 0;
-                    _plugin.ApplyForzaSettings();
-                }
-                return;
-            }
-            if (int.TryParse(raw, out int port) && port >= 1 && port <= 65535)
-            {
-                if (_plugin.Settings.Forza.ForwardPort != port)
-                {
-                    _plugin.Settings.Forza.ForwardPort = port;
-                    _plugin.ApplyForzaSettings();
-                }
-            }
-            else
+            var own = _plugin.ActiveForzaOwnPorts;
+            int current = own != null ? own.SimHubPort : _plugin.Settings.Forza.ForwardPort;
+            // Blank: SimHub's own port for the game, read from SimHub (since
+            // 0.6.0; it used to forward nothing).
+            int port = 0;
+            bool valid = string.IsNullOrWhiteSpace(raw)
+                         || (int.TryParse(raw, out port) && port >= 1 && port <= 65535);
+            if (!valid)
             {
                 // Snap back to saved value on invalid input so the textbox
                 // doesn't keep showing user's typo.
-                ForzaForwardPortBox.Text = _plugin.Settings.Forza.ForwardPort > 0
-                    ? _plugin.Settings.Forza.ForwardPort.ToString()
-                    : "";
+                ForzaForwardPortBox.Text = current > 0 ? current.ToString() : "";
+                return;
             }
+            if (current == port) return;
+            if (own != null) own.SimHubPort = port; else _plugin.Settings.Forza.ForwardPort = port;
+            _plugin.ApplyForzaSettings();
+            _forzaSectionKey = ForzaSectionKey();
         }
 
         // Throttle for the engine readout block in the meter tick (see the
@@ -17189,7 +17227,9 @@ namespace TrueforceForAll.Plugin
             {
                 Title = title,
                 Width = 360,
-                Height = 150,
+                // Grows by a line when the hint below shows.
+                SizeToContent = SizeToContent.Height,
+                MinHeight = 150,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
                 ShowInTaskbar = false,
@@ -17202,6 +17242,15 @@ namespace TrueforceForAll.Plugin
             sp.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) });
             var tb = new TextBox { Text = defaultValue ?? "" };
             sp.Children.Add(tb);
+            // A name is a file name: the characters a file cannot hold are not
+            // taken, and this line says so when one is typed (NameInput.cs).
+            var hint = new TextBlock
+            {
+                FontSize = 11, Opacity = 0.75, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed,
+            };
+            sp.Children.Add(hint);
+            NameInput.KeepFileSafe(tb, hint);
             var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal,
                                           HorizontalAlignment = HorizontalAlignment.Right,
                                           Margin = new Thickness(0, 12, 0, 0) };

@@ -3291,6 +3291,26 @@ namespace TrueforceForAll.Plugin
         /// for the game, read from SimHub's settings (the fix found the game
         /// sending somewhere else and left SimHub as it was).</summary>
         public int SimHubPort { get; set; }
+
+        // The Forza section shows and edits these values while this game is
+        // the active one (owner, 2026-12-24: Fix it fills the section in, it
+        // does not sit beside it), so a game's entry carries all four of the
+        // section's fields. The two below default to what the fix sets up:
+        // forwarding on, to this PC.
+
+        /// <summary>The section's forward box unticked for this game.</summary>
+        public bool ForwardOff { get; set; }
+
+        /// <summary>Where this game's packets are passed on to. Empty: this PC.</summary>
+        public string ForwardHost { get; set; }
+
+        /// <summary>Set when the fix moved SimHub: the port SimHub was on for
+        /// this game and the port it was moved to. Kept apart from the two
+        /// editable ports above, so the uninstaller's offer to put SimHub's
+        /// port back still knows both after the player edits the section.
+        /// 0: SimHub was not moved.</summary>
+        public int SimHubWasOnPort { get; set; }
+        public int SimHubMovedToPort { get; set; }
     }
 
     public sealed class PerformanceSettings

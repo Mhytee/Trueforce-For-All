@@ -105,12 +105,16 @@ namespace TrueforceForAll.Plugin
                 Enabled          = f.Enabled,
                 Port             = e.Port,
                 BindAddress      = f.BindAddress,
-                ForwardEnabled   = fwd > 0,
-                ForwardHost      = "127.0.0.1",
+                ForwardEnabled   = !e.ForwardOff && fwd > 0,
+                ForwardHost      = string.IsNullOrWhiteSpace(e.ForwardHost) ? "127.0.0.1" : e.ForwardHost.Trim(),
                 ForwardPort      = fwd,
                 ForwardGapBridge = f.ForwardGapBridge,
             };
         }
+
+        /// <summary>The active game's own ports, or null when it uses the
+        /// shared ones. The Forza section shows and edits whichever applies.</summary>
+        internal ForzaGamePorts ActiveForzaOwnPorts => ForzaGamePortsFor(_activeGame);
 
         // ---------- the automatic SimHub port ----------
         //
@@ -348,7 +352,7 @@ namespace TrueforceForAll.Plugin
             // moved it to. Planning again from there would move it once more.
             if (Settings.Forza.GamePorts != null
                 && Settings.Forza.GamePorts.TryGetValue(profile, out var done) && done != null
-                && done.SimHubPort > 0 && done.SimHubPort == gamePort)
+                && (done.SimHubMovedToPort > 0 ? done.SimHubMovedToPort : done.SimHubPort) == gamePort)
             {
                 problem = ForzaPortFixProblem.NotApplicable;
                 return null;
@@ -415,7 +419,11 @@ namespace TrueforceForAll.Plugin
             var map = Settings.Forza.GamePorts;
             map.TryGetValue(plan.Profile, out var previous);
 
-            map[plan.Profile] = new ForzaGamePorts { Port = plan.GamePort, SimHubPort = plan.SimHubPort };
+            map[plan.Profile] = new ForzaGamePorts
+            {
+                Port = plan.GamePort, SimHubPort = plan.SimHubPort,
+                SimHubWasOnPort = plan.GamePort, SimHubMovedToPort = plan.SimHubPort,
+            };
             PersistSettingsCore();
             if (!SimHubGameUdp.WritePort(plan.SimHubGame, plan.SimHubPort, out string logReason))
             {
@@ -548,11 +556,16 @@ namespace TrueforceForAll.Plugin
                     {
                         var e = kv.Value;
                         if (string.IsNullOrEmpty(kv.Key) || e == null) continue;
-                        if (e.Port < 1 || e.Port > 65535 || e.SimHubPort < 1 || e.SimHubPort > 65535) continue;
+                        // The ports of the move itself, not the section's
+                        // editable ones. An entry from before those were kept
+                        // apart holds the move in its two ports.
+                        int wasOn = e.SimHubWasOnPort > 0 ? e.SimHubWasOnPort : e.Port;
+                        int movedTo = e.SimHubMovedToPort > 0 ? e.SimHubMovedToPort : e.SimHubPort;
+                        if (wasOn < 1 || wasOn > 65535 || movedTo < 1 || movedTo > 65535) continue;
                         // Game codes are short names such as "FH5"; anything else is not written.
                         bool plain = true;
                         foreach (char c in kv.Key) if (!char.IsLetterOrDigit(c) && c != '_' && c != '-') { plain = false; break; }
-                        if (plain) lines.Add(kv.Key + "=" + e.Port + "," + e.SimHubPort);
+                        if (plain) lines.Add(kv.Key + "=" + wasOn + "," + movedTo);
                     }
                 if (lines.Count == 0)
                 {

@@ -4209,6 +4209,9 @@ private void CustomList_SelectionChanged(object sender, SelectionChangedEventArg
                 Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed,
             };
             sp.Children.Add(err);
+            // A name is a file name: the characters a file cannot hold are not
+            // taken, and the line under the box says so (NameInput.cs).
+            NameInput.KeepFileSafe(tb, err);
             var btnRow = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
