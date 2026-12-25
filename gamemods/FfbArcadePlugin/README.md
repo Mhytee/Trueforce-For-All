@@ -1,14 +1,26 @@
 # Arcade publishing plugin
 
-`dinput8_x86.dll` and `dinput8_x64.dll` here are a build of **FFBArcadePlugin**
-with one addition: an output backend that publishes a game's decoded force
-feedback to a named shared memory block instead of driving a haptic device
-directly.
+`dinput8_x86.dll` and `dinput8_x64.dll` belong in this folder. They are a build
+of **FFBArcadePlugin** with one addition: an output backend that publishes a
+game's decoded force feedback to a named shared memory block instead of driving
+a haptic device directly.
 
 That is what lets an emulated arcade cabinet's own force feedback reach TF4ALL.
 The wheel's lights and screen cannot be written while something else is pushing
 force at the same endpoint, so taking the force upstream and being the only
 writer is what frees them.
+
+## Not in this repository or in public builds
+
+The two DLLs are not checked in, and a public build of TF4ALL does not carry
+them. The arcade path is not open to users yet, and the fork the DLLs are built
+from is not published. GPL-3.0 section 6 requires the source to be available to
+anyone who receives the binary, so the binaries stay out until the fork is
+public and linked below.
+
+The plugin project embeds each DLL only when the file exists in this folder. A
+checkout without them builds as usual, and the arcade install step then has
+nothing to write. To build with them, put the two files here; Git ignores them.
 
 ## License, and why these are separate programs
 
@@ -24,7 +36,8 @@ That is aggregation, which both licenses permit, and it is a requirement rather
 than an implementation detail. Do not merge any of that project's source into
 this one, and do not link against it.
 
-Shipping it obliges us to point at its source, which is what this file is for.
+Shipping it would oblige us to point at its source, which is why the binaries
+stay out for now (see above).
 
 ## Source
 
@@ -33,9 +46,8 @@ Built from a fork of <https://github.com/Boomslangnz/FFBArcadePlugin>.
 - Upstream commit: `85bdf2a`
 - Our changes: `Common Files/SharedMemoryOutput.{h,cpp}` (new), plus the wiring
   in `DllMain.cpp` and two project-file entries. Zero game decoders touched.
-- Fork repository: **TODO before release** — publish the fork and put its URL
-  here. GPL-3.0 §6 requires the corresponding source to be available to anyone
-  who receives the binary, and a link from the installer is how we satisfy it.
+- Fork repository: not published yet. Before any public build carries the
+  DLLs, publish the fork, put its URL here and link it from the installer.
 
 ### Changes we made
 

@@ -69,3 +69,8 @@ __*
 
 # Scratch from a source-recovery session: decompiled dumps, not source.
 .tmpfix/
+
+# The arcade publishing plugin's two builds (GPL-3.0, built from a fork that is
+# not published yet). Kept out of the repository, and so out of public builds.
+# See gamemods/FfbArcadePlugin/README.md.
+/gamemods/FfbArcadePlugin/*.dll

@@ -90,11 +90,13 @@
          is GPL-2.0-only, so the two may be shipped together but never combined:
          it runs inside the game's process and reaches us only through a shared
          memory block. See gamemods/FfbArcadePlugin/README.md for the source it
-         is built from, which we are obliged to point at.
+         is built from.
 
-         Conditioned on the file existing so a checkout without the built
-         payloads still compiles; the installer then reports the plugin as
-         missing from this build rather than failing to start. -->
+         The two payloads are NOT in the repository (Git ignores them), so a
+         public build does not carry them: the arcade path is not open to users
+         and the fork is not published. Each is embedded only when the file
+         exists, so a checkout without them still compiles, and the arcade
+         install step then has nothing to write. -->
     <EmbeddedResource Include="..\..\gamemods\FfbArcadePlugin\dinput8_x86.dll"
                       Condition="Exists('..\..\gamemods\FfbArcadePlugin\dinput8_x86.dll')">
       <LogicalName>TrueforceForAll.Plugin.FfbArcade.dinput8_x86.dll</LogicalName>
