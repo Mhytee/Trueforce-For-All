@@ -24597,12 +24597,24 @@ namespace TrueforceForAll.Plugin
         ///    is the owner's decision per game, as it was for the trucks.</summary>
         private string UntouchedSeedSourceFor(string gameName)
         {
+            if (IsForzaMotorsportGame(gameName)) return ForzaMotorsportSeedSource(gameName);
             if (string.IsNullOrEmpty(gameName)) return null;
             bool hasBuiltin = BuiltinPresets.GameDefaultBindings.TryGetValue(gameName, out var bound)
                 && !string.IsNullOrEmpty(bound) && IsBuiltinPreset(bound);
             if (!hasBuiltin) return SeedSourcePresetName;
             return IsScsTruckGame(gameName) ? bound : null;
         }
+
+        // The Forza Motorsport titles: bound to the Forza built-in from 0.6.0.
+        private static bool IsForzaMotorsportGame(string gameName)
+            => gameName == "FM7" || gameName == "FM8";
+
+        // What an untouched Forza Motorsport seed follows: the built-in the
+        // game is bound to, or the baseline if that built-in is missing.
+        private string ForzaMotorsportSeedSource(string gameName)
+            => BuiltinPresets.GameDefaultBindings.TryGetValue(gameName, out var bound)
+               && !string.IsNullOrEmpty(bound) && IsBuiltinPreset(bound)
+                ? bound : SeedSourcePresetName;
 
         // The built-in every game without one of its own starts from.
         private const string SeedSourcePresetName = "Assetto Corsa (default)";
