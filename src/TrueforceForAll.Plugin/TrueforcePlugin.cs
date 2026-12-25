@@ -2056,6 +2056,11 @@ namespace TrueforceForAll.Plugin
             // producer, the spring arming) keeps working untouched.
             Settings.PluginEnabled = mode == TrueforceMasterMode.Normal;
 
+            // Before the early return: a game change from one Normal game to a
+            // native-Trueforce game the player keeps in Normal is no change of
+            // mode, and that game still needs its preset.
+            if (mode == TrueforceMasterMode.Normal) EnsureNativeGamePresetForNormal();
+
             if (was == mode) return;
 
             bool effective;
@@ -8621,9 +8626,11 @@ namespace TrueforceForAll.Plugin
                 else if (!IsOfflineEditing
                     && !string.IsNullOrEmpty(gameName)
                     && Settings?.GameDefaults != null
-                    && !Settings.GameDefaults.ContainsKey(gameName)
-                    && !IsNativeTrueforceGame(gameName))
+                    && GamePresetSeeding.SeedOnSight(Settings.GameDefaults.ContainsKey(gameName),
+                                                     IsNativeTrueforceGame(gameName)))
                 {
+                    // A game with Trueforce of its own gets its preset once the
+                    // plugin is in Normal there (EnsureNativeGamePresetForNormal).
                     // Unmapped game (no built-in binding, no user default):
                     // give it its own preset seeded from the Assetto Corsa
                     // baseline so a new / unsupported title starts from the
@@ -24472,6 +24479,31 @@ namespace TrueforceForAll.Plugin
             return msg;
         }
 
+        // Guards the call below against coming back in through a mode apply.
+        private bool _seedingNativePreset;
+
+        /// <summary>A game with Trueforce of its own, in Normal, with no default
+        /// preset: give it its own, seeded like any other game's, and apply it
+        /// (GamePresetSeeding in Core has the rule and why). Called wherever
+        /// the plugin settles on its mode, so it covers the game starting in
+        /// Normal and a switch to Normal mid-session. Does nothing once the
+        /// game has a default, so it settles after one call.</summary>
+        private void EnsureNativeGamePresetForNormal()
+        {
+            if (_seedingNativePreset || IsOfflineEditing || IsOfflineEditingCar) return;
+            string game = _activeGame;
+            if (string.IsNullOrEmpty(game) || Settings?.GameDefaults == null) return;
+            if (!GamePresetSeeding.SeedForNormal(Settings.GameDefaults.ContainsKey(game),
+                                                 IsNativeTrueforceGame(game), modeIsNormal: true)) return;
+            _seedingNativePreset = true;
+            try { EnsureSeededGamePreset(game); }
+            catch (Exception ex)
+            {
+                SimHub.Logging.Current.Warn($"[TF4ALL] Giving '{game}' its own preset for Normal failed: {ex.Message}");
+            }
+            finally { _seedingNativePreset = false; }
+        }
+
         /// <summary>Give an unmapped game its own preset seeded from the
         /// Assetto Corsa baseline (which ships as the user's AC tuning) and
         /// bind it as that game's default, then apply it live. No-op if the
@@ -24553,6 +24585,11 @@ namespace TrueforceForAll.Plugin
         ///  - ETS2 / ATS: the truck built-in. Their seeds predate it (0.6.0)
         ///    and were copies of the baseline; the owner's call (2026-12-05)
         ///    is that an untuned truck player gets the truck effects.
+        ///  - Forza Motorsport 7 and Forza Motorsport (2023): the Forza
+        ///    built-in, bound to them from 0.6.0 (owner, 2026-12-25: "use the
+        ///    forza preset for both"). Their seeds were copies of the Assetto
+        ///    Corsa baseline, tuned for another game's telemetry, and both
+        ///    games send the packet the Forza built-in is tuned for.
         ///  - Any other game with a built-in: null. A seed there is either
         ///    an old baseline copy from before the game had a built-in, or
         ///    one Reset effects wrote from that built-in, and the file does
