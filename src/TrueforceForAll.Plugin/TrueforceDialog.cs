@@ -150,9 +150,12 @@ namespace TrueforceForAll.Plugin
         /// Not now" style prompts. Returns which the user picked; [X]/Esc =
         /// Cancel. Layout left-to-right: Cancel, Secondary, Primary (default).</summary>
         public static DialogChoice ShowChoice(Window owner, string title, string body,
-            string primaryLabel, string secondaryLabel, string cancelLabel)
+            string primaryLabel, string secondaryLabel, string cancelLabel,
+            // Optional control between the body and the buttons (a checkbox
+            // the caller reads afterwards), as Show takes it.
+            UIElement extraContent = null)
         {
-            var dlg = new TrueforceDialog(title, body, primaryLabel, secondaryLabel, cancelLabel);
+            var dlg = new TrueforceDialog(title, body, primaryLabel, secondaryLabel, cancelLabel, extraContent);
             owner = UsableOwner(owner);
             if (owner != null)
             {
@@ -240,9 +243,15 @@ namespace TrueforceForAll.Plugin
         // default). Records which affirmative was picked in _choice so the
         // caller can distinguish "always" from "just this one".
         private TrueforceDialog(string title, string body,
-            string primaryLabel, string secondaryLabel, string cancelLabel)
+            string primaryLabel, string secondaryLabel, string cancelLabel, UIElement extraContent = null)
         {
             var btnRow = BuildChrome(title, body, DialogKind.Confirm);
+            if (extraContent != null)
+            {
+                // BuildChrome added btnRow last; the control goes above it.
+                var root = (StackPanel)btnRow.Parent;
+                root.Children.Insert(root.Children.Count - 1, extraContent);
+            }
 
             var cancel = new Button
             {

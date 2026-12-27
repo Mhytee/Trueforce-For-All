@@ -33541,7 +33541,7 @@ namespace TrueforceForAll.Plugin
         /// active one). Used by the preset manager's per-row Set
         /// default action. Returns false if the named preset isn't in the
         /// library.</summary>
-        public bool SetDefaultPresetForGame(string gameName, string presetName)
+        public bool SetDefaultPresetForGame(string gameName, string presetName, bool userBinding = false)
         {
             if (Settings == null) return false;
             if (string.IsNullOrEmpty(gameName) || string.IsNullOrEmpty(presetName)) return false;
@@ -33557,8 +33557,10 @@ namespace TrueforceForAll.Plugin
                 && UserPresets.GameDefaults.TryGetValue(gameName, out var existing)
                 && !string.IsNullOrEmpty(existing);
             // DEV authoring always writes the built-in folder (the
-            // factory baseline), regardless of the per-user model.
-            if (DevMode)
+            // factory baseline), regardless of the per-user model. Unless the
+            // caller binds for the player (the effects reset): that is a
+            // personal choice, never the shipped defaults.
+            if (DevMode && !userBinding)
             {
                 try
                 {
@@ -33738,7 +33740,22 @@ namespace TrueforceForAll.Plugin
             public string StockCarPresetName;
             /// <summary>The built-in the stock effects are read from.</summary>
             internal string SourcePresetName;
+            /// <summary>Other cars of this game on a car preset of the
+            /// user's (car id, preset name), sorted by car. Left alone unless
+            /// the player ticks the dialog's box to clear them too (owner
+            /// 2026-12-22: a car preset is a choice made for that car).</summary>
+            public List<KeyValuePair<string, string>> OtherCarPresets = new List<KeyValuePair<string, string>>();
+            /// <summary>An edited preset of the user's that holds the name the
+            /// reset writes to while another one is active: it is moved aside
+            /// as MovedAsideToName, never overwritten, and the dialog says so.
+            /// Null otherwise.</summary>
+            public string MovedAsidePresetName;
+            public string MovedAsideToName;
         }
+
+        /// <summary>How a reset ended. Changed: the game, car or presets moved
+        /// on between the question and the answer, so nothing was done.</summary>
+        public enum EffectsResetOutcome { Done, Failed, Changed }
 
         private static bool IsPristineSeed(GameSettingsSnapshot snap)
             => snap != null && string.Equals(snap.PackName, SeededPresetSentinel, StringComparison.Ordinal);
@@ -33913,9 +33930,11 @@ namespace TrueforceForAll.Plugin
                 bool holdsTargetName = plan.TargetIsWritten
                     && string.Equals(active, plan.TargetPresetName, StringComparison.Ordinal);
                 // An untouched seed (first-sight, or an earlier reset's) is
-                // not the user's work: rewriting it in place loses nothing,
-                // so there is no question to ask.
-                if (!(holdsTargetName && IsPristineSeed(activeSnap)))
+                // not the user's work: rewritten in place, or left in the
+                // library when the game lands elsewhere, it loses nothing, so
+                // there is no question to ask, and the dialog must not call
+                // it "your tuning" (the ETS2 seed landing on the truck built-in).
+                if (!IsPristineSeed(activeSnap))
                 {
                     plan.UserPresetName = active;
                     if (holdsTargetName) plan.KeptPresetName = KeptNameFor(active);
@@ -33925,6 +33944,18 @@ namespace TrueforceForAll.Plugin
                                 && !string.Equals(kv.Key, _activeGame, StringComparison.Ordinal))
                                 plan.OtherGames.Add(kv.Key);
                 }
+            }
+
+            // An edited preset sitting on the name the reset writes to while
+            // another one is active: moved aside, never overwritten, and the
+            // dialog names it rather than renaming it unannounced.
+            if (plan.TargetIsWritten
+                && !string.Equals(active, plan.TargetPresetName, StringComparison.Ordinal)
+                && Settings.Presets.TryGetValue(plan.TargetPresetName, out var onTarget) && onTarget != null
+                && !IsBuiltinPreset(plan.TargetPresetName) && !IsPristineSeed(onTarget))
+            {
+                plan.MovedAsidePresetName = plan.TargetPresetName;
+                plan.MovedAsideToName = KeptNameFor(plan.TargetPresetName);
             }
 
             string carId = _activeCarId;
@@ -33939,25 +33970,85 @@ namespace TrueforceForAll.Plugin
                     && !IsCarPresetBuiltin(carId, carActive))
                     plan.UserCarPresetName = carActive;
             }
+
+            // Other cars of this game on a car preset of the user's: counted
+            // for the dialog, and cleared only when the player asks.
+            if (Settings.CarDefaults != null && Settings.CarDefaults.Count > 0)
+            {
+                var all = GetAllCarPresets();
+                var others = new List<KeyValuePair<string, string>>();
+                foreach (var kv in Settings.CarDefaults)
+                {
+                    string otherCar = kv.Key, preset = kv.Value;
+                    if (string.IsNullOrEmpty(otherCar) || string.IsNullOrEmpty(preset)
+                        || string.Equals(otherCar, carId, StringComparison.Ordinal)) continue;
+                    if (!all.TryGetValue(otherCar, out var perOther) || perOther == null
+                        || !perOther.TryGetValue(preset, out var entry) || entry == null) continue;
+                    if (IsCarPresetBuiltin(otherCar, preset)
+                        || !string.Equals(entry.GameName, _activeGame, StringComparison.Ordinal)) continue;
+                    others.Add(new KeyValuePair<string, string>(otherCar, preset));
+                }
+                others.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+                plan.OtherCarPresets = others;
+            }
             return plan;
+        }
+
+        // The plan the player confirmed against the one that holds now: the
+        // reset acts only when nothing moved on while the question was open.
+        private static bool SameResetPlan(EffectsResetPlan a, EffectsResetPlan b)
+        {
+            if (a == null || b == null) return false;
+            bool S(string x, string y) => string.Equals(x, y, StringComparison.Ordinal);
+            if (!S(a.GameName, b.GameName) || !S(a.TargetPresetName, b.TargetPresetName)
+                || a.TargetIsWritten != b.TargetIsWritten || !S(a.UserPresetName, b.UserPresetName)
+                || !S(a.KeptPresetName, b.KeptPresetName) || !S(a.CarId, b.CarId)
+                || !S(a.UserCarPresetName, b.UserCarPresetName) || !S(a.StockCarPresetName, b.StockCarPresetName)
+                || !S(a.SourcePresetName, b.SourcePresetName) || !S(a.MovedAsidePresetName, b.MovedAsidePresetName)
+                || !S(a.MovedAsideToName, b.MovedAsideToName)) return false;
+            if (a.OtherGames.Count != b.OtherGames.Count || a.OtherCarPresets.Count != b.OtherCarPresets.Count) return false;
+            for (int i = 0; i < a.OtherGames.Count; i++) if (!S(a.OtherGames[i], b.OtherGames[i])) return false;
+            for (int i = 0; i < a.OtherCarPresets.Count; i++)
+                if (!S(a.OtherCarPresets[i].Key, b.OtherCarPresets[i].Key)
+                    || !S(a.OtherCarPresets[i].Value, b.OtherCarPresets[i].Value)) return false;
+            return true;
+        }
+
+        private static EffectsResetOutcome FailReset(string why)
+        {
+            SimHub.Logging.Current.Warn("[TF4ALL] Reset effects: " + why + ".");
+            return EffectsResetOutcome.Failed;
         }
 
         /// <summary>Put the active game's effects back to stock, and the
         /// active car's with them, leaving the FFB tab's sections alone (see
-        /// the note above). <paramref name="deleteUserPresets"/> is the
-        /// user's answer to the dialog: true deletes their active game preset
-        /// and car preset, false keeps both in the library (the game preset
-        /// under a new name when it holds the name the reset writes to).
-        /// Unsaved effect edits are discarded either way. Returns false, with
-        /// the reason in the log, when a step failed; steps already taken are
-        /// not undone.</summary>
-        public bool ResetEffectsToDefault(bool deleteUserPresets)
+        /// the note above). Does exactly what <paramref name="confirmed"/>
+        /// (the plan the dialog showed) says, or nothing when the game, car or
+        /// presets have moved on since (Changed). <paramref name="deleteUserPresets"/>
+        /// is the user's answer to the dialog: true deletes their active game
+        /// preset and car preset, false keeps both in the library (the game
+        /// preset under a new name when it holds the name the reset writes
+        /// to). <paramref name="clearOtherCars"/> also takes this game's other
+        /// cars off the car presets of the user's they are on (back to their
+        /// factory car preset or none; the presets stay in the library).
+        /// Unsaved effect edits are discarded either way. Failed, with the
+        /// reason in the log, when a step failed; steps already taken are not
+        /// undone.</summary>
+        public EffectsResetOutcome ResetEffectsToDefault(EffectsResetPlan confirmed, bool deleteUserPresets, bool clearOtherCars)
         {
             var plan = PlanEffectsReset();
-            if (plan == null) return false;
+            if (plan == null)
+                return FailReset("there is nothing to reset now (no game, or a preset or car is being edited)");
+            if (!SameResetPlan(confirmed, plan))
+            {
+                SimHub.Logging.Current.Info(
+                    $"[TF4ALL] Reset effects: the game, car or presets changed while the question was open; nothing was reset.");
+                return EffectsResetOutcome.Changed;
+            }
             string game   = plan.GameName;
             string target = plan.TargetPresetName;
             string mine   = plan.UserPresetName;
+            bool allOk = true;
 
             // Read what is carried and where stock comes from BEFORE anything
             // is deleted or renamed: both rebuild the preset cache.
@@ -33966,14 +34057,14 @@ namespace TrueforceForAll.Plugin
                 Settings.Presets.TryGetValue(_activePresetName, out activeSnap);
             var carried = CarriedFfbTabSections(activeSnap);
             if (!Settings.Presets.TryGetValue(plan.SourcePresetName, out var source) || source == null)
-                return false;
+                return FailReset($"the preset to read the stock effects from, '{plan.SourcePresetName}', is missing");
 
             // 1) The user's own game preset.
             if (mine != null)
             {
                 if (deleteUserPresets)
                 {
-                    if (!DeletePreset(mine)) return false;
+                    if (!DeletePreset(mine)) return FailReset($"could not delete '{mine}'; nothing was changed");
                     // DeletePreset clears the shared file's bindings to it.
                     // Drop the per-user ones as well, or they would come back
                     // to life pointing at whatever next takes that name
@@ -33985,7 +34076,8 @@ namespace TrueforceForAll.Plugin
                     // Kept, but it sits on the name the reset writes to. The
                     // rename carries every game's binding with it, so other
                     // games keep exactly the tuning they had.
-                    if (!RenamePreset(mine, plan.KeptPresetName)) return false;
+                    if (!RenamePreset(mine, plan.KeptPresetName))
+                        return FailReset($"could not rename '{mine}' to '{plan.KeptPresetName}' (a preset by that name exists, or '{mine}' is gone); nothing was changed");
                 }
             }
 
@@ -33997,10 +34089,14 @@ namespace TrueforceForAll.Plugin
                 // untouched seed is simply rewritten; anything edited is
                 // moved aside, never overwritten.
                 if (Settings.Presets.TryGetValue(target, out var leftover) && leftover != null
-                    && !IsPristineSeed(leftover)
-                    && !RenamePreset(target, KeptNameFor(target)))
-                    return false;
-                if (!WriteSeededGamePreset(target, source, carried)) return false;
+                    && !IsPristineSeed(leftover))
+                {
+                    string aside = plan.MovedAsideToName ?? KeptNameFor(target);
+                    if (!RenamePreset(target, aside))
+                        return FailReset($"could not move '{target}' aside as '{aside}' (a preset by that name exists)");
+                }
+                if (!WriteSeededGamePreset(target, source, carried))
+                    return FailReset($"could not write the preset '{target}'");
             }
 
             // 3) Apply it and make it the game's default, the same two steps
@@ -34012,8 +34108,7 @@ namespace TrueforceForAll.Plugin
             //    which ApplyGamePreset reads as "leave it".
             if (!Settings.Presets.TryGetValue(target, out var landed) || landed == null)
             {
-                SimHub.Logging.Current.Warn($"[TF4ALL] Reset effects: preset '{target}' is missing.");
-                return false;
+                return FailReset($"preset '{target}' is missing");
             }
             var toApply = CloneSnapshot(landed);
             toApply.FfbScale                      = Settings.FfbScale;
@@ -34032,7 +34127,10 @@ namespace TrueforceForAll.Plugin
             bool BoundToTarget() => Settings.GameDefaults != null
                 && Settings.GameDefaults.TryGetValue(game, out var boundNow)
                 && string.Equals(boundNow, target, StringComparison.Ordinal);
-            if (!BoundToTarget()) SetDefaultPresetForGame(game, target);
+            // A user binding even in DEV mode: the reset is this player's
+            // choice, never authoring of the shipped defaults (DEV mode would
+            // otherwise write a personal preset into the factory folder).
+            if (!BoundToTarget()) SetDefaultPresetForGame(game, target, userBinding: true);
             if (!BoundToTarget())
             {
                 // SetDefaultPresetForGame writes the shared file when the game
@@ -34057,8 +34155,13 @@ namespace TrueforceForAll.Plugin
             {
                 if (deleteUserPresets && plan.UserCarPresetName != null
                     && !DeleteCarPreset(carId, plan.UserCarPresetName))
+                {
+                    // The car still goes back to stock below; the player is
+                    // told the reset did not fully finish.
+                    allOk = false;
                     SimHub.Logging.Current.Warn(
                         $"[TF4ALL] Reset effects: could not delete car preset '{plan.UserCarPresetName}' for '{carId}'; it stays in the list.");
+                }
 
                 if (plan.StockCarPresetName != null)
                 {
@@ -34087,6 +34190,31 @@ namespace TrueforceForAll.Plugin
                 }
             }
 
+            // 5) This game's other cars, when the player asked: each back to its
+            //    factory car preset, or to none, the same as the active car.
+            //    Their presets stay in the library. Not the active car, so no
+            //    live state moves (the next car change loads from disk).
+            int othersCleared = 0;
+            if (clearOtherCars)
+            {
+                foreach (var kv in plan.OtherCarPresets)
+                {
+                    string otherCar = kv.Key;
+                    string stock = StockCarPresetNameFor(otherCar, GetCarPresets(otherCar));
+                    bool done = stock != null ? SwitchActiveCarPreset(otherCar, stock) : ClearCarDefaultPreset(otherCar);
+                    if (done && stock == null
+                        && (UserPresets.CarDefaults == null || !UserPresets.CarDefaults.ContainsKey(otherCar)))
+                        ClearCarSuppression(otherCar);   // as for the active car above
+                    if (done) othersCleared++;
+                    else
+                    {
+                        allOk = false;
+                        SimHub.Logging.Current.Warn(
+                            $"[TF4ALL] Reset effects: could not take car '{otherCar}' off its preset '{kv.Value}'.");
+                    }
+                }
+            }
+
             PersistSettingsCore();
             RequestAutoBackup();   // presets and default bindings changed: arm auto-sync
             SimHub.Logging.Current.Info(
@@ -34094,8 +34222,12 @@ namespace TrueforceForAll.Plugin
                 + (plan.TargetIsWritten ? $" (stock effects from '{plan.SourcePresetName}', FFB sections carried)" : "")
                 + (mine == null ? "" : deleteUserPresets ? $"; deleted '{mine}'"
                     : plan.KeptPresetName != null ? $"; kept '{mine}' as '{plan.KeptPresetName}'" : $"; kept '{mine}'")
-                + (string.IsNullOrEmpty(carId) ? "." : $"; car '{carId}' to '{plan.StockCarPresetName ?? "(none)"}'."));
-            return true;
+                + (string.IsNullOrEmpty(carId) ? "" : $"; car '{carId}' to '{plan.StockCarPresetName ?? "(none)"}'")
+                + (plan.MovedAsidePresetName != null ? $"; '{plan.MovedAsidePresetName}' kept as '{plan.MovedAsideToName}'" : "")
+                + (plan.OtherCarPresets.Count == 0 ? "."
+                    : clearOtherCars ? $"; {othersCleared} of {plan.OtherCarPresets.Count} other car(s) back to stock."
+                    : $"; {plan.OtherCarPresets.Count} other car(s) keep their presets."));
+            return allOk ? EffectsResetOutcome.Done : EffectsResetOutcome.Failed;
         }
 
         /// <summary>Enter offline edit mode for a named preset. Snapshots the
@@ -34891,7 +35023,18 @@ namespace TrueforceForAll.Plugin
         private string MakeUniqueGamePresetName(string desired, HashSet<string> alsoUsed = null)
         {
             if (string.IsNullOrEmpty(desired)) return desired;
-            bool Taken(string n) => UserPresets.HasGamePreset(n) || (alsoUsed != null && alsoUsed.Contains(n));
+            // Ignoring case, as Windows file names do: a preset file named
+            // after "iRacing" would otherwise land on an "IRacing" one.
+            bool Taken(string n)
+            {
+                if (UserPresets.HasGamePreset(n)) return true;
+                if (alsoUsed != null)
+                    foreach (var u in alsoUsed) if (string.Equals(u, n, StringComparison.OrdinalIgnoreCase)) return true;
+                if (Settings?.Presets != null)
+                    foreach (var k in Settings.Presets.Keys.ToArray())
+                        if (string.Equals(k, n, StringComparison.OrdinalIgnoreCase)) return true;
+                return false;
+            }
             if (!Taken(desired)) return desired;
             for (int i = 2; i < 100; i++)
             {

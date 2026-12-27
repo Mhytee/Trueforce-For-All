@@ -6196,6 +6196,25 @@ namespace TrueforceForAll.Plugin
                     ? Loc.F("Settings_ResetEffectsCar_Fmt", car, plan.StockCarPresetName)
                     : Loc.F("Settings_ResetEffectsCarNone_Fmt", car));
             }
+            // An edited preset on the name the reset writes to is moved aside;
+            // say so rather than renaming it unannounced.
+            if (plan.MovedAsidePresetName != null)
+                what.Add(Loc.F("Settings_ResetEffectsMovesAside_Fmt", plan.MovedAsidePresetName, plan.MovedAsideToName));
+            // This game's other cars on presets of the player's keep them
+            // unless the box below is ticked (owner 2026-12-22).
+            CheckBox clearOthers = null;
+            if (plan.OtherCarPresets.Count > 0)
+            {
+                what.Add(Loc.N("Settings_ResetEffectsOtherCars", plan.OtherCarPresets.Count, plan.OtherCarPresets.Count));
+                clearOthers = new CheckBox
+                {
+                    Content = Loc.T("Settings_ResetEffectsClearOtherCars"),
+                    IsChecked = false,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)),
+                    FontSize = 12,
+                    Margin = new Thickness(0, 0, 0, 14),
+                };
+            }
             what.Add(Loc.T("Settings_ResetEffectsWhole"));
             string body = string.Join(" ", what);
 
@@ -6204,7 +6223,8 @@ namespace TrueforceForAll.Plugin
             {
                 // Nothing of the user's to delete: a plain confirm.
                 if (TrueforceDialog.Show(owner, Loc.T("Settings_ResetEffects"), body,
-                        DialogKind.Confirm, okLabel: Loc.T("Common_Reset"), cancelLabel: Loc.T("Common_Cancel")) != true)
+                        DialogKind.Confirm, okLabel: Loc.T("Common_Reset"), cancelLabel: Loc.T("Common_Cancel"),
+                        extraContent: clearOthers) != true)
                     return;
             }
             else
@@ -6224,17 +6244,26 @@ namespace TrueforceForAll.Plugin
                 var choice = TrueforceDialog.ShowChoice(owner, Loc.T("Settings_ResetEffects"), body,
                     Loc.T("Settings_ResetEffectsKeepAndReset"),
                     Loc.T("Settings_ResetEffectsDeleteAndReset"),
-                    Loc.T("Common_Cancel"));
+                    Loc.T("Common_Cancel"),
+                    extraContent: clearOthers);
                 if (choice == DialogChoice.Cancel) return;
                 delete = choice == DialogChoice.Secondary;
             }
 
-            bool ok = _plugin.ResetEffectsToDefault(delete);
+            // Exactly what the dialog showed, or nothing when the game, car or
+            // presets moved on while it was open.
+            var outcome = _plugin.ResetEffectsToDefault(plan, delete, clearOthers?.IsChecked == true);
+            if (outcome == TrueforcePlugin.EffectsResetOutcome.Changed)
+            {
+                TrueforceDialog.Show(owner, Loc.T("Effects_EffectsReset"),
+                    Loc.T("Settings_ResetEffectsChanged"), DialogKind.Info);
+                return;
+            }
             // Rebaseline and redraw either way: a reset that stopped partway
             // (a file that would not delete) has still changed what is live.
             ClearDirty();
             RefreshFromPlugin();
-            if (!ok)
+            if (outcome != TrueforcePlugin.EffectsResetOutcome.Done)
                 TrueforceDialog.Show(owner, Loc.T("Effects_EffectsReset"),
                     Loc.T("Settings_ResetEffectsFailed"), DialogKind.Warning);
         }
