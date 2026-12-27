@@ -2231,6 +2231,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• Конфликт порта с SimHub или другой программой? Выберите здесь другой порт, а затем приведите DATA OUT IP PORT в Forza в соответствие.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• На 127.0.0.1 всё равно ничего: поставьте в DATA OUT IP ADDRESS в Forza IP вашего ПК в локальной сети (например, 192.168.x.x), а адрес привязки здесь оставьте 0.0.0.0. Это обходит странности localhost на некоторых системах.",
   "Settings_FoundABugWeirdBehavior": "Нашли ошибку, странное поведение или хотите предложить функцию? Откройте issue на GitHub.",
+  "Settings_FoundLogitechWheelPs5Platform": "       Ваш G PRO настроен на платформу PS5. Смените платформу на PC в настройках на дисплее самого руля, затем выключите и включите руль.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       Найден руль Logitech в неподдерживаемом режиме: {0} (PID 0x{1:X4}). Откройте G HUB один раз и дайте ему определить руль, затем закройте G HUB и перезапустите SimHub.",
   "Settings_FractalZoom": "Фрактальный зум",
   "Settings_FsModGameMods": "Моды игр",

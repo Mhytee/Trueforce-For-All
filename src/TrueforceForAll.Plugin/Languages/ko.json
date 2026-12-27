@@ -2177,6 +2177,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• SimHub나 다른 도구와 포트가 겹치나요? 여기서 다른 포트를 고른 다음 Forza의 DATA OUT IP PORT를 그에 맞게 바꾸세요.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• 127.0.0.1에서 여전히 아무것도 없으면: Forza의 DATA OUT IP ADDRESS를 대신 PC의 LAN IP(예: 192.168.x.x)로 설정하고, 여기의 바인드 주소는 0.0.0.0으로 두세요. 일부 설치 환경의 localhost 문제를 피할 수 있습니다.",
   "Settings_FoundABugWeirdBehavior": "버그나 이상한 동작을 발견했거나 기능 요청이 있나요? GitHub에 이슈를 여세요.",
+  "Settings_FoundLogitechWheelPs5Platform": "       G PRO가 PS5 플랫폼으로 설정되어 있습니다. 휠 본체 디스플레이의 설정에서 플랫폼을 PC로 바꾼 다음, 휠을 껐다가 다시 켜세요.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       지원되지 않는 모드의 Logitech 휠을 찾았습니다: {0}(PID 0x{1:X4}). G HUB를 한 번 열어 휠을 감지하게 한 다음, G HUB를 닫고 SimHub를 다시 시작하세요.",
   "Settings_FractalZoom": "프랙털 줌",
   "Settings_FsModGameMods": "게임 모드",

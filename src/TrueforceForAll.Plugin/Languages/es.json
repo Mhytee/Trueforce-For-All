@@ -2195,6 +2195,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• ¿Choque de puerto con SimHub o con otra herramienta? Elige aquí otro puerto y luego cambia el DATA OUT IP PORT de Forza para que coincida.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• Si en 127.0.0.1 sigue sin llegar nada: pon en el DATA OUT IP ADDRESS de Forza la IP de tu PC en la LAN (por ejemplo 192.168.x.x) y deja aquí la dirección de escucha en 0.0.0.0. Eso esquiva las rarezas de localhost de algunas instalaciones.",
   "Settings_FoundABugWeirdBehavior": "¿Has encontrado un error o un comportamiento raro, o quieres pedir una función? Abre un issue en GitHub.",
+  "Settings_FoundLogitechWheelPs5Platform": "       Tu G PRO está configurado en la plataforma PS5. Cambia la plataforma a PC en los ajustes de la pantalla del propio volante y luego apaga y enciende el volante.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       Se ha encontrado un volante Logitech en un modo no soportado: {0} (PID 0x{1:X4}). Abre G HUB una vez y deja que detecte el volante, luego cierra G HUB y reinicia SimHub.",
   "Settings_FractalZoom": "Zoom fractal",
   "Settings_FsModGameMods": "Mods del juego",

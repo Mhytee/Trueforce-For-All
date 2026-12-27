@@ -180,6 +180,16 @@ namespace TrueforceForAll.Core
             public string Name;
         }
 
+        /// <summary>The G PRO (PlayStation/PC edition) while the platform
+        /// setting on the wheel itself is PS5. It enumerates under this id,
+        /// which nothing supports, as "PRO Racing Wheel for PlayStation/PC".
+        /// Nothing on the PC can switch it: the platform is changed to PC in
+        /// the wheel's own settings menu, and the id only changes once the
+        /// wheel has been turned off and on (mescon's Linux driver, issue
+        /// #159). Listed among the unsupported wheels whatever name it
+        /// reports, so the self-test can say exactly that.</summary>
+        public const ushort GProPs5PlatformPid = 0xC269;
+
         /// <summary>Enumerate Logitech-VID HID devices whose product name looks
         /// like a wheel but whose PID isn't supported (likely console mode).
         /// Best-effort and conservative: matches on wheel-ish name substrings
@@ -207,7 +217,7 @@ namespace TrueforceForAll.Core
                     string name;
                     try { name = dev.GetProductName() ?? string.Empty; }
                     catch { name = string.Empty; }
-                    if (!LooksLikeWheel(name)) continue;
+                    if (!LooksLikeWheel(name) && pid != GProPs5PlatformPid) continue;
 
                     bool dup = false;
                     foreach (var f in found) if (f.Pid == pid) { dup = true; break; }

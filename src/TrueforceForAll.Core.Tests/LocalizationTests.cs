@@ -807,6 +807,7 @@ namespace TrueforceForAll.Core.Tests
             { "Settings_IfWheelPluggedOpen", "an indented advice line under a self-test row" },
             { "Settings_LikelyWheelUSBPort", "an indented advice line under a self-test row" },
             { "Settings_TryOrderRebootIf", "an indented advice line under a self-test row" },
+            { "Settings_FoundLogitechWheelPs5Platform", "an indented advice line under a self-test row" },
             { "Settings_FoundLogitechWheelUnsupported_Fmt", "an indented advice line under a self-test row" },
             { "Settings_WheelRecognizedButTrueforce_Fmt", "an indented advice line under a self-test row" },
             { "Plugin_N1OpenSimHub", "a numbered step in the pack readme, indented" },

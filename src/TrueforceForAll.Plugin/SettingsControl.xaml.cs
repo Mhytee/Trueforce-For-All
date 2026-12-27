@@ -6538,8 +6538,16 @@ namespace TrueforceForAll.Plugin
                 }
                 else if (consoleish != null && consoleish.Count > 0)
                 {
+                    // A G PRO left on its PS5 platform is the one unsupported
+                    // mode with a known cause, and the generic G HUB advice
+                    // does nothing for it: the switch is on the wheel.
+                    bool ps5Platform = false;
+                    foreach (var c in consoleish)
+                        if (c.Pid == WheelDiscovery.GProPs5PlatformPid) { ps5Platform = true; break; }
                     var w0 = consoleish[0];
-                    sb.AppendLine(Loc.F("Settings_FoundLogitechWheelUnsupported_Fmt", w0.Name, w0.Pid));
+                    sb.AppendLine(ps5Platform
+                        ? Loc.T("Settings_FoundLogitechWheelPs5Platform")
+                        : Loc.F("Settings_FoundLogitechWheelUnsupported_Fmt", w0.Name, w0.Pid));
                 }
                 else
                 {

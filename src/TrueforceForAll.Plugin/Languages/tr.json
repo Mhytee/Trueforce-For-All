@@ -2195,6 +2195,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• SimHub veya başka bir araçla bağlantı noktası çakışması mı var? Buradan farklı bir bağlantı noktası seçin, ardından Forza'nın DATA OUT IP PORT ayarını buna göre güncelleyin.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• 127.0.0.1 üzerinden hâlâ veri yoksa: Forza'nın DATA OUT IP ADDRESS ayarını bilgisayarınızın LAN IP'si (ör. 192.168.x.x) yapın ve buradaki bağlama adresini 0.0.0.0 olarak bırakın. Bu, bazı kurulumlardaki localhost tuhaflıklarını aşar.",
   "Settings_FoundABugWeirdBehavior": "Bir hata, garip bir davranış mı buldunuz veya özellik isteğiniz mi var? GitHub'da bir sorun kaydı açın.",
+  "Settings_FoundLogitechWheelPs5Platform": "       G PRO'nuz PS5 platformuna ayarlı. Direksiyonun kendi ekranındaki ayarlardan platformu PC olarak değiştirin, ardından direksiyonu kapatıp açın.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       Desteklenmeyen bir modda Logitech direksiyonu bulundu: {0} (PID 0x{1:X4}). G HUB'ı bir kez açıp direksiyonu algılamasını bekleyin, ardından G HUB'ı kapatın ve SimHub'ı yeniden başlatın.",
   "Settings_FractalZoom": "Fraktal yakınlaştırma",
   "Settings_FsModGameMods": "Oyun Modları",

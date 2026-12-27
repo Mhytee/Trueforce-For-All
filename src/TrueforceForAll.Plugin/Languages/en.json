@@ -2195,6 +2195,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• Port collision with SimHub or another tool? Pick a different port here, then update Forza's DATA OUT IP PORT to match.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• Still nothing on 127.0.0.1: set Forza's DATA OUT IP ADDRESS to your PC's LAN IP (e.g. 192.168.x.x) instead, and leave the bind address here at 0.0.0.0. This gets around localhost quirks on some installs.",
   "Settings_FoundABugWeirdBehavior": "Found a bug, weird behavior, or have a feature request? Open an issue on GitHub.",
+  "Settings_FoundLogitechWheelPs5Platform": "       Your G PRO is set to the PS5 platform. Change the platform to PC in the settings on the wheel's own display, then turn the wheel off and on.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       Found a Logitech wheel in an unsupported mode: {0} (PID 0x{1:X4}). Open G HUB once and let it detect the wheel, then close G HUB and restart SimHub.",
   "Settings_FractalZoom": "Fractal zoom",
   "Settings_FsModGameMods": "Game Mods",

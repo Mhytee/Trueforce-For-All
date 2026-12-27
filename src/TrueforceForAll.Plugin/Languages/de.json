@@ -2195,6 +2195,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• Portkonflikt mit SimHub oder einem anderen Werkzeug? Wähle hier einen anderen Port und passe dann DATA OUT IP PORT in Forza an.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• Immer noch nichts auf 127.0.0.1: setze DATA OUT IP ADDRESS in Forza stattdessen auf die LAN-IP deines PCs (z. B. 192.168.x.x) und lass die Bind-Adresse hier auf 0.0.0.0. Das umgeht Eigenheiten von localhost auf manchen Installationen.",
   "Settings_FoundABugWeirdBehavior": "Einen Fehler gefunden, seltsames Verhalten gesehen oder einen Funktionswunsch? Öffne ein Issue auf GitHub.",
+  "Settings_FoundLogitechWheelPs5Platform": "       Dein G PRO ist auf die PS5-Plattform eingestellt. Stelle die Plattform in den Einstellungen auf dem Display des Lenkrads auf PC um und schalte das Lenkrad dann aus und wieder ein.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       Ein Logitech-Lenkrad in einem nicht unterstützten Modus gefunden: {0} (PID 0x{1:X4}). Öffne G HUB einmal und lass es das Lenkrad erkennen, schließe G HUB dann und starte SimHub neu.",
   "Settings_FractalZoom": "Fractal zoom",
   "Settings_FsModGameMods": "Spiel-Mods",

@@ -2231,6 +2231,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• Konflikt portu z SimHub lub innym narzędziem? Wybierz tu inny port, a potem zmień DATA OUT IP PORT w Forzie na taki sam.",
   "Settings_ForzaTroubleshootStillNothingOn127": "• Nadal nic na 127.0.0.1: ustaw DATA OUT IP ADDRESS w Forzie na IP komputera w sieci lokalnej (np. 192.168.x.x), a adres nasłuchu tutaj zostaw na 0.0.0.0. To omija dziwactwa localhosta w niektórych instalacjach.",
   "Settings_FoundABugWeirdBehavior": "Znalazłeś błąd, dziwne zachowanie albo masz pomysł na funkcję? Otwórz zgłoszenie na GitHubie.",
+  "Settings_FoundLogitechWheelPs5Platform": "       Twoja kierownica G PRO jest ustawiona na platformę PS5. Zmień platformę na PC w ustawieniach na wyświetlaczu samej kierownicy, a potem wyłącz i włącz kierownicę.",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       Znaleziono kierownicę Logitech w nieobsługiwanym trybie: {0} (PID 0x{1:X4}). Otwórz raz G HUB i pozwól mu wykryć kierownicę, a potem zamknij G HUB i uruchom ponownie SimHub.",
   "Settings_FractalZoom": "Fraktalny zoom",
   "Settings_FsModGameMods": "Mody do gier",

@@ -2177,6 +2177,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• SimHubや他のツールとポートが重なっていませんか？ここで別のポートを選び、ForzaのDATA OUT IP PORTもそれに合わせてください。",
   "Settings_ForzaTroubleshootStillNothingOn127": "• 127.0.0.1でもまだ何も届かない場合：ForzaのDATA OUT IP ADDRESSを代わりにPCのLAN IP（例：192.168.x.x）にし、ここのバインドアドレスは0.0.0.0のままにしてください。一部の環境でのlocalhostの癖を回避できます。",
   "Settings_FoundABugWeirdBehavior": "バグやおかしな挙動を見つけた、または機能の要望がありますか？GitHubでissueを開いてください。",
+  "Settings_FoundLogitechWheelPs5Platform": "       G PROのプラットフォームがPS5に設定されています。ホイール本体のディスプレイの設定でプラットフォームをPCに変更してから、ホイールの電源を入れ直してください。",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       非対応のモードのLogitechホイールが見つかりました：{0}（PID 0x{1:X4}）。G HUBを一度開いてホイールを検出させてから、G HUBを閉じてSimHubを再起動してください。",
   "Settings_FractalZoom": "フラクタルズーム",
   "Settings_FsModGameMods": "ゲームのmod",

@@ -2177,6 +2177,7 @@
   "Settings_ForzaTroubleshootPortCollisionWithSimHub": "• 和 SimHub 或者别的工具撞端口了？在这里换一个端口，然后把 Forza 的 DATA OUT IP PORT 也改成一样的。",
   "Settings_ForzaTroubleshootStillNothingOn127": "• 127.0.0.1 上还是什么都没有：那就把 Forza 的 DATA OUT IP ADDRESS 改成你电脑的局域网 IP（例如 192.168.x.x），这里的绑定地址保持 0.0.0.0。这能绕过某些系统上 localhost 的古怪行为。",
   "Settings_FoundABugWeirdBehavior": "发现了 bug、奇怪的行为，或者有功能建议？去 GitHub 上开一个 issue。",
+  "Settings_FoundLogitechWheelPs5Platform": "       你的 G PRO 设置在 PS5 平台。在方向盘自带显示屏的设置里把平台改为 PC，然后把方向盘关掉再打开。",
   "Settings_FoundLogitechWheelUnsupported_Fmt": "       找到一个处于不受支持模式的罗技方向盘：{0}（PID 0x{1:X4}）。把 G HUB 打开一次，让它检测到方向盘，然后关掉 G HUB 并重启 SimHub。",
   "Settings_FractalZoom": "分形缩放",
   "Settings_FsModGameMods": "游戏模组",
