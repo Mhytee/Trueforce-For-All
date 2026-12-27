@@ -17557,7 +17557,6 @@ namespace TrueforceForAll.Plugin
                     // first five would sit there under their old names forever.
                     // Scrolling the base's own menu should read as the patterns
                     // that are actually in them. One name write, no color upload.
-                    string wantName = WheelLedChannel.SlotNameFor(p.Name);
                     string haveName = ReadSlotName(slot);
                     // A name we cannot read is not a name we know to be RIGHT
                     // either, and skipping the write on an unreadable name meant
@@ -17566,7 +17565,9 @@ namespace TrueforceForAll.Plugin
                     // that names a slot, and it never runs once the colors
                     // match. A name write is one cheap idempotent packet, far
                     // less than the color upload this branch exists to avoid.
-                    if (!string.Equals(haveName ?? string.Empty, wantName, StringComparison.Ordinal)
+                    // The comparison ignores case and edge spaces, because the
+                    // wheel keeps names in upper case: see SlotNameMatches.
+                    if (!WheelLedChannel.SlotNameMatches(haveName, p.Name)
                         && WriteSlotName(slot, p.Name))
                         renames++;
                     continue;

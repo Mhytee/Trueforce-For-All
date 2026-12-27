@@ -1669,9 +1669,12 @@ namespace TrueforceForAll.Core
             }
         }
 
-        /// <summary>Longest slot name the wire carries. The wheel's own menu shows
-        /// these, so a name set here is visible on the base itself.</summary>
-        public const int SlotNameMaxLength = 8;
+        /// <summary>Longest slot name the wheel accepts. The wheel's own menu shows
+        /// these, so a name set here is visible on the base itself. The slot
+        /// page's own fn0 advertises 8, but the wheel takes and keeps 9 and
+        /// refuses anything longer (hardware-verified by mescon, 2026-07-16,
+        /// PROTOCOL_SPECIFICATION.md 9.6 in his Linux driver).</summary>
+        public const int SlotNameMaxLength = 9;
 
         /// <summary>Read a slot's stored name, or null. fn3 on the slot page is
         /// GET_NAME (it is a read despite the number sitting where a "set" would
@@ -1717,7 +1720,22 @@ namespace TrueforceForAll.Core
                 if (ascii.Length >= SlotNameMaxLength) break;
                 ascii.Append(c >= 0x20 && c < 0x7F ? c : '?');
             }
-            return ascii.ToString();
+            // A cut that lands just after a space would leave it on the end.
+            return ascii.ToString().TrimEnd();
+        }
+
+        /// <summary>Whether the name read back from a slot is already the one
+        /// <paramref name="wanted"/> would be given. The wheel stores names in
+        /// upper case and a read comes back trimmed, so an exact comparison
+        /// never matched a mixed-case name and every slot sync wrote all five
+        /// names again (two starts in the owner's log, 2026-12-21, "5 renamed"
+        /// each time for the same names). A name that could not be read is not
+        /// a match.</summary>
+        public static bool SlotNameMatches(string onWheel, string wanted)
+        {
+            if (onWheel == null) return false;
+            return string.Equals(onWheel.Trim(), SlotNameFor(wanted),
+                                 StringComparison.OrdinalIgnoreCase);
         }
 
         public bool TryWriteSlotName(int slot, string name)

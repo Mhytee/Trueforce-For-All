@@ -1566,9 +1566,9 @@ namespace TrueforceForAll.Plugin
             var box = new TextBox
             {
                 Text = row.EditableName ?? string.Empty,
-                // The wheel's own name field is eight characters; the library has
+                // The wheel's own name field is nine characters; the library has
                 // no such limit, so only cap where the hardware does.
-                // The wheel's own name field is eight characters, so a pattern
+                // The wheel's own name field is nine characters, so a pattern
                 // that lives in a slot is capped where the hardware caps it.
                 MaxLength = IsResident(row.Pattern) ? WheelLedChannel.SlotNameMaxLength : 40,
                 Margin = new Thickness(2, 0, 2, 0),
@@ -1791,7 +1791,7 @@ namespace TrueforceForAll.Plugin
 
             // A pattern living in a slot is named in BOTH places, or the base's
             // own menu keeps showing the old name for something the plugin now
-            // calls something else. The wire carries only eight characters, so
+            // calls something else. The wheel keeps only nine characters, so
             // say so rather than truncating silently.
             if (_editingSlot >= 0)
             {
@@ -1799,7 +1799,7 @@ namespace TrueforceForAll.Plugin
                 RefreshSlotNames();
                 SetPatternStatus(ok
                     ? (landed.Length > WheelLedChannel.SlotNameMaxLength
-                        ? Loc.F("PatternEditor_RenamedWheelSOwn_Fmt", landed.Substring(0, WheelLedChannel.SlotNameMaxLength), WheelLedChannel.SlotNameMaxLength)
+                        ? Loc.F("PatternEditor_RenamedWheelSOwn_Fmt", WheelLedChannel.SlotNameFor(landed), WheelLedChannel.SlotNameMaxLength)
                         : Loc.T("PatternEditor_RenamedWheelToo"))
                     : Loc.F("PatternEditor_RenamedHereButWheel_Fmt", (_editingSlot + 1)));
             }
