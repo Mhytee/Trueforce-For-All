@@ -1974,16 +1974,47 @@ namespace TrueforceForAll.Core
         // beyond populating the table (render, stamp samples, confirm the
         // feature index): either the index was already confirmed by the
         // constant path, or the same (slot, type) has been downloaded
-        // ParametricArmStreak times in a row. One parametric-shaped packet
-        // on an unconfirmed index guess must not lock the resolver, disarm
-        // the no-FFB watchdog and render garbage as torque (the FM8
-        // LED-feature class; verify workflow 2026-09-01). Real games re-send
-        // a stable (slot, type) constantly; random non-FFB bytes do not.
+        // ParametricArmStreak times within the last ParametricArmWindow
+        // parametric downloads. One parametric-shaped packet on an
+        // unconfirmed index guess must not lock the resolver, disarm the
+        // no-FFB watchdog and render garbage as torque (the FM8 LED-feature
+        // class; verify workflow 2026-09-01). Real games re-send a stable
+        // (slot, type) constantly; random non-FFB bytes do not.
+        //
+        // The repeats do not have to be back to back. A game that updates
+        // several effects in turn (spring, damper, spring, damper) never
+        // sends the same pair twice in a row, so a consecutive count never
+        // got past 1 and a game with no constant force to confirm the index
+        // was never armed at all (the round-robin pattern mescon's driver
+        // met in Forza Horizon 6, his PR #184). A window of 32 holds four
+        // repeats of up to ten effects taking turns.
         private const int ParametricArmStreak = 4;
+        private const int ParametricArmWindow = 32;
         private volatile bool _parametricArmed;
         private bool _parametricLogged;
-        private int _paraStreakKey = -1;
-        private int _paraStreak;
+        // Parser thread only: the (slot, type) keys of the most recent
+        // parametric downloads, -1 where nothing has landed yet.
+        private readonly int[] _paraRecentKeys = NewParaWindow();
+        private int _paraRecentNext;
+
+        private static int[] NewParaWindow()
+        {
+            var w = new int[ParametricArmWindow];
+            for (int i = 0; i < w.Length; i++) w[i] = -1;
+            return w;
+        }
+
+        // Records one parametric download and says whether its (slot, type)
+        // has now been seen ParametricArmStreak times inside the window.
+        private bool NoteParametricDownload(int key)
+        {
+            _paraRecentKeys[_paraRecentNext] = key;
+            _paraRecentNext = (_paraRecentNext + 1) % ParametricArmWindow;
+            int seen = 0;
+            for (int i = 0; i < ParametricArmWindow; i++)
+                if (_paraRecentKeys[i] == key) seen++;
+            return seen >= ParametricArmStreak;
+        }
         private ushort _lastLoggedGain = 0xffff;
 
         // The wheel's configured rotation range in degrees, as last SET by
@@ -2159,16 +2190,16 @@ namespace TrueforceForAll.Core
                             // FFB feature: the constant path already
                             // confirmed the index, or the same (slot, type)
                             // pair has streamed ParametricArmStreak downloads
-                            // in a row. Until then downloads only populate
+                            // within the recent window (other effects may
+                            // sit between them). Until then downloads only populate
                             // the table: nothing renders, nothing confirms,
                             // the resolver and no-FFB watchdog stay live (one
                             // parametric-shaped packet on a wrong index guess
                             // must not lock the session; the FM8 LED-feature
                             // class, verify workflow 2026-09-01).
                             int paraKey = (payload[off + 4] << 8) | (payload[off + 5] & 0x7f);
-                            if (paraKey == _paraStreakKey) _paraStreak++;
-                            else { _paraStreakKey = paraKey; _paraStreak = 1; }
-                            if (indexWasConfirmed || _paraStreak >= ParametricArmStreak)
+                            if (!_parametricArmed
+                                && (NoteParametricDownload(paraKey) || indexWasConfirmed))
                                 _parametricArmed = true;
                             if (_parametricArmed)
                             {
@@ -2918,7 +2949,7 @@ namespace TrueforceForAll.Core
                 NoteExtraction("interrupt-out", -1, -1, "classic-spring 0x0b (hi-res spring params)");
             }
             // Arm the parametric gates on the first classic condition placed:
-            // the HID++ path's 4-download streak guards fn2 packets on a wrong
+            // the HID++ path's 4-download repeat check guards fn2 packets on a wrong
             // feature index, a class the classic firewall above already
             // excludes. Never confirms the HID++ index, never stamps a sample
             // (spring precedent). Landing in a PLAYING slot is captured game

@@ -241,6 +241,48 @@ namespace TrueforceForAll.Core.Tests
             Assert.Null(varied.TryEvaluateHidppEffects(0f, 1f, 0f, 1f, 1f));
         }
 
+        // The spring block a game's centering effect sends: full saturation,
+        // coefficient 0.5 both sides, no dead band, center 0.
+        private static readonly byte[] SpringBlock =
+            { 0x7f, 0xff, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x7f, 0xff };
+
+        [Fact]
+        public void Arming_CountsRepeatsThroughInterleavedEffects()
+        {
+            // A game with no constant force that updates a spring and a
+            // damper in turn never sends the same (slot, type) twice in a
+            // row. Each pair still repeats steadily, which is what arming
+            // looks for (the round-robin pattern of mescon's PR #184).
+            var spring = Ep0(Fn2(0x12, 0x02, 0x86, SpringBlock));
+            var damper = Ep0(Fn2(0x12, 0x03, 0x87, DamperBlock));
+
+            // Three rounds: each pair seen three times, not yet armed.
+            var tap = Run(spring, damper, spring, damper, spring, damper);
+            Assert.False(tap.AnyHidppParametricPlaying);
+            Assert.Null(tap.TryEvaluateHidppEffects(0f, 1f, 0f, 1f, 1f));
+
+            // The spring's fourth download arms, with the damper in between.
+            Feed(tap, spring);
+            Assert.True(tap.AnyHidppParametricPlaying);
+            Assert.True(tap.TryEvaluateHidppEffects(0f, 1f, 0f, 1f, 1f).HasValue);
+        }
+
+        [Fact]
+        public void Arming_ForgetsRepeatsThatFallOutOfTheWindow()
+        {
+            // Three downloads of one pair, then a long run of unrelated
+            // parametric-shaped packets, then the pair once more: the early
+            // three are too far back to count, so stray repeats spread over a
+            // session cannot add up.
+            var d = Ep0(Fn2(0x12, 0x02, 0x87, DamperBlock));
+            var tap = Run(d, d, d);
+            for (int i = 0; i < 32; i++)
+                Feed(tap, Ep0(Fn2(0x12, (byte)(0x20 + i), 0x86, SpringBlock)));
+            Feed(tap, d);
+            Assert.False(tap.AnyHidppParametricPlaying);
+            Assert.Null(tap.TryEvaluateHidppEffects(0f, 1f, 0f, 1f, 1f));
+        }
+
         [Fact]
         public void Noffb_SimulationSilencesEvaluation()
         {
